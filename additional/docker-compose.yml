@@ -54,81 +54,7 @@ services:
       - powergrip-net
 
   # ============================================================================
-  # 3. HashiCorp Vault (SSH CA & Dynamic Secrets Engine)
-  # ============================================================================
-  vault:
-    image: hashicorp/vault:1.18.0
-    container_name: powergrip-vault
-    restart: unless-stopped
-    cap_add:
-      - IPC_LOCK
-    environment:
-      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_ROOT_TOKEN:-root_dev_token_powergrip_2026}
-      VAULT_DEV_LISTEN_ADDRESS: "0.0.0.0:8200"
-    ports:
-      - "${VAULT_PORT:-8200}:8200"
-    volumes:
-      - vault_data:/vault/data
-    networks:
-      - powergrip-net
-
-  # ============================================================================
-  # 4. Redis 7 (Cache, Distributed Locks & BullMQ Schedulers)
-  # ============================================================================
-  redis:
-    image: redis:7.4-alpine
-    container_name: powergrip-redis
-    restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_secure_password_2026}
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secure_password_2026}", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - powergrip-net
-
-  # ============================================================================
-  # 5. MinIO Object Storage (Contract PDFs, SLAs, Invoices)
-  # ============================================================================
-  minio:
-    image: minio/minio:latest
-    container_name: powergrip-minio
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_admin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_secure_password_2026}
-    ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes:
-      - minio_data:/data
-    networks:
-      - powergrip-net
-
-  # ============================================================================
-  # 6. NATS JetStream (Asynchronous Lightweight Event Mesh)
-  # ============================================================================
-  nats:
-    image: nats:2.10-alpine
-    container_name: powergrip-nats
-    restart: unless-stopped
-    command: ["-js", "-m", "8222"]
-    ports:
-      - "${NATS_PORT:-4222}:4222"
-      - "${NATS_MONITOR_PORT:-8222}:8222"
-    volumes:
-      - nats_data:/data
-    networks:
-      - powergrip-net
-
-  # ============================================================================
-  # 7. PowerGrip Rust Backend Web API
+  # 3. PowerGrip Rust Backend Web API
   # ============================================================================
   backend:
     build:
@@ -142,22 +68,25 @@ services:
       PORT: 4000
       DATABASE_URL: postgresql://${POSTGRES_USER:-powergrip_user}:${POSTGRES_PASSWORD:-powergrip_secure_password_2026}@postgres:5432/${POSTGRES_DB:-powergrip_db}
       RUST_LOG: info,powergrip_backend=debug
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in additional/.env (see .env.example)}
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?Set CREDENTIALS_ENCRYPTION_KEY in additional/.env (see .env.example)}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-powergrip-realm}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-powergrip-frontend}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
+      BOOTSTRAP_ADMIN_EMAILS: ${BOOTSTRAP_ADMIN_EMAILS:-}
     depends_on:
       postgres:
         condition: service_healthy
+      keycloak:
+        condition: service_started
     networks:
       - powergrip-net
 
 volumes:
   postgres_data:
-    driver: local
-  vault_data:
-    driver: local
-  redis_data:
-    driver: local
-  minio_data:
-    driver: local
-  nats_data:
     driver: local
 
 networks:

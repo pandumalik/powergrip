@@ -11,10 +11,12 @@ use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
 use crate::error::AppError;
+use crate::state::AppState;
 use crate::models::{AssignMemberDto, CreateProjectDto, Project, UpdateProjectDto};
 
-pub fn router() -> Router<PgPool> {
+pub fn router() -> Router<AppState> {
     Router::new()
         .route("/projects", get(list_projects).post(create_project))
         .route(
@@ -141,24 +143,14 @@ async fn get_project(
 
 async fn create_project(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Json(dto): Json<CreateProjectDto>,
 ) -> Result<impl IntoResponse, AppError> {
-    let client_id = match dto.client_id {
-        Some(cid) => cid,
-        None => {
-            let row = sqlx::query("SELECT id FROM clients ORDER BY created_at ASC LIMIT 1")
-                .fetch_optional(&pool)
-                .await?;
-            match row {
-                Some(r) => r.get::<Uuid, _>("id"),
-                None => {
-                    return Err(AppError::BadRequest(
-                        "Cannot create project: No clients exist in database.".to_string(),
-                    ));
-                }
-            }
-        }
-    };
+    user.require(ADMIN_MANAGER)?;
+
+    let client_id = dto
+        .client_id
+        .ok_or_else(|| AppError::BadRequest("clientId is required to create a project".to_string()))?;
 
     let code = dto
         .code
@@ -208,23 +200,27 @@ async fn create_project(
 
 async fn update_project(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
     Json(dto): Json<UpdateProjectDto>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+
     let query = r#"
         UPDATE projects SET
             client_id = COALESCE($2, client_id),
-            contract_id = COALESCE($3, contract_id),
-            project_manager_id = COALESCE($4, project_manager_id),
+            contract_id = CASE WHEN $14 THEN $3 ELSE contract_id END,
+            project_manager_id = CASE WHEN $15 THEN $4 ELSE project_manager_id END,
             code = COALESCE($5, code),
             name = COALESCE($6, name),
             project_type = COALESCE($7::project_type_enum, project_type),
             status = COALESCE($8::project_status_enum, status),
             start_date = COALESCE($9, start_date),
-            end_date = COALESCE($10, end_date),
-            description = COALESCE($11, description),
+            end_date = CASE WHEN $16 THEN $10 ELSE end_date END,
+            description = CASE WHEN $17 THEN $11 ELSE description END,
             assigned_members = COALESCE($12, assigned_members),
             tags = COALESCE($13, tags),
+            version = version + 1,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
         RETURNING id
@@ -233,17 +229,21 @@ async fn update_project(
     let updated = sqlx::query(query)
         .bind(id)
         .bind(dto.client_id)
-        .bind(dto.contract_id)
-        .bind(dto.project_manager_id)
+        .bind(dto.contract_id.as_ref().value().copied())
+        .bind(dto.project_manager_id.as_ref().value().copied())
         .bind(dto.code)
         .bind(dto.name)
         .bind(dto.project_type)
         .bind(dto.status)
         .bind(dto.start_date)
-        .bind(dto.end_date)
-        .bind(dto.description)
+        .bind(dto.end_date.as_ref().value().copied())
+        .bind(dto.description.as_ref().value().cloned())
         .bind(dto.assigned_members)
         .bind(dto.tags)
+        .bind(dto.contract_id.is_set())
+        .bind(dto.project_manager_id.is_set())
+        .bind(dto.end_date.is_set())
+        .bind(dto.description.is_set())
         .fetch_optional(&pool)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Project with ID {} not found", id)))?;
@@ -255,12 +255,27 @@ async fn update_project(
 
 async fn assign_member(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
     Json(dto): Json<AssignMemberDto>,
 ) -> Result<impl IntoResponse, AppError> {
-    let row = sqlx::query("SELECT assigned_members FROM projects WHERE id = $1")
-        .bind(id)
+    user.require(ADMIN_MANAGER)?;
+
+    let employee_id = Uuid::parse_str(dto.employee_id.trim())
+        .map_err(|_| AppError::BadRequest("employeeId must be a valid UUID".to_string()))?;
+    let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM employees WHERE id = $1")
+        .bind(employee_id)
         .fetch_optional(&pool)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!("Employee {} not found", employee_id)));
+    }
+
+    // Lock the row so concurrent roster edits cannot overwrite each other.
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query("SELECT assigned_members FROM projects WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Project with ID {} not found", id)))?;
 
@@ -273,10 +288,10 @@ async fn assign_member(
     });
 
     members_vec.push(json!({
-        "employee_id": dto.employee_id,
+        "employeeId": dto.employee_id,
         "role": dto.role,
-        "assigned_at": Utc::now().to_rfc3339(),
-        "is_active": true
+        "assignedAt": Utc::now().to_rfc3339(),
+        "isActive": true
     }));
 
     let new_members_val = Value::Array(members_vec);
@@ -284,8 +299,9 @@ async fn assign_member(
     sqlx::query("UPDATE projects SET assigned_members = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
         .bind(id)
         .bind(new_members_val)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
 
     let full = fetch_project_by_id(&pool, id).await?;
     Ok(Json(full))
@@ -300,16 +316,20 @@ struct RemoveMemberDto {
 
 async fn remove_member(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
     Json(dto): Json<RemoveMemberDto>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+
     let emp_id = dto
         .employee_id
         .ok_or_else(|| AppError::BadRequest("employee_id is required".to_string()))?;
 
-    let row = sqlx::query("SELECT assigned_members FROM projects WHERE id = $1")
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query("SELECT assigned_members FROM projects WHERE id = $1 FOR UPDATE")
         .bind(id)
-        .fetch_optional(&pool)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Project with ID {} not found", id)))?;
 
@@ -326,8 +346,9 @@ async fn remove_member(
     sqlx::query("UPDATE projects SET assigned_members = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
         .bind(id)
         .bind(new_members_val)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
 
     let full = fetch_project_by_id(&pool, id).await?;
     Ok(Json(full))
@@ -335,8 +356,11 @@ async fn remove_member(
 
 async fn delete_project(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN)?;
+
     let result = sqlx::query("DELETE FROM projects WHERE id = $1")
         .bind(id)
         .execute(&pool)

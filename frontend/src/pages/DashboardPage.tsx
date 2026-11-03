@@ -1,41 +1,76 @@
-import React, { useState, useEffect } from 'react';
-import { api } from '@/services/api';
+import React, { useState, useEffect, useCallback } from 'react';
+import { api, errorMessage } from '@/services/api';
 import { Client, Project, InventoryItem, AccessGrant, Employee } from '@/types';
-import { MetricCard } from '@/components/common/MetricCard';
-import { StatusBadge } from '@/components/common/StatusBadge';
+import { StatusBadge, statusLabel } from '@/components/common/StatusBadge';
 import { useAuth } from '@/context/AuthContext';
-import {
-  Building2,
-  FolderGit2,
-  Server,
-  KeyRound,
-  ShieldAlert,
-  Clock,
-  ArrowUpRight,
-  CheckCircle2,
-  ExternalLink,
-  Edit3,
-  Lock,
-} from 'lucide-react';
+import { Building2, FolderGit2, Server, KeyRound, ShieldCheck, Clock, ArrowRight, CheckCircle2, Check } from 'lucide-react';
 import { NavTab } from '@/components/layout/Sidebar';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardFooter,
+  CardHeader,
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  StatCard,
+} from '@/components/ui';
 
-export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void; activeTab?: NavTab }> = ({ setActiveTab, activeTab }) => {
+const ACTIVE_PROJECT_STATUSES = new Set(['INITIATION', 'PLANNING', 'IN_PROGRESS', 'MAINTENANCE']);
+
+const requesterName = (grant: AccessGrant): string =>
+  grant.employee
+    ? `${grant.employee.firstName || ''} ${grant.employee.lastName || ''}`.trim() || grant.employee.email
+    : 'Unknown requester';
+
+export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({ setActiveTab }) => {
   const { currentUser, permissions } = useAuth();
-  const [clients, setClients] = useState<Client[]>(() => api.getCachedClients());
-  const [projects, setProjects] = useState<Project[]>(() => api.getCachedProjects());
-  const [inventories, setInventories] = useState<InventoryItem[]>(() => api.getCachedInventories());
-  const [grants, setGrants] = useState<AccessGrant[]>(() => api.getCachedAccessGrants());
-  const [employees, setEmployees] = useState<Employee[]>(() => api.getCachedEmployees());
+  const [clients, setClients] = useState<Client[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [inventories, setInventories] = useState<InventoryItem[]>([]);
+  const [grants, setGrants] = useState<AccessGrant[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    const [cls, prjs, invs, grs, emps] = await Promise.allSettled([
+      api.getClients(),
+      api.getProjects(),
+      api.getInventories(),
+      api.getAccessGrants(),
+      api.getEmployees(),
+    ]);
+    if (cls.status === 'fulfilled') setClients(cls.value);
+    if (prjs.status === 'fulfilled') setProjects(prjs.value);
+    if (invs.status === 'fulfilled') setInventories(invs.value);
+    if (grs.status === 'fulfilled') setGrants(grs.value);
+    if (emps.status === 'fulfilled') setEmployees(emps.value);
+    const failed = [cls, prjs, invs, grs, emps].find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    setLoadError(failed ? errorMessage(failed.reason, 'Failed to load dashboard data') : null);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    if (activeTab === 'dashboard') {
-      api.getClients().then(setClients);
-      api.getProjects().then(setProjects);
-      api.getInventories().then(setInventories);
-      api.getAccessGrants().then(setGrants);
-      api.getEmployees().then(setEmployees);
+    void loadData();
+  }, [loadData]);
+
+  const handleApprove = async (grantId: string) => {
+    setApprovingId(grantId);
+    setActionError(null);
+    try {
+      await api.approveAccess(grantId);
+      setGrants(await api.getAccessGrants());
+    } catch (err) {
+      setActionError(errorMessage(err, 'Failed to approve access request'));
+    } finally {
+      setApprovingId(null);
     }
-  }, [activeTab]);
+  };
 
   const currentEmployee = employees.find(
     (e) => e.email.toLowerCase() === (currentUser?.email || '').toLowerCase()
@@ -55,18 +90,12 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void; active
     return false;
   };
 
+  const isEmployee = permissions.role === 'Employee';
+
   // Employees only see their own pending requests; Admins & Managers see all enterprise requests
   const pendingApprovals = grants.filter((g) => {
     if (g.status !== 'PENDING' && g.status !== 'ENDORSED') return false;
-    if (permissions.role === 'Employee') {
-      return isOwnGrant(g);
-    }
-    return true;
-  });
-
-  const activeGrants = grants.filter((g) => {
-    if (g.status !== 'ACTIVE') return false;
-    if (permissions.role === 'Employee') {
+    if (isEmployee) {
       return isOwnGrant(g);
     }
     return true;
@@ -74,260 +103,220 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void; active
 
   const clientAssets = inventories.filter((i) => i.assetScope === 'CLIENT');
   const internalAssets = inventories.filter((i) => i.assetScope === 'INTERNAL');
+  const activeClients = clients.filter((c) => c.status === 'ACTIVE').length;
+  const activeProjects = projects.filter((p) => ACTIVE_PROJECT_STATUSES.has(p.status)).length;
+  const endorsedCount = pendingApprovals.filter((g) => g.status === 'ENDORSED').length;
+  const recentAssets = inventories.slice(0, 5);
+
+  const errorText = actionError || loadError;
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-brand-950/40 via-slate-900 to-slate-900 p-6 rounded-2xl border border-brand-500/20 shadow-xl">
-        <div>
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            Operations & Access Control Center
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Monitoring multi-tenant client infrastructure, internal assets, and time-bounded zero-trust grants.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setActiveTab('access')}
-            className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-brand-600/20 flex items-center gap-2 transition-all"
-          >
-            <KeyRound className="w-4 h-4" />
-            Request Access
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Overview"
+        description="Clients, projects, infrastructure and access requests at a glance."
+        actions={
+          <Button variant="primary" icon={KeyRound} onClick={() => setActiveTab('access')}>
+            Request access
+          </Button>
+        }
+      />
 
-      {/* KPI Cards - Clickable to jump to corresponding sections */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div onClick={() => setActiveTab('clients')} className="cursor-pointer group">
-          <MetricCard
-            title="Managed Clients"
-            value={clients.length}
-            subtitle="Active contract portfolios (Click to view)"
-            icon={Building2}
-            color="blue"
-            trend="+100% YoY SLA compliance"
-          />
-        </div>
+      {errorText && (
+        <Alert tone="danger" onDismiss={actionError ? () => setActionError(null) : undefined}>
+          {errorText}
+        </Alert>
+      )}
 
-        <div onClick={() => setActiveTab('projects')} className="cursor-pointer group">
-          <MetricCard
-            title="Active Projects"
-            value={projects.length}
-            subtitle="Cross-functional squads (Click to view)"
-            icon={FolderGit2}
-            color="purple"
-            trend="2 in active migration"
-          />
-        </div>
+      {loading ? (
+        <LoadingState label="Loading overview…" />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <StatCard
+              label="Clients"
+              value={clients.length}
+              detail={`${activeClients} active`}
+              icon={Building2}
+              onClick={() => setActiveTab('clients')}
+            />
+            <StatCard
+              label="Projects"
+              value={projects.length}
+              detail={`${activeProjects} active`}
+              icon={FolderGit2}
+              onClick={() => setActiveTab('projects')}
+            />
+            <StatCard
+              label="Inventory"
+              value={inventories.length}
+              detail={`${clientAssets.length} client · ${internalAssets.length} internal`}
+              icon={Server}
+              onClick={() => setActiveTab('inventories')}
+            />
+            <StatCard
+              label={isEmployee ? 'My pending requests' : 'Pending access'}
+              value={pendingApprovals.length}
+              detail={`${pendingApprovals.length - endorsedCount} pending · ${endorsedCount} endorsed`}
+              icon={KeyRound}
+              onClick={() => setActiveTab('access')}
+            />
+          </div>
 
-        <div onClick={() => setActiveTab('inventories')} className="cursor-pointer group">
-          <MetricCard
-            title="Total Inventory"
-            value={inventories.length}
-            subtitle={`${clientAssets.length} Client / ${internalAssets.length} Internal (Click to view)`}
-            icon={Server}
-            color="emerald"
-            trend="GCP, AWS, WireGuard"
-          />
-        </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {/* Pending approvals / my requests */}
+            <Card className="flex flex-col min-w-0">
+              <CardHeader
+                icon={ShieldCheck}
+                title={isEmployee ? 'My pending requests' : 'Pending approvals'}
+                actions={<Badge tone={pendingApprovals.length > 0 ? 'warning' : 'neutral'}>{pendingApprovals.length}</Badge>}
+              />
 
-        <div onClick={() => setActiveTab('access')} className="cursor-pointer group">
-          <MetricCard
-            title={permissions.role === 'Employee' ? 'My Pending Access' : 'Pending Access'}
-            value={pendingApprovals.length}
-            subtitle={
-              permissions.role === 'Employee'
-                ? 'Awaiting supervisor endorsement (Click to view)'
-                : 'Awaiting lead endorsement (Click to view)'
-            }
-            icon={KeyRound}
-            color="amber"
-            trend={
-              pendingApprovals.length > 0
-                ? permissions.role === 'Employee'
-                  ? 'Under supervisor review'
-                  : 'Requires immediate action'
-                : 'Queue clear'
-            }
-            trendType={pendingApprovals.length > 0 ? 'warning' : 'positive'}
-          />
-        </div>
-      </div>
-
-      {/* Two Column Grid: Pending Approvals Queue & Active Access Matrix */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Pending Approvals / My Requests */}
-        <div className="glass-panel rounded-2xl p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-amber-400" />
-                <h3 className="text-sm font-bold text-white">
-                  {permissions.role === 'Employee' ? 'My Pending Access Requests' : 'Pending Access Approvals'}
-                </h3>
-              </div>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
-                {pendingApprovals.length} Requests
-              </span>
-            </div>
-
-            <div className="mt-4 space-y-3">
               {pendingApprovals.length === 0 ? (
-                <div className="text-center py-8 text-slate-500 text-xs flex flex-col items-center">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500/50 mb-2" />
-                  {permissions.role === 'Employee'
-                    ? 'No pending access requests submitted.'
-                    : 'No pending access requests in queue.'}
-                </div>
+                <EmptyState
+                  icon={CheckCircle2}
+                  title={isEmployee ? 'No pending requests' : 'Nothing to review'}
+                  description={
+                    isEmployee
+                      ? 'Requests you submit appear here until they are reviewed.'
+                      : 'New access requests appear here for review.'
+                  }
+                  className="py-10"
+                />
               ) : (
-                pendingApprovals.map((grant) => {
-                  const isMine = isOwnGrant(grant);
-                  const canApprove =
-                    !isMine &&
-                    (permissions.canApproveElevatedGrant ||
-                      (permissions.canApproveStandardGrant &&
-                        grant.accessLevel !== 'ADMIN' &&
-                        grant.accessLevel !== 'ROOT_SUPERADMIN'));
+                <ul className="divide-y divide-line mt-3">
+                  {pendingApprovals.map((grant) => {
+                    const isMine = isOwnGrant(grant);
+                    const canApprove =
+                      !isMine &&
+                      (permissions.canApproveElevatedGrant ||
+                        (permissions.canApproveStandardGrant &&
+                          grant.accessLevel !== 'ADMIN' &&
+                          grant.accessLevel !== 'ROOT_SUPERADMIN'));
+                    const duration = grant.metadata?.durationHours;
 
-                  return (
-                    <div
-                      key={grant.id}
-                      onClick={() => setActiveTab('access')}
-                      className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition-all flex flex-col gap-2 group"
-                    >
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-white group-hover:text-amber-400 transition-colors">
-                              {grant.inventory?.name || 'Asset'}
-                            </span>
-                            <StatusBadge status={grant.accessLevel} />
+                    return (
+                      <li key={grant.id} className="px-4 sm:px-5 py-3.5 space-y-2">
+                        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-fg break-words">{grant.inventory?.name || 'Asset'}</p>
+                            <p className="text-xs text-fg-subtle mt-0.5 truncate">
+                              Requested by <span className="text-fg-muted">{requesterName(grant)}</span>
+                            </p>
                           </div>
-                          <p className="text-[11px] text-slate-400 mt-1">
-                            Requested by:{' '}
-                            <span className="text-slate-300 font-semibold">
-                              {grant.employee
-                                ? `${(grant.employee as any).firstName || (grant.employee as any).first_name || ''} ${(grant.employee as any).lastName || (grant.employee as any).last_name || ''}`.trim() || grant.employee.email
-                                : 'Elena Rostova'}
-                            </span>
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusBadge status={grant.accessLevel} dot={false} />
+                            <StatusBadge status={grant.status} />
+                            {duration ? (
+                              <Badge>
+                                <Clock className="w-3 h-3" aria-hidden />
+                                {duration}h
+                              </Badge>
+                            ) : null}
+                          </div>
                         </div>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-amber-400" />
-                          {grant.metadata?.durationHours || 4}h TTL
-                        </span>
-                      </div>
 
-                      <p className="text-xs text-slate-300 bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/80 italic">
-                        "{grant.justification}"
-                      </p>
-
-                      <div className="flex items-center justify-between pt-1 text-[11px]">
-                        <span className="text-amber-400 font-semibold flex items-center gap-1">
-                          <Edit3 className="w-3 h-3" /> {permissions.role === 'Employee' ? 'Click to View Details in Access' : 'Click to Review in Access'}
-                        </span>
-
-                        {permissions.role === 'Employee' ? (
-                          <span className="px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-300 border border-purple-500/20 text-xs font-semibold flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-purple-400" />
-                            Awaiting Supervisor Review
-                          </span>
-                        ) : isMine ? (
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20 text-xs font-semibold flex items-center gap-1">
-                            <Lock className="w-3.5 h-3.5 text-amber-400" />
-                            Self Request (Requires Peer Review)
-                          </span>
-                        ) : canApprove ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              api.approveAccess(grant.id).then(() => {
-                                api.getAccessGrants().then(setGrants);
-                              });
-                            }}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-                          >
-                            1-Click Approve
-                          </button>
-                        ) : (
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20 text-xs font-semibold flex items-center gap-1">
-                            <Lock className="w-3.5 h-3.5 text-amber-400" />
-                            Requires Admin Escalation
-                          </span>
+                        {grant.justification && (
+                          <p className="text-sm text-fg-muted break-words line-clamp-2">{grant.justification}</p>
                         )}
-                      </div>
-                    </div>
-                  );
-                })
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <p className="text-xs text-fg-subtle">
+                            {isEmployee
+                              ? 'Awaiting supervisor review'
+                              : isMine
+                                ? 'Your request · needs review by a peer'
+                                : canApprove
+                                  ? `${statusLabel(grant.grantType)} access`
+                                  : 'Needs admin approval'}
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <Button size="sm" variant="ghost" onClick={() => setActiveTab('access')}>
+                              Review
+                            </Button>
+                            {!isEmployee && !isMine && canApprove && (
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                icon={Check}
+                                loading={approvingId === grant.id}
+                                onClick={() => void handleApprove(grant.id)}
+                              >
+                                Approve
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-            </div>
+
+              <CardFooter className="mt-auto">
+                <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setActiveTab('access')}>
+                  {isEmployee ? 'View my access requests' : 'Open access management'}
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                </Button>
+              </CardFooter>
+            </Card>
+
+            {/* Recent assets */}
+            <Card className="flex flex-col min-w-0">
+              <CardHeader icon={Server} title="Recent assets" />
+
+              {recentAssets.length === 0 ? (
+                <EmptyState
+                  icon={Server}
+                  title="No assets yet"
+                  description="Add servers, databases and cloud accounts in Inventory."
+                  className="py-10"
+                />
+              ) : (
+                <ul className="mt-3 divide-y divide-line">
+                  {recentAssets.map((inv) => (
+                    <li key={inv.id}>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('inventories')}
+                        className="w-full text-left px-4 sm:px-5 py-3 flex items-center gap-3 cursor-pointer transition-colors duration-150 hover:bg-surface-2/50"
+                      >
+                        <span
+                          aria-hidden
+                          className="w-9 h-9 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-xs font-mono font-medium text-fg-muted shrink-0"
+                        >
+                          {inv.provider.slice(0, 3)}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium text-fg truncate">{inv.name}</span>
+                          <span className="block text-xs text-fg-subtle truncate">
+                            <span className="font-mono">{inv.primaryIp ?? '—'}</span>
+                            {inv.region ? ` · ${inv.region}` : ''}
+                          </span>
+                        </span>
+                        <span className="hidden sm:flex items-center gap-1.5 shrink-0">
+                          <StatusBadge status={inv.assetScope} dot={false} />
+                          <StatusBadge status={inv.assetType} />
+                        </span>
+                        <span className="sm:hidden shrink-0">
+                          <StatusBadge status={inv.assetScope} dot={false} />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <CardFooter className="mt-auto">
+                <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setActiveTab('inventories')}>
+                  View all assets
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                </Button>
+              </CardFooter>
+            </Card>
           </div>
-
-          <button
-            onClick={() => setActiveTab('access')}
-            className="w-full mt-4 pt-3 border-t border-slate-800 text-xs font-semibold text-brand-400 hover:text-brand-300 flex items-center justify-center gap-1"
-          >
-            {permissions.role === 'Employee'
-              ? 'View My Full Access History & Status'
-              : 'View Full Access Matrix & Audit Logs'}{' '}
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Recent Assets */}
-        <div className="glass-panel rounded-2xl p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <Server className="w-4 h-4 text-brand-400" />
-                <h3 className="text-sm font-bold text-white">Recent Infrastructure Assets</h3>
-              </div>
-              <button
-                onClick={() => setActiveTab('inventories')}
-                className="text-xs text-brand-400 hover:underline flex items-center gap-1"
-              >
-                All Assets <ExternalLink className="w-3 h-3" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-2.5">
-              {inventories.slice(0, 4).map((inv) => (
-                <div
-                  key={inv.id}
-                  onClick={() => setActiveTab('inventories')}
-                  className="p-3 rounded-xl bg-slate-900/50 border border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all flex items-center justify-between group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-xs font-mono font-bold text-emerald-400">
-                      {inv.provider.slice(0, 3)}
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-white group-hover:text-emerald-400 transition-colors">
-                        {inv.name}
-                      </p>
-                      <p className="text-[11px] text-slate-400 font-mono">
-                        {inv.primaryIp} • {inv.region}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusBadge status={inv.assetScope} />
-                    <StatusBadge status={inv.assetType} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-            <span>Click any asset to manage in Inventory</span>
-            <span className="font-mono text-emerald-400">0 ms multi-table join</span>
-          </div>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 };

@@ -4,6 +4,8 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::patch::Patch;
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Inventory {
@@ -117,8 +119,10 @@ pub struct CreateInventoryDto {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInventoryDto {
-    pub client_id: Option<Uuid>,
-    pub project_id: Option<Uuid>,
+    #[serde(default)]
+    pub client_id: Patch<Uuid>,
+    #[serde(default)]
+    pub project_id: Patch<Uuid>,
     pub asset_tag: Option<String>,
     pub name: Option<String>,
     pub asset_scope: Option<String>,
@@ -127,7 +131,8 @@ pub struct UpdateInventoryDto {
     pub status: Option<String>,
     pub provider: Option<String>,
     pub region: Option<String>,
-    pub primary_ip: Option<String>,
+    #[serde(default)]
+    pub primary_ip: Patch<String>,
     pub specs: Option<Value>,
     pub connection_info: Option<Value>,
     pub tags: Option<Value>,
@@ -151,18 +156,15 @@ pub struct BatchCreateCloudCredentialDto {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCloudCredentialDto {
     pub name: Option<String>,
     pub provider: Option<String>,
     pub key_blob: Option<Value>,
-    pub client_id: Option<Uuid>,
+    #[serde(default)]
+    pub client_id: Patch<Uuid>,
     pub auto_scan_interval: Option<String>,
     pub is_active: Option<bool>,
-    pub scan_status: Option<String>,
-    pub last_scan_error: Option<String>,
-    pub last_scan_summary: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -184,7 +186,7 @@ pub struct DiscoveredResource {
     pub region: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zone: Option<String>,
-    pub primary_ip: String,
+    pub primary_ip: Option<String>,
     pub specs: Value,
     pub cloud_metadata: Value,
     #[serde(default)]
@@ -206,6 +208,7 @@ pub struct DiscoverCloudResponse {
     pub discovered_count: usize,
     pub duplicate_count: usize,
     pub resources: Vec<DiscoveredResource>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -254,4 +257,5 @@ pub struct ReScanSummaryResult {
     pub unchanged_assets_count: usize,
     pub decommissioned_assets_count: usize,
     pub drift_events: Vec<DriftEvent>,
+    pub warnings: Vec<String>,
 }

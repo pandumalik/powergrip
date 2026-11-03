@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { api } from '@/services/api';
+import { api, errorMessage } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
-import { Employee, Department, Project, AccessGrant, InventoryItem, EmploymentStatus } from '@/types';
-import { StatusBadge } from '@/components/common/StatusBadge';
+import type { Employee, EmploymentStatus, UpdatePayload } from '@/types';
 import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
+import { EmployeeDetailsModal } from '@/components/employees/EmployeeDetailsModal';
+import { EditEmployeeModal } from '@/components/employees/EditEmployeeModal';
+import { useOrgData } from '@/hooks/useOrgData';
 import {
   Users,
   Search,
@@ -12,26 +14,17 @@ import {
   ChevronRight,
   UserX,
   Mail,
-  Edit3,
-  X,
-  Save,
   Building,
   Filter,
   ShieldCheck,
-  FolderKanban,
-  Server,
-  Calendar,
-  KeyRound,
   Trash2,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 
 export const OrgHierarchyPage: React.FC = () => {
   const { permissions } = useAuth();
-  const [employees, setEmployees] = useState<Employee[]>(() => api.getCachedEmployees());
-  const [departments, setDepartments] = useState<Department[]>(() => api.getCachedDepartments());
-  const [projects, setProjects] = useState<Project[]>(() => api.getCachedProjects());
-  const [accessGrants, setAccessGrants] = useState<AccessGrant[]>(() => api.getCachedAccessGrants());
-  const [inventories, setInventories] = useState<InventoryItem[]>(() => api.getCachedInventories());
+  const { employees, departments, projects, accessGrants, inventories, isLoading, loadError, reload } = useOrgData();
 
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
@@ -62,25 +55,6 @@ export const OrgHierarchyPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  const loadData = async () => {
-    const [emps, depts, prjs, grants, invs] = await Promise.all([
-      api.getEmployees(),
-      api.getDepartments(),
-      api.getProjects(),
-      api.getAccessGrants(),
-      api.getInventories(),
-    ]);
-    setEmployees(emps);
-    setDepartments(depts);
-    setProjects(prjs);
-    setAccessGrants(grants);
-    setInventories(invs);
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
 
   // Format display name: if full name > 20 characters, use firstName only
   const formatDisplayName = (firstName: string, lastName: string) => {
@@ -145,18 +119,12 @@ export const OrgHierarchyPage: React.FC = () => {
   const startIndex = (currentPage - 1) * pageSize;
   const paginatedEmployees = filteredEmployees.slice(startIndex, startIndex + pageSize);
 
-  const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Throws on failure so the edit modal can show the backend message (e.g. 400 on a hierarchy cycle).
+  const handleUpdate = async (changes: UpdatePayload<Employee>) => {
     if (!editingEmployee) return;
-    const updated = await api.updateEmployee(editingEmployee.id, editingEmployee);
-    setEmployees((prev) =>
-      prev.map((emp) => (emp.id === updated.id ? { ...emp, ...updated } : emp)),
-    );
-    if (selectedEmployeeDetails?.id === updated.id) {
-      setSelectedEmployeeDetails(updated);
-    }
+    await api.updateEmployee(editingEmployee.id, changes);
     setEditingEmployee(null);
-    await loadData();
+    await reload();
   };
 
   const handleOffboardClick = (emp: Employee, e?: React.MouseEvent) => {
@@ -176,20 +144,14 @@ export const OrgHierarchyPage: React.FC = () => {
     setIsOffboarding(true);
     setOffboardError(null);
     try {
-      const updated = await api.offboardEmployee(offboardTarget.id);
-      setEmployees((prev) =>
-        prev.map((emp) => (emp.id === offboardTarget.id ? { ...emp, ...updated } : emp)),
-      );
-      await api.getAccessGrants().then((grants) => {
-        const active = grants.filter((g) => g.employeeId === offboardTarget.id && g.status === 'ACTIVE');
-        active.forEach((g) => api.revokeAccess(g.id, 'Employee Terminated/Offboarded'));
-      });
+      // The backend revokes active grants and cancels pending ones as part of offboarding.
+      await api.offboardEmployee(offboardTarget.id);
       setIsOffboarding(false);
       setOffboardTarget(null);
-      await loadData();
-    } catch (err: any) {
+      await reload();
+    } catch (err) {
       setIsOffboarding(false);
-      setOffboardError(err.message || 'Failed to offboard employee');
+      setOffboardError(errorMessage(err, 'Failed to offboard employee'));
     }
   };
 
@@ -200,12 +162,11 @@ export const OrgHierarchyPage: React.FC = () => {
     const res = await api.deleteEmployee(deleteTarget.id);
     setIsDeleting(false);
     if (res.success) {
-      setEmployees((prev) => prev.filter((e) => e.id !== deleteTarget.id));
       if (selectedEmployeeDetails?.id === deleteTarget.id) {
         setSelectedEmployeeDetails(null);
       }
       setDeleteTarget(null);
-      await loadData();
+      await reload();
     } else {
       setDeleteError(res.error || 'Failed to delete employee record');
     }
@@ -233,30 +194,14 @@ export const OrgHierarchyPage: React.FC = () => {
     const res = await api.deleteEmployees(selectedIds);
     setIsBulkDeleting(false);
     if (res.success) {
-      setEmployees((prev) => prev.filter((e) => !selectedIds.includes(e.id)));
       setSelectedIds([]);
       setIsBulkDeleteModalOpen(false);
-      await loadData();
+      await reload();
     } else {
-      setBulkDeleteError(res.errors?.join(', ') || 'Failed to delete selected employees');
-      await loadData();
+      setBulkDeleteError(res.errors.join(', ') || 'Failed to delete selected employees');
+      await reload();
     }
   };
-
-  // Helper to find assigned projects & access grants for the details modal
-  const employeeProjects = useMemo(() => {
-    if (!selectedEmployeeDetails) return [];
-    return projects.filter(
-      (p) =>
-        p.projectManagerId === selectedEmployeeDetails.id ||
-        (p.assignedMembers && p.assignedMembers.some((m) => m.employee_id === selectedEmployeeDetails.id || m.employeeId === selectedEmployeeDetails.id)),
-    );
-  }, [selectedEmployeeDetails, projects]);
-
-  const employeeGrants = useMemo(() => {
-    if (!selectedEmployeeDetails) return [];
-    return accessGrants.filter((g) => g.employeeId === selectedEmployeeDetails.id);
-  }, [selectedEmployeeDetails, accessGrants]);
 
   return (
     <div className="space-y-6">
@@ -275,6 +220,13 @@ export const OrgHierarchyPage: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+          <span className="leading-relaxed">{loadError}</span>
+        </div>
+      )}
 
       {/* Departments Overview Metric Pills */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -392,7 +344,16 @@ export const OrgHierarchyPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-slate-300">
-              {paginatedEmployees.length === 0 ? (
+              {isLoading && employees.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-brand-400" />
+                      Loading employee directory...
+                    </span>
+                  </td>
+                </tr>
+              ) : paginatedEmployees.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
                     No employees matching the search criteria.
@@ -593,342 +554,36 @@ export const OrgHierarchyPage: React.FC = () => {
 
       {/* Employee Details & Assigned Resources / Projects Modal */}
       {selectedEmployeeDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
-          <div className="glass-panel w-full max-w-2xl rounded-2xl p-6 border border-slate-700 shadow-2xl max-h-[90vh] overflow-y-auto space-y-6">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between pb-4 border-b border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center font-bold text-base text-blue-400">
-                  {selectedEmployeeDetails.firstName[0]}
-                  {selectedEmployeeDetails.lastName[0]}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-bold text-white">
-                      {selectedEmployeeDetails.firstName} {selectedEmployeeDetails.lastName}
-                    </h3>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-bold">
-                      {selectedEmployeeDetails.employeeNumber}
-                    </span>
-                    <StatusBadge status={selectedEmployeeDetails.employmentStatus} />
-                  </div>
-                  <p className="text-xs text-blue-300 mt-0.5 font-medium">
-                    {selectedEmployeeDetails.jobTitle} • {departments.find((d) => d.id === selectedEmployeeDetails.departmentId)?.name || 'General Department'}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setSelectedEmployeeDetails(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Profile Overview Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-slate-900/70 rounded-xl border border-slate-800 space-y-1">
-                <span className="text-slate-500 text-[10px] font-semibold uppercase">SSO Email Address</span>
-                <p className="font-mono text-slate-200 truncate">{selectedEmployeeDetails.email}</p>
-              </div>
-
-              <div className="p-3 bg-slate-900/70 rounded-xl border border-slate-800 space-y-1">
-                <span className="text-slate-500 text-[10px] font-semibold uppercase">Hierarchy / Reporting Line</span>
-                <p className="font-mono text-emerald-400 truncate">
-                  {selectedEmployeeDetails.hierarchyPath || 'Direct / Top of Org'}
-                </p>
-              </div>
-
-              <div className="p-3 bg-slate-900/70 rounded-xl border border-slate-800 space-y-1">
-                <span className="text-slate-500 text-[10px] font-semibold uppercase">Organization Join Date</span>
-                <p className="text-slate-200 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                  {selectedEmployeeDetails.joinDate}
-                </p>
-              </div>
-
-              <div className="p-3 bg-slate-900/70 rounded-xl border border-slate-800 space-y-1">
-                <span className="text-slate-500 text-[10px] font-semibold uppercase">Reports To (Manager)</span>
-                <p className="text-slate-200">
-                  {employees.find((e) => e.id === selectedEmployeeDetails.managerId)
-                    ? `${employees.find((e) => e.id === selectedEmployeeDetails.managerId)?.firstName} ${employees.find((e) => e.id === selectedEmployeeDetails.managerId)?.lastName}`
-                    : 'Board of Directors / Direct'}
-                </p>
-              </div>
-            </div>
-
-            {/* Section 1: Assigned Projects */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                  <FolderKanban className="w-4 h-4 text-brand-400" />
-                  Assigned Client Projects ({employeeProjects.length})
-                </h4>
-              </div>
-
-              {employeeProjects.length === 0 ? (
-                <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 text-center text-xs text-slate-500">
-                  No active projects currently assigned to this employee.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {employeeProjects.map((prj) => (
-                    <div
-                      key={prj.id}
-                      className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between"
-                    >
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
-                            {prj.code}
-                          </span>
-                          <p className="text-xs font-bold text-white">{prj.name}</p>
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-1">
-                          Client: <span className="text-slate-300 font-semibold">{prj.client?.name || 'Enterprise'}</span> • {prj.projectManagerId === selectedEmployeeDetails.id ? 'Role: Project Manager' : 'Role: Team Member'}
-                        </p>
-                      </div>
-                      <StatusBadge status={prj.status} />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Section 2: Accessible Infrastructure & PAM Grants */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-amber-400" />
-                  Privileged Access & Infrastructure Grants ({employeeGrants.length})
-                </h4>
-              </div>
-
-              {employeeGrants.length === 0 ? (
-                <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 text-center text-xs text-slate-500">
-                  No privileged access grants or asset permissions registered for this staff member.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {employeeGrants.map((grant) => {
-                    const inv = grant.inventory || inventories.find((i) => i.id === grant.inventoryId);
-                    return (
-                      <div
-                        key={grant.id}
-                        className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <Server className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                            <p className="text-xs font-bold text-white">{inv?.name || grant.inventory?.name || 'Inventory Asset'}</p>
-                            <span className="text-[10px] font-mono text-slate-400">
-                              ({inv?.assetTag || grant.inventory?.assetTag || 'TAG'})
-                            </span>
-                          </div>
-                        <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
-                          <span>Level: <span className="text-amber-300 font-semibold">{grant.accessLevel}</span></span>
-                          <span>•</span>
-                          <span>{grant.grantType === 'PERMANENT' ? 'Indefinite' : `TTL: ${grant.validUntil ? new Date(grant.validUntil).toLocaleTimeString() : 'Timed'}`}</span>
-                          {grant.justification && (
-                            <>
-                              <span>•</span>
-                              <span className="truncate max-w-[180px] italic">"{grant.justification}"</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <StatusBadge status={grant.status} />
-                    </div>
-                  );
-                })}
-              </div>
-              )}
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-4 border-t border-slate-800">
-              {permissions.canEditEmployee ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const emp = selectedEmployeeDetails;
-                    setSelectedEmployeeDetails(null);
-                    setEditingEmployee({ ...emp });
-                  }}
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  Edit Profile
-                </button>
-              ) : (
-                <span className="text-[11px] text-slate-500 italic">
-                  Read-only employee directory
-                </span>
-              )}
-
-              <div className="flex items-center gap-2">
-                {permissions.canOffboardEmployee && selectedEmployeeDetails.employmentStatus === 'ACTIVE' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const emp = selectedEmployeeDetails;
-                      setSelectedEmployeeDetails(null);
-                      handleOffboardClick(emp);
-                    }}
-                    className="px-3.5 py-2 text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <UserX className="w-3.5 h-3.5" />
-                    Offboard Staff
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedEmployeeDetails(null)}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-500 rounded-xl shadow-lg shadow-brand-600/20 cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <EmployeeDetailsModal
+          employee={selectedEmployeeDetails}
+          employees={employees}
+          departments={departments}
+          projects={projects}
+          accessGrants={accessGrants}
+          inventories={inventories}
+          canEdit={permissions.canEditEmployee}
+          canOffboard={permissions.canOffboardEmployee}
+          onClose={() => setSelectedEmployeeDetails(null)}
+          onEdit={(emp) => {
+            setSelectedEmployeeDetails(null);
+            setEditingEmployee(emp);
+          }}
+          onOffboard={(emp) => {
+            setSelectedEmployeeDetails(null);
+            handleOffboardClick(emp);
+          }}
+        />
       )}
 
       {/* Edit Employee Modal */}
       {editingEmployee && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="glass-panel w-full max-w-lg rounded-2xl p-6 border border-slate-700 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-blue-400" />
-                Edit Employee: {editingEmployee.firstName} {editingEmployee.lastName}
-              </h3>
-              <button
-                onClick={() => setEditingEmployee(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUpdate} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">First Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingEmployee.firstName}
-                    onChange={(e) => setEditingEmployee({ ...editingEmployee, firstName: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Last Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingEmployee.lastName}
-                    onChange={(e) => setEditingEmployee({ ...editingEmployee, lastName: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Job Title</label>
-                <input
-                  type="text"
-                  required
-                  value={editingEmployee.jobTitle}
-                  onChange={(e) => setEditingEmployee({ ...editingEmployee, jobTitle: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={editingEmployee.email}
-                    onChange={(e) => setEditingEmployee({ ...editingEmployee, email: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Employment Status</label>
-                  <select
-                    value={editingEmployee.employmentStatus}
-                    onChange={(e) => setEditingEmployee({ ...editingEmployee, employmentStatus: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="PROBATION">PROBATION</option>
-                    <option value="ON_LEAVE">ON_LEAVE</option>
-                    <option value="TERMINATED">TERMINATED</option>
-                    <option value="RESIGNED">RESIGNED</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Department</label>
-                  <select
-                    value={editingEmployee.departmentId || ''}
-                    onChange={(e) => setEditingEmployee({ ...editingEmployee, departmentId: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="">None</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Reports To (Manager)</label>
-                  <select
-                    value={editingEmployee.managerId || ''}
-                    onChange={(e) => setEditingEmployee({ ...editingEmployee, managerId: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="">None / Board</option>
-                    {employees
-                      .filter((e) => e.id !== editingEmployee.id)
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.firstName} {m.lastName} ({m.jobTitle})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setEditingEmployee(null)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white bg-slate-800 rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-500 rounded-xl shadow-lg shadow-brand-600/20 flex items-center gap-1.5"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <EditEmployeeModal
+          employee={editingEmployee}
+          employees={employees}
+          departments={departments}
+          onClose={() => setEditingEmployee(null)}
+          onSave={handleUpdate}
+        />
       )}
 
       {/* Offboarding Confirmation Modal */}

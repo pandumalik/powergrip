@@ -1,18 +1,10 @@
-export type UserRole = 'Admin' | 'Manager' | 'Employee' | string;
+import type { UserRole } from '@/types';
 
 export interface RolePermissions {
-  role: 'Admin' | 'Manager' | 'Employee';
+  role: UserRole;
   roleDisplayName: string;
   roleBadgeClass: string;
   hierarchyLevel: number; // 1 = Admin, 2 = Manager, 3 = Employee
-
-  // Navigation
-  canAccessClients: boolean;
-  canAccessProjects: boolean;
-  canAccessInventory: boolean;
-  canAccessAccessPAM: boolean;
-  canAccessOrgHierarchy: boolean;
-  canAccessSettings: boolean;
 
   // Client Management
   canCreateClient: boolean;
@@ -48,18 +40,19 @@ export interface RolePermissions {
   canOffboardEmployee: boolean;
 }
 
-export function normalizeRole(role?: string): 'Admin' | 'Manager' | 'Employee' {
-  const r = (role || '').trim().toLowerCase();
-  if (r === 'admin' || r.includes('admin') || r.includes('superadmin') || r === 'principal') {
-    return 'Admin';
+/** Exact, case-insensitive role match. Anything unrecognised is treated as Employee. */
+export function normalizeRole(role?: string | null): UserRole {
+  switch ((role || '').trim().toLowerCase()) {
+    case 'admin':
+      return 'Admin';
+    case 'manager':
+      return 'Manager';
+    default:
+      return 'Employee';
   }
-  if (r === 'manager' || r.includes('manager') || r.includes('lead') || r.includes('head')) {
-    return 'Manager';
-  }
-  return 'Employee';
 }
 
-export function getRolePermissions(role?: string): RolePermissions {
+export function getRolePermissions(role?: string | null): RolePermissions {
   const norm = normalizeRole(role);
 
   switch (norm) {
@@ -70,12 +63,6 @@ export function getRolePermissions(role?: string): RolePermissions {
         roleBadgeClass: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30',
         hierarchyLevel: 1,
 
-        canAccessClients: true,
-        canAccessProjects: true,
-        canAccessInventory: true,
-        canAccessAccessPAM: true,
-        canAccessOrgHierarchy: true,
-        canAccessSettings: true,
 
         canCreateClient: true,
         canEditClient: true,
@@ -113,12 +100,6 @@ export function getRolePermissions(role?: string): RolePermissions {
         roleBadgeClass: 'bg-blue-500/10 text-blue-400 border border-blue-500/30',
         hierarchyLevel: 2,
 
-        canAccessClients: true,
-        canAccessProjects: true,
-        canAccessInventory: true,
-        canAccessAccessPAM: true,
-        canAccessOrgHierarchy: true,
-        canAccessSettings: false,
 
         canCreateClient: false, // Managers view accounts & SLAs, cannot delete or register legal entities
         canEditClient: true,
@@ -157,12 +138,6 @@ export function getRolePermissions(role?: string): RolePermissions {
         roleBadgeClass: 'bg-purple-500/10 text-purple-400 border border-purple-500/30',
         hierarchyLevel: 3,
 
-        canAccessClients: true, // View-only client project references
-        canAccessProjects: true,
-        canAccessInventory: true,
-        canAccessAccessPAM: true,
-        canAccessOrgHierarchy: true,
-        canAccessSettings: false,
 
         canCreateClient: false,
         canEditClient: false,

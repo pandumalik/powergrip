@@ -1,3 +1,28 @@
+export type UserRole = 'Admin' | 'Manager' | 'Employee';
+
+/** Authenticated principal as returned by /auth/login, /auth/google and /auth/me. */
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  jobTitle: string;
+  avatar: string;
+  hierarchyPath: string | null;
+  authProvider: 'keycloak' | 'google';
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+/**
+ * Payload for PUT update endpoints: an omitted key means "unchanged",
+ * an explicit `null` means "clear this field".
+ */
+export type UpdatePayload<T> = { [K in keyof T]?: T[K] | null };
+
 export type ClientStatus = 'ACTIVE' | 'INACTIVE' | 'PROSPECT' | 'SUSPENDED';
 export type ContractType = 'MANAGED_SERVICE' | 'FIXED_PROJECT' | 'TIME_AND_MATERIALS' | 'CONSULTING' | 'SLA_SUPPORT';
 export type ContractStatus = 'DRAFT' | 'ACTIVE' | 'EXPIRED' | 'TERMINATED' | 'RENEWAL_PENDING';
@@ -62,15 +87,15 @@ export interface Contract {
 }
 
 export interface AssignedMember {
-  employee_id: string;
-  employeeId?: string;
+  employeeId: string;
   role: ProjectRole;
-  assigned_at?: string;
-  is_active?: boolean;
+  assignedAt?: string;
+  isActive?: boolean;
 }
 
 export interface Project {
   id: string;
+  version?: number;
   clientId: string;
   contractId?: string;
   projectManagerId?: string;
@@ -113,6 +138,7 @@ export interface Employee {
   employmentStatus: EmploymentStatus;
   joinDate: string;
   exitDate?: string;
+  metadata?: Record<string, any>;
   department?: Department;
   manager?: Employee;
   createdAt: string;
@@ -131,7 +157,7 @@ export interface InventoryItem {
   status: AssetStatus;
   provider: CloudProvider;
   region: string;
-  primaryIp?: string;
+  primaryIp?: string | null;
   specs: Record<string, any>;
   connectionInfo: Record<string, any>;
   tags?: Record<string, any>;
@@ -183,7 +209,7 @@ export interface AccessAuditLog {
 export interface MiscEntry {
   id: string;
   key: string;
-  value: any;
+  value: unknown;
   description?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -255,5 +281,7 @@ export interface ReScanSummaryResult {
     changeType: string;
     changeSummary: string;
   }>;
+  /** Non-fatal scan notes, e.g. "Cloud SQL API not enabled for project X". */
+  warnings?: string[];
 }
 

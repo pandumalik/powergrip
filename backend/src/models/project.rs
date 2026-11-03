@@ -4,18 +4,7 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
-#[serde(rename_all = "camelCase")]
-pub struct AssignedMember {
-    pub employee_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub role: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub assigned_at: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_active: Option<bool>,
-}
+use crate::patch::Patch;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -78,15 +67,19 @@ pub struct CreateProjectDto {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProjectDto {
     pub client_id: Option<Uuid>,
-    pub contract_id: Option<Uuid>,
-    pub project_manager_id: Option<Uuid>,
+    #[serde(default)]
+    pub contract_id: Patch<Uuid>,
+    #[serde(default)]
+    pub project_manager_id: Patch<Uuid>,
     pub code: Option<String>,
     pub name: Option<String>,
     pub project_type: Option<String>,
     pub status: Option<String>,
     pub start_date: Option<NaiveDate>,
-    pub end_date: Option<NaiveDate>,
-    pub description: Option<String>,
+    #[serde(default)]
+    pub end_date: Patch<NaiveDate>,
+    #[serde(default)]
+    pub description: Patch<String>,
     pub assigned_members: Option<Value>,
     pub tags: Option<Value>,
 }

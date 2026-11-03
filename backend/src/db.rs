@@ -2,20 +2,34 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use std::time::Duration;
 
-pub async fn init_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
-    PgPoolOptions::new()
-        .max_connections(25)
-        .min_connections(2)
-        .acquire_timeout(Duration::from_secs(5))
-        .idle_timeout(Duration::from_secs(600))
-        .connect(database_url)
-        .await
-}
+const CONNECT_ATTEMPTS: u32 = 10;
 
-pub fn init_lazy_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
-    PgPoolOptions::new()
-        .max_connections(25)
-        .acquire_timeout(Duration::from_secs(5))
-        .idle_timeout(Duration::from_secs(600))
-        .connect_lazy(database_url)
+/// Connects to PostgreSQL, retrying for ~30 s so the backend can start alongside the database.
+pub async fn connect_with_retry(database_url: &str, display_host: &str) -> Result<PgPool, sqlx::Error> {
+    let mut attempt = 1;
+    loop {
+        let result = PgPoolOptions::new()
+            .max_connections(25)
+            .min_connections(2)
+            .acquire_timeout(Duration::from_secs(5))
+            .idle_timeout(Duration::from_secs(600))
+            .connect(database_url)
+            .await;
+
+        match result {
+            Ok(pool) => {
+                tracing::info!("Connected to PostgreSQL at {}", display_host);
+                return Ok(pool);
+            }
+            Err(err) if attempt < CONNECT_ATTEMPTS => {
+                tracing::warn!(
+                    "PostgreSQL at {} not ready (attempt {}/{}): {}",
+                    display_host, attempt, CONNECT_ATTEMPTS, err
+                );
+                attempt += 1;
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }

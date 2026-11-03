@@ -1,33 +1,75 @@
 import React from 'react';
+import { Badge, humanize, type Tone } from '@/components/ui';
 
 interface StatusBadgeProps {
   status: string;
-  type?: 'status' | 'scope' | 'provider' | 'level';
+  /** Overrides the displayed text (defaults to a humanized status). */
+  label?: React.ReactNode;
+  /** Show the leading status dot for colored tones. Defaults to true. */
+  dot?: boolean;
+  className?: string;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, type = 'status' }) => {
-  let colorClasses = 'bg-slate-800/80 text-slate-300 border-slate-700';
+/** Status → tone. Covers every enum rendered through StatusBadge across the app. */
+const TONES: Record<string, Tone> = {
+  // Healthy / approved / running
+  ACTIVE: 'success',
+  APPROVED: 'success',
+  IN_PROGRESS: 'success',
+  COMPLETED: 'success',
+  PROD: 'success',
+  // Pending / transitional
+  PENDING: 'warning',
+  ENDORSED: 'warning',
+  INITIATION: 'warning',
+  PLANNING: 'warning',
+  ON_HOLD: 'warning',
+  STAGING: 'warning',
+  MAINTENANCE: 'warning',
+  PROVISIONING: 'warning',
+  PROBATION: 'warning',
+  ON_LEAVE: 'warning',
+  PROSPECT: 'warning',
+  RENEWAL_PENDING: 'warning',
+  // Ended / blocked / destructive
+  REJECTED: 'danger',
+  REVOKED: 'danger',
+  EXPIRED: 'danger',
+  TERMINATED: 'danger',
+  CANCELLED: 'danger',
+  ISOLATED: 'danger',
+  SUSPENDED: 'danger',
+  // Elevated access levels
+  ADMIN: 'accent',
+  ROOT_SUPERADMIN: 'accent',
+  // Client scope
+  CLIENT: 'info',
+};
 
-  if (['ACTIVE', 'APPROVED', 'IN_PROGRESS', 'PROD'].includes(status)) {
-    colorClasses = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
-  } else if (['PENDING', 'ENDORSED', 'PLANNING', 'STAGING', 'MAINTENANCE'].includes(status)) {
-    colorClasses = 'bg-amber-500/10 text-amber-400 border-amber-500/30';
-  } else if (['REJECTED', 'REVOKED', 'EXPIRED', 'TERMINATED', 'CANCELLED', 'ISOLATED'].includes(status)) {
-    colorClasses = 'bg-rose-500/10 text-rose-400 border-rose-500/30';
-  } else if (['ROOT_SUPERADMIN', 'ADMIN'].includes(status)) {
-    colorClasses = 'bg-purple-500/10 text-purple-400 border-purple-500/30';
-  } else if (['CLIENT', 'GCP', 'AWS', 'ALI_CLOUD'].includes(status)) {
-    colorClasses = 'bg-blue-500/10 text-blue-400 border-blue-500/30';
-  } else if (['INTERNAL', 'ON_PREMISE'].includes(status)) {
-    colorClasses = 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30';
-  }
+/** Display labels where humanize() would mangle acronyms or brand names. */
+const LABELS: Record<string, string> = {
+  AWS: 'AWS',
+  GCP: 'GCP',
+  ALI_CLOUD: 'Alibaba Cloud',
+  DIGITAL_OCEAN: 'DigitalOcean',
+  AZURE: 'Azure',
+  ON_PREMISE: 'On-premise',
+  VPN_GATEWAY: 'VPN gateway',
+  NETWORK_VPC: 'Network VPC',
+  QA: 'QA',
+  DR: 'DR',
+};
 
+export const statusTone = (status: string | null | undefined): Tone => (status && TONES[status]) || 'neutral';
+
+export const statusLabel = (status: string | null | undefined): string =>
+  (status && LABELS[status]) || humanize(status);
+
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, dot = true, className }) => {
+  const tone = statusTone(status);
   return (
-    <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${colorClasses} tracking-wide`}
-    >
-      <span className="w-1.5 h-1.5 rounded-full bg-current mr-1.5 opacity-80" />
-      {status.replace(/_/g, ' ')}
-    </span>
+    <Badge tone={tone} dot={dot && tone !== 'neutral'} className={className}>
+      {label ?? statusLabel(status)}
+    </Badge>
   );
 };

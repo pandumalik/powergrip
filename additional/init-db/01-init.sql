@@ -399,26 +399,3 @@ WITH RECURSIVE org_tree AS (
     WHERE sub.employment_status = 'ACTIVE'
 )
 SELECT * FROM org_tree ORDER BY level, reporting_chain;
-
--- =============================================================================
--- 14. Seed Initial Demonstration Data
--- =============================================================================
-INSERT INTO departments (id, code, name) VALUES 
-('d1111111-1111-1111-1111-111111111111', 'EXEC', 'Executive Management'),
-('d2222222-2222-2222-2222-222222222222', 'CLOUD_OPS', 'Cloud Infrastructure & SRE'),
-('d3333333-3333-3333-3333-333333333333', 'SEC_ENG', 'Security Engineering & Compliance')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO clients (id, code, name, industry, billing_email, country, city, address, timezone) VALUES 
-('a9876543-b123-4567-8901-cdef01234567', 'CLI-FINTECH-ID', 'PT Nusantara Fintech Mandiri', 'Financial Services', 'finance@nusantarafintech.id', 'Indonesia', 'Jakarta Selatan', 'Pacific Century Place Level 21, SCBD', 'Asia/Jakarta'),
-('b9876543-b123-4567-8901-cdef01234568', 'CLI-LOGISTICS-SG', 'Asean Express Logistics Pte Ltd', 'Supply Chain', 'billing@aseanexpress.com', 'Singapore', 'Singapore', '71 Robinson Road #14-01', 'Asia/Singapore')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO contracts (id, client_id, contract_number, title, contract_type, start_date, end_date, sla_level, status, value, currency) VALUES
-('c1234567-8901-2345-6789-012345678901', 'a9876543-b123-4567-8901-cdef01234567', 'CTR-2026-GCP-009', 'Managed Cloud Infrastructure & 24/7 SRE', 'MANAGED_SERVICE', '2026-01-01', '2026-12-31', '99.99% Critical SLA', 'ACTIVE', 180000.00, 'USD')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO employees (id, department_id, employee_number, first_name, last_name, email, job_title, employment_status, join_date, metadata) VALUES
-('a1b2c3d4-e5f6-7890-abcd-ef1234567890', 'd1111111-1111-1111-1111-111111111111', 'EMP-ADM-001', 'Muhammad', 'Galang', 'muhammad.galang@ist.id', 'Principal Cloud Architect & PowerGrip Superadmin', 'ACTIVE', '2024-01-01', '{"role": "ADMIN", "is_superadmin": true, "gcp_iam_connected": true, "gcp_email": "muhammad.galang@ist.id"}'::jsonb)
-ON CONFLICT (email) DO NOTHING;
-

@@ -35,13 +35,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (resolvedDark) {
         root.classList.add('dark');
         root.classList.remove('light');
-        document.body.style.backgroundColor = '#0B0F17';
-        document.body.style.color = '#F3F4F6';
       } else {
         root.classList.remove('dark');
         root.classList.add('light');
-        document.body.style.backgroundColor = '#F9F6EE';
-        document.body.style.color = '#1C1917';
       }
     };
 

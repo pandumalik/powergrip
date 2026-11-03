@@ -4,13 +4,33 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::PgPool;
 
+use crate::auth::{CurrentUser, ADMIN_MANAGER};
 use crate::error::AppError;
 use crate::models::{AppendMiscDto, MiscEntry, SetMiscDto};
+use crate::state::AppState;
 
-pub fn router() -> Router<PgPool> {
+/// Industry taxonomy served until an INDUSTRIES entry is saved.
+fn default_industries() -> Vec<Value> {
+    [
+        "Financial Services",
+        "E-Commerce & Retail",
+        "Healthcare & Pharma",
+        "Telecommunications",
+        "Logistics & Supply Chain",
+        "Government & Public Sector",
+        "Energy & Mining",
+        "Media & Entertainment",
+        "Software & SaaS",
+    ]
+    .into_iter()
+    .map(|s| json!(s))
+    .collect()
+}
+
+pub fn router() -> Router<AppState> {
     Router::new()
         .route("/misc", get(list_misc))
         .route("/misc/:key", get(get_misc_key).post(set_misc_key))
@@ -43,17 +63,7 @@ async fn get_misc_key(
     }
 
     if upper_key == "INDUSTRIES" {
-        let default_industries = json!([
-            "Financial Services",
-            "E-Commerce & Retail",
-            "Healthcare & Pharma",
-            "Telecommunications",
-            "Logistics & Supply Chain",
-            "Government & Public Sector",
-            "Energy & Mining",
-            "Media & Entertainment",
-            "Software & SaaS"
-        ]);
+        let default_industries = Value::Array(default_industries());
 
         return Ok(Json(MiscEntry {
             id: uuid::Uuid::nil(),
@@ -70,9 +80,11 @@ async fn get_misc_key(
 
 async fn set_misc_key(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(key): Path<String>,
     Json(dto): Json<SetMiscDto>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
     let upper_key = key.to_uppercase();
 
     let query = r#"
@@ -97,9 +109,11 @@ async fn set_misc_key(
 
 async fn append_misc_key(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(key): Path<String>,
     Json(dto): Json<AppendMiscDto>,
 ) -> Result<Json<MiscEntry>, AppError> {
+    user.require(ADMIN_MANAGER)?;
     let upper_key = key.to_uppercase();
 
     // Check existing
@@ -114,17 +128,7 @@ async fn append_misc_key(
         Some(e) => e.value.as_array().cloned().unwrap_or_default(),
         None => {
             if upper_key == "INDUSTRIES" {
-                vec![
-                    json!("Financial Services"),
-                    json!("E-Commerce & Retail"),
-                    json!("Healthcare & Pharma"),
-                    json!("Telecommunications"),
-                    json!("Logistics & Supply Chain"),
-                    json!("Government & Public Sector"),
-                    json!("Energy & Mining"),
-                    json!("Media & Entertainment"),
-                    json!("Software & SaaS"),
-                ]
+                default_industries()
             } else {
                 Vec::new()
             }

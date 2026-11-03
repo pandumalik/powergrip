@@ -4,6 +4,8 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::patch::Patch;
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Employee {
@@ -69,9 +71,12 @@ pub struct CreateEmployeeDto {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateEmployeeDto {
-    pub user_id: Option<Uuid>,
-    pub department_id: Option<Uuid>,
-    pub manager_id: Option<Uuid>,
+    #[serde(default)]
+    pub user_id: Patch<Uuid>,
+    #[serde(default)]
+    pub department_id: Patch<Uuid>,
+    #[serde(default)]
+    pub manager_id: Patch<Uuid>,
     pub employee_number: Option<String>,
     pub first_name: Option<String>,
     pub last_name: Option<String>,
@@ -79,7 +84,8 @@ pub struct UpdateEmployeeDto {
     pub job_title: Option<String>,
     pub employment_status: Option<String>,
     pub join_date: Option<NaiveDate>,
-    pub exit_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub exit_date: Patch<NaiveDate>,
     pub metadata: Option<Value>,
 }
 

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useTheme, Theme } from '@/context/ThemeContext';
 import { useTenantConfig, TenantConfig } from '@/context/TenantConfigContext';
 import {
-  X,
   Settings,
   Moon,
   Sun,
@@ -10,9 +9,6 @@ import {
   Database,
   ShieldCheck,
   Server,
-  Key,
-  HardDrive,
-  Radio,
   CheckCircle2,
   Building,
   Palette,
@@ -21,25 +17,35 @@ import {
   Upload,
   RotateCcw,
   Save,
-  Phone,
-  Mail,
-  MapPin,
+  type LucideIcon,
 } from 'lucide-react';
+import { Alert, Badge, Button, Field, Input, Modal, Tabs, Textarea, cn, type TabItem } from '@/components/ui';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+type SettingsTab = 'theme' | 'company' | 'colors' | 'json' | 'stack';
+
+const TAB_ITEMS: TabItem<SettingsTab>[] = [
+  { id: 'theme', label: 'Appearance', icon: Sun },
+  { id: 'company', label: 'Company', icon: Building },
+  { id: 'colors', label: 'Brand colors', icon: Palette },
+  { id: 'json', label: 'Config file', icon: FileCode },
+  { id: 'stack', label: 'Services', icon: Server },
+];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const { theme, setTheme } = useTheme();
   const { config, updateConfig, resetConfig, exportConfigJson, importConfigJson } =
     useTenantConfig();
 
-  const [activeTab, setActiveTab] = useState<'theme' | 'company' | 'colors' | 'json' | 'stack'>('theme');
+  const [activeTab, setActiveTab] = useState<SettingsTab>('theme');
   const [formData, setFormData] = useState<TenantConfig>({ ...config });
   const [jsonInput, setJsonInput] = useState(exportConfigJson());
   const [jsonStatus, setJsonStatus] = useState<string>('');
+  const [jsonStatusTone, setJsonStatusTone] = useState<'success' | 'danger'>('success');
 
   React.useEffect(() => {
     if (isOpen) {
@@ -51,51 +57,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   if (!isOpen) return null;
 
-  const themeOptions: { id: Theme; label: string; icon: any; description: string }[] = [
-    {
-      id: 'dark',
-      label: 'Dark Mode',
-      icon: Moon,
-      description: 'Obsidian glassmorphism, high contrast for operations & NOC',
-    },
-    {
-      id: 'light',
-      label: 'Light Mode (Bone-White)',
-      icon: Sun,
-      description: 'Warm bone-white #F9F6EE aesthetic, soft warm sand cards and zero glare',
-    },
-    {
-      id: 'system',
-      label: 'System Preference',
-      icon: Laptop,
-      description: 'Automatically adapt to your operating system appearance',
-    },
+  const themeOptions: { id: Theme; label: string; icon: LucideIcon; description: string }[] = [
+    { id: 'dark', label: 'Dark', icon: Moon, description: 'Dark surfaces with high contrast.' },
+    { id: 'light', label: 'Light', icon: Sun, description: 'Warm bone-white surfaces.' },
+    { id: 'system', label: 'System', icon: Laptop, description: 'Follow your operating system setting.' },
   ];
 
   const presetBrandColors = [
-    { name: 'Emerald Power (Default)', primary: '#22c55e', secondary: '#3b82f6', accent: '#8b5cf6' },
-    { name: 'Enterprise Blue', primary: '#2563eb', secondary: '#0ea5e9', accent: '#6366f1' },
-    { name: 'Cyber Cyan', primary: '#06b6d4', secondary: '#3b82f6', accent: '#10b981' },
-    { name: 'Royal Purple', primary: '#8b5cf6', secondary: '#ec4899', accent: '#3b82f6' },
-    { name: 'Solar Amber', primary: '#f59e0b', secondary: '#ef4444', accent: '#10b981' },
-    { name: 'Crimson Ops', primary: '#f43f5e', secondary: '#8b5cf6', accent: '#06b6d4' },
+    { name: 'Emerald (default)', primary: '#22c55e', secondary: '#3b82f6', accent: '#8b5cf6' },
+    { name: 'Enterprise blue', primary: '#2563eb', secondary: '#0ea5e9', accent: '#6366f1' },
+    { name: 'Cyan', primary: '#06b6d4', secondary: '#3b82f6', accent: '#10b981' },
+    { name: 'Purple', primary: '#8b5cf6', secondary: '#ec4899', accent: '#3b82f6' },
+    { name: 'Amber', primary: '#f59e0b', secondary: '#ef4444', accent: '#10b981' },
+    { name: 'Crimson', primary: '#f43f5e', secondary: '#8b5cf6', accent: '#06b6d4' },
   ];
 
-  const dockerServices = [
-    { name: 'PostgreSQL 17 DB', port: '5432', icon: Database, status: 'Healthy', color: 'text-emerald-400' },
-    { name: 'Keycloak 26 IAM', port: '8080', icon: ShieldCheck, status: 'Active (powergrip-realm)', color: 'text-blue-400' },
-    { name: 'HashiCorp Vault SSH CA', port: '8200', icon: Key, status: 'Active', color: 'text-amber-400' },
-    { name: 'Redis 7 Ephemeral Store', port: '6379', icon: Server, status: 'Connected', color: 'text-rose-400' },
-    { name: 'NATS JetStream Bus', port: '4222', icon: Radio, status: 'Streaming', color: 'text-indigo-400' },
-    { name: 'MinIO S3 Evidence Store', port: '9000', icon: HardDrive, status: 'Online', color: 'text-cyan-400' },
+  // Services defined in additional/docker-compose.yml (default host ports).
+  const stackServices = [
+    { name: 'PostgreSQL 17', role: 'Primary database', port: '5432', icon: Database },
+    { name: 'Keycloak 26', role: 'Identity provider', port: '8080', icon: ShieldCheck },
+    { name: 'PowerGrip API', role: 'Backend service', port: '4000', icon: Server },
   ];
+
+  const flashStatus = (message: string, tone: 'success' | 'danger', ms: number) => {
+    setJsonStatusTone(tone);
+    setJsonStatus(message);
+    setTimeout(() => setJsonStatus(''), ms);
+  };
 
   const handleSaveCompany = (e: React.FormEvent) => {
     e.preventDefault();
     updateConfig(formData);
     setJsonInput(JSON.stringify(formData, null, 2));
-    setJsonStatus('Configuration saved successfully!');
-    setTimeout(() => setJsonStatus(''), 3000);
+    flashStatus('Company details saved.', 'success', 3000);
   };
 
   const handleApplyColorPreset = (preset: { name?: string; primary: string; secondary: string; accent: string }) => {
@@ -112,8 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     updateConfig(updated);
     setJsonInput(JSON.stringify(updated, null, 2));
     if (preset.name) {
-      setJsonStatus(`Applied "${preset.name}" color theme!`);
-      setTimeout(() => setJsonStatus(''), 2500);
+      flashStatus(`Applied the "${preset.name}" palette.`, 'success', 2500);
     }
   };
 
@@ -131,103 +124,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     const success = importConfigJson(jsonInput);
     if (success) {
       setFormData(JSON.parse(jsonInput));
-      setJsonStatus('✅ Imported app.config.json successfully!');
+      flashStatus('Imported app.config.json.', 'success', 4000);
     } else {
-      setJsonStatus('❌ Invalid JSON syntax. Please check formatting.');
+      flashStatus('Invalid JSON. Check the formatting and try again.', 'danger', 4000);
     }
-    setTimeout(() => setJsonStatus(''), 4000);
   };
 
+  const setCompany = (patch: Partial<TenantConfig['company']>) =>
+    setFormData({ ...formData, company: { ...formData.company, ...patch } });
+
+  const customColor = (value: string) =>
+    handleApplyColorPreset({ name: 'Custom', primary: value, secondary: '#3b82f6', accent: '#8b5cf6' });
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-      <div className="glass-panel w-full max-w-2xl rounded-2xl p-6 border border-slate-700 shadow-2xl max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-600 to-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-              <Settings className="w-4 h-4 text-white" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                {config.appName} Settings & Whitelabel Matrix
-              </h3>
-              <p className="text-xs text-slate-400">
-                Customize branding, company details, theme, and export app.config.json.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg transition-colors hover:bg-slate-800"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title="Settings"
+      description="Theme, company details and branding for this workspace."
+      icon={Settings}
+      size="lg"
+      footer={<Button onClick={onClose}>Close</Button>}
+    >
+      <div className="space-y-5">
+        <Tabs label="Settings sections" items={TAB_ITEMS} value={activeTab} onChange={setActiveTab} />
 
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-900/70 border border-slate-800 rounded-xl mb-5 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('theme')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
-              activeTab === 'theme' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Sun className="w-3.5 h-3.5" /> Appearance Theme
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('company')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
-              activeTab === 'company' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Building className="w-3.5 h-3.5" /> Company & Whitelabel
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('colors')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
-              activeTab === 'colors' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5" /> Brand Colors
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('json')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
-              activeTab === 'json' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <FileCode className="w-3.5 h-3.5" /> app.config.json
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('stack')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
-              activeTab === 'stack' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Server className="w-3.5 h-3.5" /> Docker Services
-          </button>
-        </div>
+        {jsonStatus && <Alert tone={jsonStatusTone}>{jsonStatus}</Alert>}
 
-        {/* Status Toast Notification */}
-        {jsonStatus && (
-          <div className="mb-4 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            {jsonStatus}
-          </div>
-        )}
-
-        {/* Tab 1: Theme */}
+        {/* Appearance */}
         {activeTab === 'theme' && (
-          <div className="space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Sun className="w-3.5 h-3.5 text-amber-400" /> Choose Application Appearance
-            </h4>
-
+          <fieldset>
+            <legend className="text-sm font-semibold text-fg mb-3">Appearance</legend>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {themeOptions.map((opt) => {
                 const Icon = opt.icon;
@@ -236,296 +163,248 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setTheme(opt.id)}
-                    className={`p-3.5 rounded-xl border text-left transition-all duration-150 relative flex flex-col justify-between ${
-                      isSelected
-                        ? 'border-brand-500 bg-brand-500/10 shadow-lg shadow-brand-500/10'
-                        : 'border-slate-800 hover:border-slate-700 bg-slate-900/60'
-                    }`}
+                    className={cn(
+                      'p-3.5 rounded-lg border text-left cursor-pointer transition-colors duration-150 flex sm:flex-col gap-3',
+                      isSelected ? 'border-primary bg-brand-500/10' : 'border-line hover:border-line-strong hover:bg-surface-2/50',
+                    )}
                   >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className={`p-1.5 rounded-lg ${isSelected ? 'bg-brand-500 text-white' : 'bg-slate-800 text-slate-300'}`}>
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      {isSelected && <CheckCircle2 className="w-4 h-4 text-brand-400" />}
+                    <div className="flex items-center justify-between shrink-0 sm:w-full">
+                      <span
+                        className={cn(
+                          'w-8 h-8 rounded-lg flex items-center justify-center',
+                          isSelected ? 'bg-primary text-primary-on' : 'bg-surface-2 text-fg-muted',
+                        )}
+                      >
+                        <Icon className="w-4 h-4" aria-hidden />
+                      </span>
+                      {isSelected && <CheckCircle2 className="hidden sm:block w-4 h-4 text-primary-fg" aria-hidden />}
                     </div>
-                    <div>
-                      <span className="text-xs font-bold text-white block">{opt.label}</span>
-                      <span className="text-[10px] text-slate-400 block mt-1 leading-snug">{opt.description}</span>
+                    <div className="min-w-0">
+                      <span className="text-sm font-medium text-fg block">{opt.label}</span>
+                      <span className="text-xs text-fg-subtle block mt-0.5">{opt.description}</span>
                     </div>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </fieldset>
         )}
 
-        {/* Tab 2: Company & Whitelabel Details */}
+        {/* Company */}
         {activeTab === 'company' && (
           <form onSubmit={handleSaveCompany} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Application Name</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.appName}
-                  onChange={(e) => setFormData({ ...formData, appName: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">App Tagline / Subtitle</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.tagline}
-                  onChange={(e) => setFormData({ ...formData, tagline: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Application name" required>
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    required
+                    value={formData.appName}
+                    onChange={(e) => setFormData({ ...formData, appName: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Tagline" required>
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    required
+                    value={formData.tagline}
+                    onChange={(e) => setFormData({ ...formData, tagline: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Company legal name" required>
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    required
+                    autoComplete="organization"
+                    value={formData.company.name}
+                    onChange={(e) => setCompany({ name: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Support email" required>
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={formData.company.supportEmail}
+                    onChange={(e) => setCompany({ supportEmail: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Contact phone">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="tel"
+                    autoComplete="tel"
+                    value={formData.company.contactPhone}
+                    onChange={(e) => setCompany({ contactPhone: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Headquarters">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    value={formData.company.headquarters}
+                    onChange={(e) => setCompany({ headquarters: e.target.value })}
+                  />
+                )}
+              </Field>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Company Legal Name</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.company.name}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      company: { ...formData.company, name: e.target.value },
-                    })
-                  }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Support Email</label>
-                <input
-                  type="email"
-                  required
-                  value={formData.company.supportEmail}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      company: { ...formData.company, supportEmail: e.target.value },
-                    })
-                  }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Contact Phone</label>
-                <input
-                  type="text"
-                  value={formData.company.contactPhone}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      company: { ...formData.company, contactPhone: e.target.value },
-                    })
-                  }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Headquarters Location</label>
-                <input
-                  type="text"
-                  value={formData.company.headquarters}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      company: { ...formData.company, headquarters: e.target.value },
-                    })
-                  }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={resetConfig}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium flex items-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Reset to Defaults
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-brand-600/20 flex items-center gap-1.5"
-              >
-                <Save className="w-3.5 h-3.5" /> Save Company Details
-              </button>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-4 border-t border-line">
+              <Button variant="ghost" icon={RotateCcw} onClick={resetConfig}>
+                Reset to defaults
+              </Button>
+              <Button type="submit" variant="primary" icon={Save}>
+                Save company details
+              </Button>
             </div>
           </form>
         )}
 
-        {/* Tab 3: Brand Colors */}
+        {/* Brand colors */}
         {activeTab === 'colors' && (
           <div className="space-y-4">
-            <p className="text-xs text-slate-400">
-              Customize the brand identity palette. The selected primary color immediately skins buttons, badges, highlights, and logos in real-time.
+            <p className="text-sm text-fg-muted">
+              The primary color is applied to buttons, links and highlights immediately.
             </p>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 gap-3">
               {presetBrandColors.map((preset) => {
-                const isSelected =
-                  formData.branding.primaryColor?.toLowerCase() === preset.primary.toLowerCase();
+                const isSelected = formData.branding.primaryColor?.toLowerCase() === preset.primary.toLowerCase();
                 return (
                   <button
                     key={preset.name}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => handleApplyColorPreset(preset)}
-                    className={`p-3 rounded-xl border text-left transition-all group relative ${
-                      isSelected
-                        ? 'border-brand-500 bg-brand-500/10 shadow-lg shadow-brand-500/10 ring-1 ring-brand-500/40'
-                        : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                    }`}
+                    className={cn(
+                      'p-3 rounded-lg border text-left cursor-pointer transition-colors duration-150 min-w-0',
+                      isSelected ? 'border-primary bg-brand-500/10' : 'border-line hover:border-line-strong hover:bg-surface-2/50',
+                    )}
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-5 h-5 rounded-full shadow-md" style={{ backgroundColor: preset.primary }} />
-                        <span className="w-4 h-4 rounded-full shadow-md" style={{ backgroundColor: preset.secondary }} />
-                        <span className="w-3 h-3 rounded-full shadow-md" style={{ backgroundColor: preset.accent }} />
+                      <div className="flex items-center gap-1.5" aria-hidden>
+                        <span className="w-5 h-5 rounded-full border border-line" style={{ backgroundColor: preset.primary }} />
+                        <span className="w-4 h-4 rounded-full border border-line" style={{ backgroundColor: preset.secondary }} />
+                        <span className="w-3 h-3 rounded-full border border-line" style={{ backgroundColor: preset.accent }} />
                       </div>
-                      {isSelected && <CheckCircle2 className="w-4 h-4 text-brand-400" />}
+                      {isSelected && <CheckCircle2 className="w-4 h-4 text-primary-fg" aria-hidden />}
                     </div>
-                    <span className="text-xs font-bold text-white group-hover:text-brand-400 transition-colors block">
-                      {preset.name}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">{preset.primary}</span>
+                    <span className="text-sm font-medium text-fg block truncate">{preset.name}</span>
+                    <span className="text-xs font-mono text-fg-subtle">{preset.primary}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">
-              <label className="block text-xs font-semibold text-slate-300">Custom HEX Primary Color</label>
-              <div className="flex items-center gap-3">
-                <input
-                  type="color"
-                  value={formData.branding.primaryColor || '#22c55e'}
-                  onChange={(e) =>
-                    handleApplyColorPreset({
-                      name: 'Custom Palette',
-                      primary: e.target.value,
-                      secondary: '#3b82f6',
-                      accent: '#8b5cf6',
-                    })
-                  }
-                  className="w-10 h-10 rounded-xl cursor-pointer bg-transparent border-0 shrink-0"
-                />
-                <input
-                  type="text"
-                  value={formData.branding.primaryColor || '#22c55e'}
-                  onChange={(e) =>
-                    handleApplyColorPreset({
-                      name: 'Custom Palette',
-                      primary: e.target.value,
-                      secondary: '#3b82f6',
-                      accent: '#8b5cf6',
-                    })
-                  }
-                  placeholder="#22c55e"
-                  className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-            </div>
+            <Field label="Custom primary color" hint="Hex value, e.g. #22c55e">
+              {({ id, describedBy }) => (
+                <div className="flex items-center gap-3">
+                  <input
+                    type="color"
+                    aria-label="Pick a primary color"
+                    value={formData.branding.primaryColor || '#22c55e'}
+                    onChange={(e) => customColor(e.target.value)}
+                    className="w-10 h-10 sm:w-9 sm:h-9 p-0.5 rounded-lg border border-line-strong bg-surface cursor-pointer shrink-0"
+                  />
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    value={formData.branding.primaryColor || '#22c55e'}
+                    onChange={(e) => customColor(e.target.value)}
+                    placeholder="#22c55e"
+                    spellCheck={false}
+                    className="font-mono"
+                  />
+                </div>
+              )}
+            </Field>
           </div>
         )}
 
-        {/* Tab 4: app.config.json Raw Editor */}
+        {/* app.config.json */}
         {activeTab === 'json' && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-slate-400">
-                Deployable configuration file (<code className="text-emerald-400">app.config.json</code>) for multi-tenant installations.
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <p className="text-sm text-fg-muted">
+                Deployable configuration file (<code className="font-mono text-fg">app.config.json</code>) for this
+                installation.
               </p>
-              <button
-                type="button"
-                onClick={handleDownloadConfig}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700"
-              >
-                <Download className="w-3.5 h-3.5" /> Download JSON
-              </button>
+              <Button size="sm" icon={Download} onClick={handleDownloadConfig} className="self-start sm:self-auto">
+                Download
+              </Button>
             </div>
 
-            <textarea
-              rows={10}
-              value={jsonInput}
-              onChange={(e) => setJsonInput(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-mono text-emerald-400 focus:outline-none focus:border-brand-500"
-            />
+            <Field label="Configuration JSON">
+              {({ id, describedBy }) => (
+                <Textarea
+                  id={id}
+                  aria-describedby={describedBy}
+                  rows={12}
+                  spellCheck={false}
+                  value={jsonInput}
+                  onChange={(e) => setJsonInput(e.target.value)}
+                  className="font-mono text-xs leading-relaxed"
+                />
+              )}
+            </Field>
 
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={handleImportJson}
-                className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-brand-600/20 flex items-center gap-1.5"
-              >
-                <Upload className="w-3.5 h-3.5" /> Apply & Save JSON
-              </button>
+            <div className="flex justify-end">
+              <Button variant="primary" icon={Upload} onClick={handleImportJson} className="w-full sm:w-auto">
+                Apply and save JSON
+              </Button>
             </div>
           </div>
         )}
 
-        {/* Tab 5: Docker Container Stack */}
+        {/* Services */}
         {activeTab === 'stack' && (
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-blue-400" /> Docker Stack Services
-            </h4>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              {dockerServices.map((svc) => {
+            <p className="text-sm text-fg-muted">
+              Services defined in <code className="font-mono text-fg">docker-compose.yml</code> and their default ports.
+              Health is not checked from here.
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {stackServices.map((svc) => {
                 const Icon = svc.icon;
                 return (
-                  <div
-                    key={svc.name}
-                    className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center gap-2.5"
-                  >
-                    <div className="p-1.5 rounded-lg bg-slate-800 shrink-0">
-                      <Icon className={`w-3.5 h-3.5 ${svc.color}`} />
-                    </div>
+                  <li key={svc.name} className="p-3 rounded-lg border border-line flex items-center gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0">
+                      <Icon className="w-4 h-4 text-fg-muted" aria-hidden />
+                    </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-white truncate">{svc.name}</span>
-                        <span className="text-[9px] font-mono text-slate-500">:{svc.port}</span>
-                      </div>
-                      <span className="text-[10px] text-emerald-400 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                        {svc.status}
-                      </span>
+                      <p className="text-sm font-medium text-fg truncate">{svc.name}</p>
+                      <p className="text-xs text-fg-subtle truncate">{svc.role}</p>
                     </div>
-                  </div>
+                    <Badge mono>:{svc.port}</Badge>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           </div>
         )}
 
-        {/* Footer */}
-        <div className="flex justify-between items-center pt-4 border-t border-slate-800 mt-5">
-          <span className="text-[10px] text-slate-500 font-mono">
-            {config.appName} v{config.version} • {config.company.name}
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 rounded-xl"
-          >
-            Close
-          </button>
-        </div>
+        <p className="text-xs text-fg-subtle pt-2">
+          {config.appName} v{config.version} · {config.company.name}
+        </p>
       </div>
-    </div>
+    </Modal>
   );
 };

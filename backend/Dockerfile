@@ -13,7 +13,8 @@ RUN mkdir src && echo "fn main() {}" > src/main.rs
 RUN cargo build --release
 RUN rm -rf src
 
-# Copy actual source code
+# Copy actual source code (migrations are embedded into the binary at compile time)
+COPY migrations ./migrations
 COPY src ./src
 
 # Invalidate dummy build timestamp and build production release binary

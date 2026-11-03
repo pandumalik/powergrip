@@ -9,10 +9,12 @@ use serde_json::json;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
 use crate::error::AppError;
 use crate::models::{Client, CreateClientDto, CreateContractDto, UpdateClientDto};
+use crate::state::AppState;
 
-pub fn router() -> Router<PgPool> {
+pub fn router() -> Router<AppState> {
     Router::new()
         .route("/clients", get(list_clients).post(create_client))
         .route(
@@ -152,8 +154,11 @@ async fn get_client(
 
 async fn create_client(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Json(dto): Json<CreateClientDto>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN)?;
+
     let code = dto
         .code
         .filter(|s| !s.trim().is_empty())
@@ -164,7 +169,8 @@ async fn create_client(
     let timezone = dto.timezone.unwrap_or_else(|| "Asia/Jakarta".to_string());
     let billing_email = dto
         .billing_email
-        .unwrap_or_else(|| "billing@client.com".to_string());
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| AppError::BadRequest("billingEmail is required".to_string()))?;
     let metadata = dto.metadata.unwrap_or_else(|| json!({}));
 
     let query = r#"
@@ -195,20 +201,23 @@ async fn create_client(
 
 async fn update_client(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
     Json(dto): Json<UpdateClientDto>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+
     let update_query = r#"
         UPDATE clients SET
             code = COALESCE($2, code),
             name = COALESCE($3, name),
             status = COALESCE($4::client_status_enum, status),
-            industry = COALESCE($5, industry),
+            industry = CASE WHEN $13 THEN $5 ELSE industry END,
             billing_email = COALESCE($6, billing_email),
-            contact_phone = COALESCE($7, contact_phone),
+            contact_phone = CASE WHEN $14 THEN $7 ELSE contact_phone END,
             country = COALESCE($8, country),
-            city = COALESCE($9, city),
-            address = COALESCE($10, address),
+            city = CASE WHEN $15 THEN $9 ELSE city END,
+            address = CASE WHEN $16 THEN $10 ELSE address END,
             timezone = COALESCE($11, timezone),
             metadata = COALESCE($12, metadata),
             updated_at = CURRENT_TIMESTAMP
@@ -221,14 +230,18 @@ async fn update_client(
         .bind(dto.code)
         .bind(dto.name)
         .bind(dto.status)
-        .bind(dto.industry)
+        .bind(dto.industry.as_ref().value().cloned())
         .bind(dto.billing_email)
-        .bind(dto.contact_phone)
+        .bind(dto.contact_phone.as_ref().value().cloned())
         .bind(dto.country)
-        .bind(dto.city)
-        .bind(dto.address)
+        .bind(dto.city.as_ref().value().cloned())
+        .bind(dto.address.as_ref().value().cloned())
         .bind(dto.timezone)
         .bind(dto.metadata)
+        .bind(dto.industry.is_set())
+        .bind(dto.contact_phone.is_set())
+        .bind(dto.city.is_set())
+        .bind(dto.address.is_set())
         .fetch_optional(&pool)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Client with ID {} not found", id)))?;
@@ -240,8 +253,11 @@ async fn update_client(
 
 async fn delete_client(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN)?;
+
     let result = sqlx::query("DELETE FROM clients WHERE id = $1")
         .bind(id)
         .execute(&pool)
@@ -313,9 +329,12 @@ async fn list_client_contracts(
 
 async fn create_client_contract(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(client_id): Path<Uuid>,
     Json(dto): Json<CreateContractDto>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+
     let contract_number = dto
         .contract_number
         .unwrap_or_else(|| format!("CTR-{}", &Uuid::new_v4().to_string()[..8].to_uppercase()));

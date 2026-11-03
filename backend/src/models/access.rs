@@ -75,7 +75,6 @@ pub struct RequestAccessDto {
 pub struct UpdateAccessGrantDto {
     pub access_level: Option<String>,
     pub grant_type: Option<String>,
-    pub status: Option<String>,
     pub justification: Option<String>,
     pub valid_from: Option<DateTime<Utc>>,
     pub valid_until: Option<DateTime<Utc>>,

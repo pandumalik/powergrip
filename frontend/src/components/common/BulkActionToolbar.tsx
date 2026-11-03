@@ -1,5 +1,6 @@
 import React from 'react';
-import { Trash2, CheckSquare, Square, X, ShieldAlert } from 'lucide-react';
+import { Trash2, X } from 'lucide-react';
+import { Button, IconButton, cn } from '@/components/ui';
 
 export interface BulkActionToolbarProps {
   selectedCount: number;
@@ -18,6 +19,10 @@ export interface BulkActionToolbarProps {
   }>;
 }
 
+/**
+ * Selection bar. Pinned to the bottom of the viewport on phones (with a spacer
+ * so it never hides the last rows) and sticky under the navbar from `md` up.
+ */
 export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
   selectedCount,
   totalCount,
@@ -32,60 +37,52 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="sticky top-20 z-30 mb-4 animate-in slide-in-from-top-2 duration-200">
-      <div className="glass-panel bg-slate-900/95 border border-brand-500/40 rounded-2xl px-4 py-3 shadow-2xl shadow-brand-500/10 flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Selected count & toggles */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-brand-500/15 border border-brand-500/30 text-brand-300 px-3 py-1.5 rounded-xl text-xs font-semibold">
-            <CheckSquare className="w-4 h-4 text-brand-400" />
-            <span>
+    <>
+      <div aria-hidden className="h-28 md:hidden" />
+      <div
+        role="region"
+        aria-label="Bulk actions"
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-30 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+          'border-t border-line bg-surface shadow-overlay',
+          'md:sticky md:top-16 md:bottom-auto md:mb-4 md:p-0 md:border-0 md:bg-transparent md:shadow-none',
+        )}
+      >
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-3 md:rounded-xl md:border md:border-line-strong md:bg-surface md:shadow-card md:px-4 md:py-2.5">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <p className="text-sm font-medium text-fg min-w-0 truncate" aria-live="polite">
               {selectedCount} of {totalCount} {resourceName} selected
-            </span>
+            </p>
+            <div className="flex items-center gap-1 shrink-0">
+              <Button size="sm" variant="ghost" onClick={isAllSelected ? onDeselectAll : onSelectAll}>
+                {isAllSelected ? 'Deselect all' : `Select all (${totalCount})`}
+              </Button>
+              <IconButton icon={X} label="Clear selection" size="sm" onClick={onDeselectAll} />
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs">
-            <button
-              type="button"
-              onClick={isAllSelected ? onDeselectAll : onSelectAll}
-              className="px-2.5 py-1 text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 rounded-lg transition-colors border border-slate-700"
-            >
-              {isAllSelected ? 'Deselect All' : `Select All (${totalCount})`}
-            </button>
-            <button
-              type="button"
-              onClick={onDeselectAll}
-              className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
-              title="Clear selection"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="flex flex-wrap items-center gap-2 [&>*]:flex-1 md:[&>*]:flex-none">
+            {customActions.map((action, idx) => (
+              <Button
+                key={idx}
+                variant={action.variant === 'danger' ? 'danger' : action.variant === 'primary' ? 'primary' : 'secondary'}
+                onClick={action.onClick}
+              >
+                {action.icon && (
+                  <span className="inline-flex shrink-0 [&>svg]:w-4 [&>svg]:h-4" aria-hidden>
+                    {action.icon}
+                  </span>
+                )}
+                {action.label}
+              </Button>
+            ))}
+
+            <Button variant="danger" icon={Trash2} onClick={onDeleteSelected}>
+              {deleteLabel || `Delete selected (${selectedCount})`}
+            </Button>
           </div>
-        </div>
-
-        {/* Right: Actions */}
-        <div className="flex items-center gap-2">
-          {customActions.map((action, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={action.onClick}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 shadow-sm"
-            >
-              {action.icon}
-              {action.label}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            onClick={onDeleteSelected}
-            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/20 border border-rose-500"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            {deleteLabel || `Delete Selected (${selectedCount})`}
-          </button>
         </div>
       </div>
-    </div>
+    </>
   );
 };

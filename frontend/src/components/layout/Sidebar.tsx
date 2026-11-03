@@ -1,125 +1,130 @@
-import React, { useState } from 'react';
-import {
-  LayoutDashboard,
-  Building2,
-  FolderGit2,
-  Server,
-  KeyRound,
-  Users,
-  ShieldCheck,
-  Zap,
-  Settings,
-  Moon,
-  Sun,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { LayoutDashboard, Building2, FolderGit2, Server, KeyRound, Users, Settings, Moon, Sun, Layers, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { SettingsModal } from '@/components/common/SettingsModal';
+import { cn, IconButton } from '@/components/ui';
 
 export type NavTab = 'dashboard' | 'clients' | 'projects' | 'inventories' | 'access' | 'employees';
+
+export const NAV_ITEMS: { id: NavTab; label: string; icon: React.ElementType }[] = [
+  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+  { id: 'clients', label: 'Clients', icon: Building2 },
+  { id: 'projects', label: 'Projects', icon: FolderGit2 },
+  { id: 'inventories', label: 'Inventory', icon: Server },
+  { id: 'access', label: 'Access', icon: KeyRound },
+  { id: 'employees', label: 'Employees', icon: Users },
+];
 
 interface SidebarProps {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  /** Drawer state below `lg`; the sidebar is always visible from `lg` up. */
+  open: boolean;
+  onClose: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, open, onClose }) => {
   const { isDark, toggleTheme } = useTheme();
   const { config } = useTenantConfig();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
 
-  const menuItems = [
-    { id: 'dashboard' as NavTab, label: 'Overview', icon: LayoutDashboard },
-    { id: 'clients' as NavTab, label: 'Clients', icon: Building2 },
-    { id: 'projects' as NavTab, label: 'Projects', icon: FolderGit2 },
-    { id: 'inventories' as NavTab, label: 'Inventory', icon: Server },
-    { id: 'access' as NavTab, label: 'Access', icon: KeyRound },
-    { id: 'employees' as NavTab, label: 'Employees', icon: Users },
-  ];
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsDesktop(mq.matches);
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   return (
     <>
-      <aside className="w-64 bg-[#0D131F] border-r border-slate-800/80 flex flex-col justify-between p-4 shrink-0 h-screen sticky top-0">
-        <div>
-          {/* Brand Header */}
-          <div className="flex items-center gap-3 px-3 py-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-brand-400 flex items-center justify-center shadow-lg shadow-brand-500/20">
-              <Zap className="w-5 h-5 text-white fill-white" />
+      {/* Backdrop for the mobile drawer */}
+      <div
+        aria-hidden
+        onClick={onClose}
+        className={cn(
+          'fixed inset-0 z-40 bg-overlay/60 lg:hidden transition-opacity duration-200',
+          open ? 'opacity-100' : 'opacity-0 pointer-events-none',
+        )}
+      />
+
+      <aside
+        id="app-sidebar"
+        aria-label="Primary"
+        // Off-screen drawer must not be reachable by keyboard or screen readers.
+        inert={!open && !isDesktop}
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 w-64 flex flex-col bg-surface border-r border-line',
+          'transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:z-auto',
+          open ? 'translate-x-0' : '-translate-x-full',
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 h-14 px-4 border-b border-line">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4 text-primary-on" aria-hidden />
             </div>
-            <div>
-              <h1 className="text-base font-extrabold tracking-tight text-white flex items-center gap-1.5">
-                {config.appName}{' '}
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-400 border border-brand-500/30">
-                  v{config.version}
-                </span>
-              </h1>
-              <p className="text-[11px] text-slate-400 font-medium" title={config.tagline}>
-                {config.tagline}
-              </p>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-fg leading-tight truncate">{config.appName}</p>
+              <p className="text-xs text-fg-subtle truncate">{config.tagline}</p>
             </div>
           </div>
-
-          {/* Navigation Items */}
-          <nav className="space-y-1.5">
-            {menuItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition-colors duration-150 outline-none focus:outline-none focus-visible:outline-none focus:ring-0 select-none ${
-                    isActive
-                      ? 'bg-gradient-to-r from-brand-500/20 to-brand-500/5 text-brand-400 border-brand-500/30 shadow-sm'
-                      : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Icon className={`w-4 h-4 transition-colors ${isActive ? 'text-brand-400' : 'text-slate-400'}`} />
-                    <span>{item.label}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </nav>
+          <IconButton icon={X} label="Close menu" onClick={onClose} className="lg:hidden -mr-2" />
         </div>
 
-        {/* Bottom Left Controls: Quick Theme Toggle & Settings */}
-        <div className="space-y-2 pt-3 border-t border-slate-800/80">
-          {/* Quick Theme & Settings Bar */}
-          <div className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-slate-900/60 border border-slate-800 text-xs">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="flex-1 flex items-center justify-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors"
-              title={`Switch to ${isDark ? 'Light' : 'Dark'} Mode`}
-            >
-              {isDark ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Light Mode</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Dark Mode</span>
-                </>
-              )}
-            </button>
+        <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => {
+                  setActiveTab(id);
+                  onClose();
+                }}
+                className={cn(
+                  'w-full flex items-center gap-3 h-10 px-3 rounded-lg text-sm font-medium cursor-pointer transition-colors duration-150',
+                  active ? 'bg-brand-500/10 text-primary-fg' : 'text-fg-muted hover:text-fg hover:bg-surface-2',
+                )}
+              >
+                <Icon className="w-4 h-4 shrink-0" aria-hidden />
+                {label}
+              </button>
+            );
+          })}
+        </nav>
 
-            <button
-              type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-              title="System Settings"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-          </div>
+        <div className="p-3 border-t border-line space-y-0.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="w-full flex items-center gap-3 h-10 px-3 rounded-lg text-sm font-medium text-fg-muted hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+          >
+            {isDark ? <Sun className="w-4 h-4" aria-hidden /> : <Moon className="w-4 h-4" aria-hidden />}
+            {isDark ? 'Light theme' : 'Dark theme'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            className="w-full flex items-center gap-3 h-10 px-3 rounded-lg text-sm font-medium text-fg-muted hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+          >
+            <Settings className="w-4 h-4" aria-hidden />
+            Settings
+          </button>
+          <p className="px-3 pt-2 text-xs text-fg-subtle">Version {config.version}</p>
         </div>
       </aside>
 
-      {/* Settings Modal Dialog */}
       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </>
   );

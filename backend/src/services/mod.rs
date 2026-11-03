@@ -1,3 +1,4 @@
 pub mod gcp_discovery;
+pub mod jobs;
 
-pub use gcp_discovery::*;
+pub use jobs::{encrypt_legacy_credentials, spawn_background_jobs};

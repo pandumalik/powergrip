@@ -1,5 +1,8 @@
 -- =============================================================================
--- Hierarchy Seed: Admin -> Manager -> Employee
+-- RBAC demo users: Admin -> Manager -> Employee
+-- These match the Keycloak users in additional/keycloak/realm-powergrip.json;
+-- passwords live in Keycloak only. hierarchy_path labels are the employee
+-- numbers with non [A-Za-z0-9_] characters replaced by '_'.
 -- =============================================================================
 
 INSERT INTO departments (id, code, name)
@@ -18,9 +21,9 @@ VALUES
   'Jenkins',
   'admin@powergrip.internal',
   'Principal Systems Director & Superadmin',
-  'ROOT.ADMIN',
+  'EMP_ADM_101',
   'ACTIVE',
-  '{"role": "Admin", "tier": "L1_EXECUTIVE", "permissions": ["*"]}'::jsonb
+  '{"role": "Admin", "tier": "L1_EXECUTIVE"}'::jsonb
 ),
 (
   'b2222222-2222-2222-2222-222222222222',
@@ -32,9 +35,9 @@ VALUES
   'Vance',
   'manager@powergrip.internal',
   'Head of Cloud Operations & Squad Lead',
-  'ROOT.ADMIN.MGR',
+  'EMP_ADM_101.EMP_MGR_201',
   'ACTIVE',
-  '{"role": "Manager", "tier": "L2_MANAGEMENT", "permissions": ["clients:read", "projects:*", "inventories:read", "inventories:write", "access:endorse", "access:approve", "employees:read"]}'::jsonb
+  '{"role": "Manager", "tier": "L2_MANAGEMENT"}'::jsonb
 ),
 (
   'c3333333-3333-3333-3333-333333333333',
@@ -46,9 +49,9 @@ VALUES
   'Rostova',
   'employee@powergrip.internal',
   'Cloud Platform & SRE Engineer',
-  'ROOT.ADMIN.MGR.EMP',
+  'EMP_ADM_101.EMP_MGR_201.EMP_EMP_301',
   'ACTIVE',
-  '{"role": "Employee", "tier": "L3_ENGINEERING", "permissions": ["projects:read", "inventories:read", "access:request", "employees:read"]}'::jsonb
+  '{"role": "Employee", "tier": "L3_ENGINEERING"}'::jsonb
 )
 ON CONFLICT (email) DO UPDATE SET
   first_name = EXCLUDED.first_name,

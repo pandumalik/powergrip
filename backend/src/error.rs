@@ -6,12 +6,13 @@ use axum::{
 use serde_json::json;
 
 #[derive(Debug)]
-#[allow(dead_code)]
 pub enum AppError {
     NotFound(String),
     Conflict(String),
     BadRequest(String),
     Unauthorized(String),
+    Forbidden(String),
+    ServiceUnavailable(String),
     Database(sqlx::Error),
     Internal(String),
 }
@@ -19,18 +20,23 @@ pub enum AppError {
 impl From<sqlx::Error> for AppError {
     fn from(err: sqlx::Error) -> Self {
         if let sqlx::Error::Database(ref db_err) = err {
-            // PostgreSQL code 23503 = foreign_key_violation
-            if db_err.code().as_deref() == Some("23503") {
-                return AppError::Conflict(
-                    "Operation violates foreign key constraints: linked resources exist in the database.".to_string(),
-                );
-            }
-            // PostgreSQL code 23505 = unique_violation
-            if db_err.code().as_deref() == Some("23505") {
-                return AppError::Conflict(format!(
-                    "Unique constraint violation: {}",
-                    db_err.message()
-                ));
+            let code = db_err.code().unwrap_or_default().to_string();
+            match code.as_str() {
+                // foreign_key_violation
+                "23503" => {
+                    return AppError::Conflict(
+                        "Operation violates foreign key constraints: linked resources exist in the database.".to_string(),
+                    )
+                }
+                // unique_violation
+                "23505" => {
+                    return AppError::Conflict(format!("Unique constraint violation: {}", db_err.message()))
+                }
+                // not_null_violation, check_violation
+                "23502" | "23514" => return AppError::BadRequest(db_err.message().to_string()),
+                // class 22: data exceptions (invalid enum value, malformed inet/date, ...)
+                c if c.starts_with("22") => return AppError::BadRequest(db_err.message().to_string()),
+                _ => {}
             }
         }
         AppError::Database(err)
@@ -50,21 +56,21 @@ impl IntoResponse for AppError {
             AppError::Conflict(msg) => (StatusCode::CONFLICT, msg, "Conflict"),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg, "Bad Request"),
             AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg, "Unauthorized"),
+            AppError::Forbidden(msg) => (StatusCode::FORBIDDEN, msg, "Forbidden"),
+            AppError::ServiceUnavailable(msg) => {
+                (StatusCode::SERVICE_UNAVAILABLE, msg, "Service Unavailable")
+            }
             AppError::Database(err) => {
                 tracing::error!("Database query error: {:?}", err);
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Database error: {}", err),
+                    "A database error occurred. Check the server logs for details.".to_string(),
                     "Internal Server Error",
                 )
             }
             AppError::Internal(msg) => {
                 tracing::error!("Internal server error: {}", msg);
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    msg,
-                    "Internal Server Error",
-                )
+                (StatusCode::INTERNAL_SERVER_ERROR, msg, "Internal Server Error")
             }
         };
 

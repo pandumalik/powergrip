@@ -4,6 +4,8 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::patch::Patch;
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Client {
@@ -78,12 +80,16 @@ pub struct UpdateClientDto {
     pub code: Option<String>,
     pub name: Option<String>,
     pub status: Option<String>,
-    pub industry: Option<String>,
+    #[serde(default)]
+    pub industry: Patch<String>,
     pub billing_email: Option<String>,
-    pub contact_phone: Option<String>,
+    #[serde(default)]
+    pub contact_phone: Patch<String>,
     pub country: Option<String>,
-    pub city: Option<String>,
-    pub address: Option<String>,
+    #[serde(default)]
+    pub city: Patch<String>,
+    #[serde(default)]
+    pub address: Patch<String>,
     pub timezone: Option<String>,
     pub metadata: Option<Value>,
 }

@@ -1,19 +1,28 @@
+mod auth;
 mod config;
+mod crypto;
 mod db;
 mod error;
 mod models;
+mod patch;
 mod routes;
 mod services;
+mod state;
 
 use std::net::SocketAddr;
-use tower_http::cors::{Any, CorsLayer};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::{header, HeaderValue, Method};
+use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+use crate::crypto::CredentialCipher;
+use crate::state::AppState;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    eprintln!("PowerGrip Backend starting up...");
-    // Initialize tracing
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -22,44 +31,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let config = config::AppConfig::from_env();
-
-    tracing::info!(
-        "Connecting to PostgreSQL Database at {}...",
-        config.database_url.split('@').last().unwrap_or("localhost")
-    );
-
-    let pool = match db::init_pool(&config.database_url).await {
-        Ok(p) => {
-            tracing::info!("PostgreSQL connection pool established successfully.");
-            p
-        }
-        Err(err) => {
-            tracing::warn!(
-                "Initial connection to PostgreSQL at {} failed: {}. Utilizing lazy connection pool for resilience.",
-                config.database_url.split('@').last().unwrap_or("localhost"),
-                err
-            );
-            db::init_lazy_pool(&config.database_url)?
+    let config = match config::AppConfig::from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!("Configuration error: {}", e);
+            std::process::exit(1);
         }
     };
 
-    // Configure CORS for web portal
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    let db_host = config.database_url.split('@').last().unwrap_or("localhost").to_string();
+    let pool = db::connect_with_retry(&config.database_url, &db_host).await?;
 
-    let app = routes::create_api_router(pool)
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    tracing::info!("Database migrations applied.");
+
+    let cipher = CredentialCipher::new(&config.credentials_key);
+    services::encrypt_legacy_credentials(&pool, &cipher).await?;
+
+    let state = AppState {
+        pool,
+        config: Arc::new(config),
+        http: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
+        cipher,
+    };
+
+    services::spawn_background_jobs(state.clone());
+
+    let origins: Vec<HeaderValue> = state
+        .config
+        .cors_origins
+        .iter()
+        .filter_map(|o| o.parse().ok())
+        .collect();
+    let cors = CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+
+    let addr: SocketAddr = format!("{}:{}", state.config.host, state.config.port).parse()?;
+    let app = routes::create_api_router(state)
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 
-    let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
-    tracing::info!("============================================================");
-    tracing::info!("  PowerGrip Enterprise Backend (Rust Edition)");
-    tracing::info!("  Listening on http://{}", addr);
-    tracing::info!("  API V1 base: http://{}/api/v1", addr);
-    tracing::info!("============================================================");
+    tracing::info!("PowerGrip backend listening on http://{} (API base /api/v1)", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app)

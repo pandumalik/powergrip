@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -6,18 +8,23 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
+use regex::Regex;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
+use crate::crypto::CredentialCipher;
 use crate::error::AppError;
 use crate::models::{
     BatchCreateCloudCredentialDto, CloudCredential, CreateCloudCredentialDto, DriftEvent,
     ReScanSummaryResult, UpdateCloudCredentialDto,
 };
-use crate::services::GcpDiscoveryEngine;
+use crate::routes::inventory_routes::{find_existing, load_existing_assets, record_history};
+use crate::services::gcp_discovery;
+use crate::state::AppState;
 
-pub fn router() -> Router<PgPool> {
+pub fn router() -> Router<AppState> {
     Router::new()
         .route(
             "/cloud-credentials",
@@ -37,255 +44,156 @@ pub fn router() -> Router<PgPool> {
         .route("/cloud-credentials/:id/scan", post(scan_credential))
 }
 
+const CREDENTIAL_SELECT: &str = r#"
+    SELECT
+        cc.id, cc.name, cc.provider::text as provider, cc.key_blob, cc.client_id,
+        cc.metadata, cc.auto_scan_interval, (cc.is_active = 1) as is_active,
+        cc.last_scanned_at, cc.scan_status, cc.last_scan_error, cc.last_scan_summary,
+        cc.created_at, cc.updated_at,
+        COALESCE((
+            SELECT to_json(c) FROM (
+                SELECT id, code, name FROM clients WHERE id = cc.client_id
+            ) c
+        )::json, 'null'::json) AS client
+    FROM cloud_credentials cc
+"#;
+
+/// Replaces secret material with placeholders; identifying fields (project, email) stay visible.
 fn mask_key_blob(blob: &Value) -> Value {
     let mut masked = blob.clone();
     if let Some(obj) = masked.as_object_mut() {
-        if obj.contains_key("private_key") {
-            obj.insert(
-                "private_key".to_string(),
-                json!("-----BEGIN PRIVATE KEY-----\n[SECURE_CREDENTIAL_BLOB_STORED_IN_VAULT]\n-----END PRIVATE KEY-----"),
-            );
-        }
-        if obj.contains_key("secret_access_key") {
-            obj.insert(
-                "secret_access_key".to_string(),
-                json!("********************************"),
-            );
-        }
-        if obj.contains_key("client_secret") {
-            obj.insert(
-                "client_secret".to_string(),
-                json!("********************************"),
-            );
+        for secret in ["private_key", "secret_access_key", "client_secret", "refresh_token"] {
+            if obj.contains_key(secret) {
+                obj.insert(secret.to_string(), json!("[ENCRYPTED_AT_REST]"));
+            }
         }
     }
     masked
 }
 
-fn extract_metadata(key_blob: &Value, explicit_provider: Option<&str>) -> (String, Value) {
-    let mut provider = explicit_provider.unwrap_or("GCP").to_string();
-    let mut project_id = "cloud-project".to_string();
-    let mut account_email = "service-account".to_string();
-    let mut key_type = "service_account".to_string();
-
-    if let Some(obj) = key_blob.as_object() {
-        if obj.get("type").and_then(|v| v.as_str()) == Some("service_account")
-            || obj.contains_key("private_key_id")
-        {
-            provider = "GCP".to_string();
-            project_id = obj
-                .get("project_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("gcp-project")
-                .to_string();
-            account_email = obj
-                .get("client_email")
-                .and_then(|v| v.as_str())
-                .unwrap_or("sa@iam.gserviceaccount.com")
-                .to_string();
-            key_type = "gcp_service_account".to_string();
-        } else if obj.contains_key("aws_access_key_id") || obj.contains_key("access_key_id") {
-            provider = "AWS".to_string();
-            project_id = obj
-                .get("account_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("aws-account")
-                .to_string();
-            account_email = obj
-                .get("access_key_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("AWS_IAM_CREDENTIAL")
-                .to_string();
-            key_type = "aws_iam_key".to_string();
+fn present(cipher: &CredentialCipher, mut item: CloudCredential) -> CloudCredential {
+    item.key_blob = match cipher.decrypt(&item.key_blob) {
+        Ok(plain) => mask_key_blob(&plain),
+        Err(e) => {
+            tracing::error!("Credential {} could not be decrypted: {}", item.id, e);
+            json!({ "error": "undecryptable" })
         }
-    }
+    };
+    item
+}
+
+async fn fetch_credential(state: &AppState, id: Uuid) -> Result<CloudCredential, AppError> {
+    let item = sqlx::query_as::<_, CloudCredential>(&format!("{CREDENTIAL_SELECT} WHERE cc.id = $1"))
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
+    Ok(present(&state.cipher, item))
+}
+
+fn extract_metadata(key_blob: &Value, explicit_provider: Option<&str>) -> (String, Value) {
+    let s = |k: &str| key_blob.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let is_gcp = s("type").as_deref() == Some("service_account") || key_blob.get("private_key_id").is_some();
+    let is_aws = key_blob.get("aws_access_key_id").is_some() || key_blob.get("access_key_id").is_some();
+
+    let (provider, project_id, account, key_type) = if is_gcp {
+        ("GCP".to_string(), s("project_id"), s("client_email"), "gcp_service_account")
+    } else if is_aws {
+        ("AWS".to_string(), s("account_id"), s("access_key_id"), "aws_iam_key")
+    } else {
+        (explicit_provider.unwrap_or("GCP").to_string(), s("project_id"), None, "unknown")
+    };
 
     let meta = json!({
         "projectId": project_id,
-        "accountEmail": account_email,
+        "accountEmail": account,
         "keyType": key_type,
         "importedAt": Utc::now().to_rfc3339()
     });
-
     (provider, meta)
 }
 
-async fn list_credentials(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
-    let query = r#"
-        SELECT 
-            cc.id, cc.name, cc.provider::text as provider, cc.key_blob, cc.client_id,
-            cc.metadata, cc.auto_scan_interval, (cc.is_active = 1) as is_active,
-            cc.last_scanned_at, cc.scan_status, cc.last_scan_error, cc.last_scan_summary,
-            cc.created_at, cc.updated_at,
-            COALESCE((
-                SELECT to_json(c) FROM (
-                    SELECT id, code, name FROM clients WHERE id = cc.client_id
-                ) c
-            )::json, 'null'::json) AS client
-        FROM cloud_credentials cc
-        ORDER BY cc.created_at DESC
-    "#;
-
-    let mut rows = sqlx::query_as::<_, CloudCredential>(query)
-        .fetch_all(&pool)
-        .await?;
-
-    for item in &mut rows {
-        item.key_blob = mask_key_blob(&item.key_blob);
-    }
-
-    Ok(Json(rows))
-}
-
-async fn get_credential(
-    State(pool): State<PgPool>,
-    Path(id): Path<Uuid>,
-) -> Result<impl IntoResponse, AppError> {
-    let query = r#"
-        SELECT 
-            cc.id, cc.name, cc.provider::text as provider, cc.key_blob, cc.client_id,
-            cc.metadata, cc.auto_scan_interval, (cc.is_active = 1) as is_active,
-            cc.last_scanned_at, cc.scan_status, cc.last_scan_error, cc.last_scan_summary,
-            cc.created_at, cc.updated_at,
-            COALESCE((
-                SELECT to_json(c) FROM (
-                    SELECT id, code, name FROM clients WHERE id = cc.client_id
-                ) c
-            )::json, 'null'::json) AS client
-        FROM cloud_credentials cc
-        WHERE cc.id = $1
-    "#;
-
-    let mut item = sqlx::query_as::<_, CloudCredential>(query)
-        .bind(id)
-        .fetch_optional(&pool)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
-
-    item.key_blob = mask_key_blob(&item.key_blob);
-    Ok(Json(item))
-}
-
-async fn create_credential(
-    State(pool): State<PgPool>,
-    Json(dto): Json<CreateCloudCredentialDto>,
-) -> Result<impl IntoResponse, AppError> {
-    let (detected_provider, meta) =
-        extract_metadata(&dto.key_blob, dto.provider.as_deref());
+async fn insert_credential(state: &AppState, dto: CreateCloudCredentialDto) -> Result<Uuid, AppError> {
+    let (detected_provider, meta) = extract_metadata(&dto.key_blob, dto.provider.as_deref());
     let provider = dto.provider.unwrap_or(detected_provider);
 
     let name = dto.name.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
-        let proj = meta
-            .get("projectId")
-            .and_then(|v| v.as_str())
-            .unwrap_or("cloud");
-        let sa = meta
-            .get("accountEmail")
-            .and_then(|v| v.as_str())
-            .unwrap_or("key");
-        format!("{}-{}.json", proj, sa.split('@').next().unwrap_or("sa"))
+        let proj = meta.get("projectId").and_then(|v| v.as_str()).unwrap_or("cloud");
+        let account = meta.get("accountEmail").and_then(|v| v.as_str()).unwrap_or("key");
+        format!("{}-{}.json", proj, account.split('@').next().unwrap_or("key"))
     });
-
     let auto_scan_interval = dto.auto_scan_interval.unwrap_or_else(|| "1h".to_string());
     let is_active_int: i32 = if dto.is_active.unwrap_or(true) { 1 } else { 0 };
+    let encrypted = state.cipher.encrypt(&dto.key_blob).map_err(AppError::Internal)?;
 
-    let query = r#"
+    let id = sqlx::query_scalar(
+        r#"
         INSERT INTO cloud_credentials (
             name, provider, key_blob, client_id, metadata,
             auto_scan_interval, is_active, scan_status, last_scan_summary
         )
-        VALUES (
-            $1, $2::cloud_provider_enum, $3, $4, $5,
-            $6, $7, 'IDLE', '{}'::jsonb
-        )
+        VALUES ($1, $2::cloud_provider_enum, $3, $4, $5, $6, $7, 'IDLE', '{}'::jsonb)
         RETURNING id
-    "#;
+        "#,
+    )
+    .bind(name)
+    .bind(provider)
+    .bind(encrypted)
+    .bind(dto.client_id)
+    .bind(meta)
+    .bind(auto_scan_interval)
+    .bind(is_active_int)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(id)
+}
 
-    let row = sqlx::query(query)
-        .bind(name)
-        .bind(provider)
-        .bind(&dto.key_blob)
-        .bind(dto.client_id)
-        .bind(meta)
-        .bind(auto_scan_interval)
-        .bind(is_active_int)
-        .fetch_one(&pool)
+async fn list_credentials(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+
+    let rows = sqlx::query_as::<_, CloudCredential>(&format!("{CREDENTIAL_SELECT} ORDER BY cc.created_at DESC"))
+        .fetch_all(&state.pool)
         .await?;
+    let rows: Vec<_> = rows.into_iter().map(|r| present(&state.cipher, r)).collect();
+    Ok(Json(rows))
+}
 
-    let new_id: Uuid = row.get("id");
-    let full = get_credential(State(pool), Path(new_id)).await?;
-    Ok((StatusCode::CREATED, full))
+async fn get_credential(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+    Ok(Json(fetch_credential(&state, id).await?))
+}
+
+async fn create_credential(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Json(dto): Json<CreateCloudCredentialDto>,
+) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+    let id = insert_credential(&state, dto).await?;
+    Ok((StatusCode::CREATED, Json(fetch_credential(&state, id).await?)))
 }
 
 async fn batch_create_credentials(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
+    user: CurrentUser,
     Json(payload): Json<BatchCreateCloudCredentialDto>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
     if payload.items.is_empty() {
         return Err(AppError::BadRequest("No credentials provided for batch import".to_string()));
     }
 
     let mut created = Vec::new();
-
     for item in payload.items {
-        let (detected_provider, meta) =
-            extract_metadata(&item.key_blob, item.provider.as_deref());
-        let provider = item.provider.unwrap_or(detected_provider);
-
-        let name = item.name.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
-            let proj = meta
-                .get("projectId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("cloud");
-            format!("{}-key.json", proj)
-        });
-
-        let auto_scan_interval = item.auto_scan_interval.unwrap_or_else(|| "1h".to_string());
-        let is_active_int: i32 = if item.is_active.unwrap_or(true) { 1 } else { 0 };
-
-        let query = r#"
-            INSERT INTO cloud_credentials (
-                name, provider, key_blob, client_id, metadata,
-                auto_scan_interval, is_active, scan_status, last_scan_summary
-            )
-            VALUES (
-                $1, $2::cloud_provider_enum, $3, $4, $5,
-                $6, $7, 'IDLE', '{}'::jsonb
-            )
-            RETURNING id
-        "#;
-
-        let row = sqlx::query(query)
-            .bind(name)
-            .bind(provider)
-            .bind(&item.key_blob)
-            .bind(item.client_id)
-            .bind(meta)
-            .bind(auto_scan_interval)
-            .bind(is_active_int)
-            .fetch_one(&pool)
-            .await?;
-
-        let new_id: Uuid = row.get("id");
-        let query_full = r#"
-            SELECT 
-                cc.id, cc.name, cc.provider::text as provider, cc.key_blob, cc.client_id,
-                cc.metadata, cc.auto_scan_interval, (cc.is_active = 1) as is_active,
-                cc.last_scanned_at, cc.scan_status, cc.last_scan_error, cc.last_scan_summary,
-                cc.created_at, cc.updated_at,
-                (
-                    SELECT to_json(c) FROM (
-                        SELECT id, code, name FROM clients WHERE id = cc.client_id
-                    ) c
-                ) AS client
-            FROM cloud_credentials cc
-            WHERE cc.id = $1
-        "#;
-
-        if let Ok(mut itm) = sqlx::query_as::<_, CloudCredential>(query_full).bind(new_id).fetch_one(&pool).await {
-            itm.key_blob = mask_key_blob(&itm.key_blob);
-            created.push(itm);
-        }
+        let id = insert_credential(&state, item).await?;
+        created.push(fetch_credential(&state, id).await?);
     }
 
     Ok(Json(json!({
@@ -295,177 +203,122 @@ async fn batch_create_credentials(
 }
 
 async fn update_credential(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
     Json(dto): Json<UpdateCloudCredentialDto>,
 ) -> Result<impl IntoResponse, AppError> {
-    let is_active_int = dto.is_active.map(|b| if b { 1 } else { 0 });
+    user.require(ADMIN_MANAGER)?;
 
-    let query = r#"
+    let encrypted_blob = match &dto.key_blob {
+        Some(blob) => Some(state.cipher.encrypt(blob).map_err(AppError::Internal)?),
+        None => None,
+    };
+
+    sqlx::query(
+        r#"
         UPDATE cloud_credentials SET
             name = COALESCE($2, name),
             provider = COALESCE($3::cloud_provider_enum, provider),
-            client_id = COALESCE($4, client_id),
-            auto_scan_interval = COALESCE($5, auto_scan_interval),
-            is_active = COALESCE($6, is_active),
-            scan_status = COALESCE($7, scan_status),
-            last_scan_error = COALESCE($8, last_scan_error),
-            last_scan_summary = COALESCE($9, last_scan_summary),
+            client_id = CASE WHEN $4 THEN $5 ELSE client_id END,
+            auto_scan_interval = COALESCE($6, auto_scan_interval),
+            is_active = COALESCE($7, is_active),
+            key_blob = COALESCE($8, key_blob),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
         RETURNING id
-    "#;
+        "#,
+    )
+    .bind(id)
+    .bind(dto.name)
+    .bind(dto.provider)
+    .bind(dto.client_id.is_set())
+    .bind(dto.client_id.value())
+    .bind(dto.auto_scan_interval)
+    .bind(dto.is_active.map(|b| if b { 1 } else { 0 }))
+    .bind(encrypted_blob)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
 
-    let row = sqlx::query(query)
-        .bind(id)
-        .bind(dto.name)
-        .bind(dto.provider)
-        .bind(dto.client_id)
-        .bind(dto.auto_scan_interval)
-        .bind(is_active_int)
-        .bind(dto.scan_status)
-        .bind(dto.last_scan_error)
-        .bind(dto.last_scan_summary)
-        .fetch_optional(&pool)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
-
-    let updated_id: Uuid = row.get("id");
-    let full = get_credential(State(pool), Path(updated_id)).await?;
-    Ok(full)
+    Ok(Json(fetch_credential(&state, id).await?))
 }
 
 async fn delete_credential(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN)?;
+
     let res = sqlx::query("DELETE FROM cloud_credentials WHERE id = $1")
         .bind(id)
         .execute(&pool)
         .await?;
-
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound(format!("Cloud credential {} not found", id)));
     }
-
     Ok(Json(json!({ "success": true, "id": id })))
 }
 
-async fn scan_credential_internal(
-    pool: &PgPool,
-    id: Uuid,
-) -> Result<ReScanSummaryResult, AppError> {
-    let row = sqlx::query(
-        "SELECT id, name, provider::text as provider, key_blob, metadata FROM cloud_credentials WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
+/// Spec keys whose change between scans counts as configuration drift.
+fn spec_changes(previous: &Value, current: &Value) -> Vec<String> {
+    let Some(cur) = current.as_object() else { return Vec::new() };
+    cur.iter()
+        .filter(|(_, v)| !v.is_null())
+        .filter_map(|(k, v)| {
+            let old = previous.get(k).unwrap_or(&Value::Null);
+            (old != v).then(|| format!("{k}: {} -> {}", old, v))
+        })
+        .collect()
+}
 
+pub async fn scan_credential_internal(state: &AppState, id: Uuid) -> Result<ReScanSummaryResult, AppError> {
+    let pool = &state.pool;
+    let row = sqlx::query("SELECT name, provider::text as provider, key_blob FROM cloud_credentials WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
     let name: String = row.get("name");
     let provider: String = row.get("provider");
-    let key_blob: Value = row.get("key_blob");
-    let metadata: Option<Value> = row.get("metadata");
+    let stored_blob: Value = row.get("key_blob");
 
-    // Mark status as SCANNING
-    let _ = sqlx::query("UPDATE cloud_credentials SET scan_status = 'SCANNING', updated_at = CURRENT_TIMESTAMP WHERE id = $1")
+    sqlx::query("UPDATE cloud_credentials SET scan_status = 'SCANNING', updated_at = CURRENT_TIMESTAMP WHERE id = $1")
         .bind(id)
         .execute(pool)
-        .await;
+        .await?;
 
-    let (project_id, _, candidate_pool) = GcpDiscoveryEngine::discover_assets(&provider, &key_blob)
-        .await
-        .map_err(AppError::BadRequest)?;
+    let discovery = match state.cipher.decrypt(&stored_blob) {
+        Ok(creds) => gcp_discovery::discover_assets(&state.http, &provider, &creds).await,
+        Err(e) => Err(e),
+    };
+    let outcome = match discovery {
+        Ok(o) => o,
+        Err(err) => {
+            // Record the failure so the UI shows it and the scheduler waits a full interval.
+            sqlx::query(
+                "UPDATE cloud_credentials SET scan_status = 'FAILED', last_scan_error = $2, last_scanned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+            )
+            .bind(id)
+            .bind(&err)
+            .execute(pool)
+            .await?;
+            return Err(AppError::BadRequest(err));
+        }
+    };
 
-    // Fetch existing inventories to detect drift
-    let existing_rows = sqlx::query(
-        "SELECT id, asset_tag, name, host(primary_ip) as primary_ip, specs FROM inventories",
-    )
-    .fetch_all(pool)
-    .await?;
-
+    let existing = load_existing_assets(pool).await?;
     let now = Utc::now();
     let mut new_assets_count = 0;
     let mut updated_assets_count = 0;
     let mut unchanged_assets_count = 0;
-    let decommissioned_assets_count = 0;
+    let mut matched_ids = Vec::new();
     let mut drift_events = Vec::new();
 
-    for candidate in &candidate_pool {
-        let candidate_tag_clean = candidate.asset_tag.trim().to_lowercase();
-        let candidate_name_clean = candidate.name.trim().to_lowercase();
-        let candidate_ip_clean = candidate.primary_ip.trim();
-
-        let matched = existing_rows.iter().find(|r| {
-            let tag: String = r.get("asset_tag");
-            let name: String = r.get("name");
-            let ip: Option<String> = r.get("primary_ip");
-
-            tag.trim().eq_ignore_ascii_case(&candidate_tag_clean)
-                || name.trim().eq_ignore_ascii_case(&candidate_name_clean)
-                || (candidate_ip_clean != "10.0.0.1" && ip.as_deref() == Some(candidate_ip_clean))
-        });
-
-        if let Some(r) = matched {
-            let inv_id: Uuid = r.get("id");
-            let inv_tag: String = r.get("asset_tag");
-            let inv_name: String = r.get("name");
-            let prev_ip: Option<String> = r.get("primary_ip");
-            let prev_specs: Value = r.get("specs");
-
-            let ip_changed = candidate_ip_clean != "10.0.0.1" && prev_ip.as_deref() != Some(candidate_ip_clean);
-
-            let new_cores = candidate.specs.get("cpu_cores").and_then(|v| v.as_i64());
-            let prev_cores = prev_specs.get("cpu_cores").and_then(|v| v.as_i64());
-            let cores_changed = new_cores.is_some() && prev_cores.is_some() && new_cores != prev_cores;
-
-            if ip_changed || cores_changed {
-                let mut diff_summary = Vec::new();
-                if let (Some(nc), Some(pc)) = (new_cores, prev_cores) {
-                    diff_summary.push(format!("Machine resized: {} cores -> {} cores", pc, nc));
-                }
-                if ip_changed {
-                    diff_summary.push(format!("Primary IP changed: {:?} -> {}", prev_ip, candidate_ip_clean));
-                }
-
-                let summary = format!("[Auto Re-Scan] {}", diff_summary.join("; "));
-
-                // Update inventory
-                let _ = sqlx::query("UPDATE inventories SET specs = $2, primary_ip = $3::inet, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
-                    .bind(inv_id)
-                    .bind(&candidate.specs)
-                    .bind(&candidate.primary_ip)
-                    .execute(pool)
-                    .await;
-
-                // Log drift to history
-                let _ = sqlx::query(
-                    r#"
-                    INSERT INTO inventory_history (inventory_id, service_account_id, change_type, change_summary, previous_state, new_state, source)
-                    VALUES ($1, $2, 'SPECS_CHANGED', $3, $4, $5, 'AUTOMATED_SCAN')
-                    "#,
-                )
-                .bind(inv_id)
-                .bind(id)
-                .bind(&summary)
-                .bind(&prev_specs)
-                .bind(&candidate.specs)
-                .execute(pool)
-                .await;
-
-                updated_assets_count += 1;
-                drift_events.push(DriftEvent {
-                    inventory_id: inv_id.to_string(),
-                    asset_tag: inv_tag,
-                    asset_name: inv_name,
-                    change_type: "SPECS_CHANGED".to_string(),
-                    change_summary: summary,
-                });
-            } else {
-                unchanged_assets_count += 1;
-            }
-        } else {
+    let mut tx = pool.begin().await?;
+    for candidate in &outcome.resources {
+        let Some(ex) = find_existing(&existing, candidate) else {
             new_assets_count += 1;
             drift_events.push(DriftEvent {
                 inventory_id: "unregistered".to_string(),
@@ -473,499 +326,437 @@ async fn scan_credential_internal(
                 asset_name: candidate.name.clone(),
                 change_type: "DISCOVERED_NEW".to_string(),
                 change_summary: format!(
-                    "New cloud instance \"{}\" ({}) detected in project \"{}\"",
-                    candidate.name, candidate.asset_type, project_id
+                    "New cloud resource \"{}\" ({}) found in project \"{}\"",
+                    candidate.name, candidate.asset_type, outcome.project_id
+                ),
+            });
+            continue;
+        };
+        matched_ids.push(ex.id);
+
+        let mut changes = spec_changes(&ex.specs, &candidate.specs);
+        let ip_changed = candidate.primary_ip.is_some() && ex.primary_ip != candidate.primary_ip;
+        if ip_changed {
+            changes.push(format!(
+                "primary IP: {} -> {}",
+                ex.primary_ip.as_deref().unwrap_or("none"),
+                candidate.primary_ip.as_deref().unwrap_or("none")
+            ));
+        }
+        if changes.is_empty() {
+            unchanged_assets_count += 1;
+            continue;
+        }
+
+        let mut merged = ex.specs.clone();
+        if let (Some(m), Some(c)) = (merged.as_object_mut(), candidate.specs.as_object()) {
+            for (k, v) in c.iter().filter(|(_, v)| !v.is_null()) {
+                m.insert(k.clone(), v.clone());
+            }
+        }
+        sqlx::query(
+            "UPDATE inventories SET specs = $2, primary_ip = COALESCE($3::inet, primary_ip), updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+        )
+        .bind(ex.id)
+        .bind(&merged)
+        .bind(&candidate.primary_ip)
+        .execute(&mut *tx)
+        .await?;
+
+        let summary = format!("[Auto Re-Scan] {}", changes.join("; "));
+        record_history(&mut tx, ex.id, Some(id), "SPECS_CHANGED", &summary, Some(&ex.specs), &merged, "AUTOMATED_SCAN").await?;
+
+        updated_assets_count += 1;
+        drift_events.push(DriftEvent {
+            inventory_id: ex.id.to_string(),
+            asset_tag: ex.asset_tag.clone(),
+            asset_name: ex.name.clone(),
+            change_type: "SPECS_CHANGED".to_string(),
+            change_summary: summary,
+        });
+    }
+
+    // Assets previously imported from this project that the cloud no longer reports.
+    // Only meaningful when every API answered; they are reported, not modified.
+    let mut decommissioned_assets_count = 0;
+    if outcome.warnings.is_empty() {
+        for ex in existing.iter().filter(|e| {
+            e.cloud_project_id.as_deref() == Some(outcome.project_id.as_str()) && !matched_ids.contains(&e.id)
+        }) {
+            decommissioned_assets_count += 1;
+            drift_events.push(DriftEvent {
+                inventory_id: ex.id.to_string(),
+                asset_tag: ex.asset_tag.clone(),
+                asset_name: ex.name.clone(),
+                change_type: "MISSING_IN_CLOUD".to_string(),
+                change_summary: format!(
+                    "\"{}\" was not found in project \"{}\"; it may have been deleted.",
+                    ex.name, outcome.project_id
                 ),
             });
         }
     }
 
     let summary = json!({
-        "totalDiscovered": candidate_pool.len(),
+        "totalDiscovered": outcome.resources.len(),
         "newAssetsCount": new_assets_count,
         "updatedAssetsCount": updated_assets_count,
         "unchangedAssetsCount": unchanged_assets_count,
         "decommissionedAssetsCount": decommissioned_assets_count,
+        "warnings": outcome.warnings,
         "lastScannedAt": now.to_rfc3339()
     });
-
-    let _ = sqlx::query(
+    sqlx::query(
         "UPDATE cloud_credentials SET scan_status = 'SUCCESS', last_scanned_at = $2, last_scan_summary = $3, last_scan_error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
     )
     .bind(id)
     .bind(now)
     .bind(summary)
-    .execute(pool)
-    .await;
-
-    let proj_id = metadata
-        .as_ref()
-        .and_then(|m| m.get("projectId"))
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .or_else(|| Some(project_id));
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
 
     Ok(ReScanSummaryResult {
         credential_id: id,
         credential_name: name,
         provider,
-        project_id: proj_id,
+        project_id: Some(outcome.project_id),
         scanned_at: now.to_rfc3339(),
-        total_discovered: candidate_pool.len(),
+        total_discovered: outcome.resources.len(),
         new_assets_count,
         updated_assets_count,
         unchanged_assets_count,
         decommissioned_assets_count,
         drift_events,
+        warnings: outcome.warnings,
     })
 }
 
 async fn scan_credential(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
-    let result = scan_credential_internal(&pool, id).await?;
-    Ok(Json(result))
+    user.require(ADMIN_MANAGER)?;
+    Ok(Json(scan_credential_internal(&state, id).await?))
 }
 
-async fn scan_all_credentials(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
-    let active_rows = sqlx::query("SELECT id FROM cloud_credentials WHERE is_active = 1")
-        .fetch_all(&pool)
+async fn scan_all_credentials(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM cloud_credentials WHERE is_active = 1")
+        .fetch_all(&state.pool)
         .await?;
 
     let mut results = Vec::new();
-    for r in active_rows {
-        let id: Uuid = r.get("id");
-        if let Ok(res) = scan_credential_internal(&pool, id).await {
-            results.push(res);
+    for id in ids {
+        match scan_credential_internal(&state, id).await {
+            Ok(res) => results.push(res),
+            Err(e) => tracing::warn!("Scan of credential {} failed: {:?}", id, e),
         }
     }
-
     Ok(Json(results))
 }
+
+// ---------------------------------------------------------------------------
+// Local gcloud CLI integration. These shell out on the *server*, so they only work
+// where the backend runs next to an authenticated gcloud CLI (local development).
+// ---------------------------------------------------------------------------
 
 #[derive(Debug, serde::Deserialize)]
 pub struct GcpSyncRequest {
     pub project_ids: Option<Vec<String>>,
 }
 
-async fn execute_gcloud_json(args: &[&str]) -> Result<Value, String> {
-    #[cfg(windows)]
-    let mut cmd = tokio::process::Command::new("cmd");
-    #[cfg(windows)]
-    let mut full_args = vec!["/C", "gcloud"];
-    #[cfg(windows)]
-    full_args.extend_from_slice(args);
-    #[cfg(windows)]
-    let command = cmd.args(&full_args);
+/// GCP project IDs: 6-30 chars, lowercase letters, digits and hyphens. Validating
+/// before building the command line prevents argument/shell injection.
+fn is_valid_project_id(id: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$").unwrap())
+        .is_match(id)
+}
 
+async fn execute_gcloud_json(args: &[&str]) -> Result<Value, String> {
+    // On Windows gcloud is a .cmd shim, which must be started through cmd.exe.
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("cmd");
+        c.args(["/C", "gcloud"]);
+        c
+    };
     #[cfg(not(windows))]
     let mut cmd = tokio::process::Command::new("gcloud");
-    #[cfg(not(windows))]
-    let command = cmd.args(args);
 
-    let output = command
+    let output = cmd
+        .args(args)
         .output()
         .await
         .map_err(|e| format!("Failed to execute gcloud: {}", e))?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("gcloud error: {}", stderr));
+        return Err(format!("gcloud error: {}", String::from_utf8_lossy(&output.stderr).trim()));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     if stdout.trim().is_empty() {
         return Ok(json!([]));
     }
-
-    serde_json::from_str(&stdout)
-        .map_err(|e| format!("Failed to parse gcloud JSON output: {}. Output: {}", e, stdout))
+    serde_json::from_str(&stdout).map_err(|e| format!("Failed to parse gcloud JSON output: {}", e))
 }
 
-async fn get_gcp_local_status() -> Result<impl IntoResponse, AppError> {
-    match execute_gcloud_json(&["auth", "list", "--format=json"]).await {
-        Ok(val) => {
-            let mut active_account = None;
-            if let Some(arr) = val.as_array() {
-                for acc in arr {
-                    let status = acc.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                    if status.eq_ignore_ascii_case("ACTIVE") {
-                        active_account = acc.get("account").and_then(|v| v.as_str()).map(|s| s.to_string());
-                        break;
-                    }
-                }
-                if active_account.is_none() {
-                    if let Some(first) = arr.first() {
-                        active_account = first.get("account").and_then(|v| v.as_str()).map(|s| s.to_string());
-                    }
-                }
-            }
-            if let Some(account) = active_account {
-                Ok(Json(json!({
-                    "available": true,
-                    "connected": true,
-                    "account": account,
-                    "isAdmin": account.eq_ignore_ascii_case("muhammad.galang@ist.id"),
-                    "role": "ADMIN"
-                })))
-            } else {
-                Ok(Json(json!({
-                    "available": true,
-                    "connected": false,
-                    "account": null,
-                    "message": "No active gcloud account logged in. Please run 'gcloud auth login'."
-                })))
-            }
-        }
-        Err(err) => Ok(Json(json!({
-            "available": false,
+async fn active_gcloud_account() -> Result<Option<String>, String> {
+    let accounts = execute_gcloud_json(&["auth", "list", "--format=json"]).await?;
+    Ok(accounts.as_array().and_then(|arr| {
+        arr.iter()
+            .find(|a| a.get("status").and_then(|s| s.as_str()).is_some_and(|s| s.eq_ignore_ascii_case("ACTIVE")))
+            .and_then(|a| a.get("account"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    }))
+}
+
+async fn get_gcp_local_status(user: CurrentUser) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+    Ok(Json(match active_gcloud_account().await {
+        Ok(Some(account)) => json!({ "available": true, "connected": true, "account": account }),
+        Ok(None) => json!({
+            "available": true,
             "connected": false,
             "account": null,
-            "error": err
-        }))),
+            "message": "No active gcloud account. Run 'gcloud auth login' on the backend host."
+        }),
+        Err(err) => json!({ "available": false, "connected": false, "account": null, "error": err }),
+    }))
+}
+
+async fn list_gcloud_project_ids() -> Result<Vec<String>, AppError> {
+    let projects = execute_gcloud_json(&["projects", "list", "--format=json", "--quiet"])
+        .await
+        .map_err(|e| AppError::ServiceUnavailable(format!("Failed to list GCP projects: {}", e)))?;
+    Ok(projects
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.get("projectId").and_then(|v| v.as_str()).map(str::to_string))
+        .collect())
+}
+
+async fn get_gcp_local_projects(user: CurrentUser) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN_MANAGER)?;
+    execute_gcloud_json(&["projects", "list", "--format=json", "--quiet"])
+        .await
+        .map(Json)
+        .map_err(|e| AppError::ServiceUnavailable(format!("Failed to list GCP projects: {}", e)))
+}
+
+/// Maps a GCE instance status onto the inventory status enum.
+fn asset_status_for_vm(gce_status: &str) -> &'static str {
+    match gce_status.to_ascii_uppercase().as_str() {
+        "RUNNING" => "ACTIVE",
+        "PROVISIONING" | "STAGING" => "PROVISIONING",
+        _ => "MAINTENANCE", // STOPPING, TERMINATED, SUSPENDED, REPAIRING
     }
 }
 
-async fn get_gcp_local_projects() -> Result<impl IntoResponse, AppError> {
-    let projects = execute_gcloud_json(&["projects", "list", "--format=json", "--quiet"])
-        .await
-        .map_err(|e| AppError::Internal(format!("Failed to list GCP projects: {}", e)))?;
+/// One asset found by the gcloud CLI, ready to upsert.
+struct LocalAsset {
+    asset_tag: String,
+    name: String,
+    asset_type: &'static str,
+    status: &'static str,
+    region: String,
+    primary_ip: Option<String>,
+    specs: Value,
+    connection_info: Value,
+    tags: Value,
+}
 
-    Ok(Json(projects))
+fn local_tag(kind: &str, project: &str, name: &str) -> String {
+    // asset_tag is VARCHAR(100)
+    format!("AST-{kind}-GCP-{}-{}", project, name).to_uppercase().chars().take(100).collect()
+}
+
+async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset>, Vec<String>) {
+    let mut assets = Vec::new();
+    let mut warnings = Vec::new();
+    let project_flag = format!("--project={project}");
+
+    match execute_gcloud_json(&["compute", "instances", "list", &project_flag, "--format=json", "--quiet"]).await {
+        Ok(vms) => {
+            for vm in vms.as_array().into_iter().flatten() {
+                let name = vm.get("name").and_then(|v| v.as_str()).unwrap_or("vm-instance");
+                let gce_status = vm.get("status").and_then(|v| v.as_str()).unwrap_or("UNKNOWN");
+                let zone = vm.get("zone").and_then(|v| v.as_str()).and_then(|z| z.rsplit('/').next()).unwrap_or("");
+                let region = zone.rsplitn(2, '-').last().unwrap_or("unspecified").to_string();
+                let nic = vm.pointer("/networkInterfaces/0");
+                assets.push(LocalAsset {
+                    asset_tag: local_tag("VM", project, name),
+                    name: name.to_string(),
+                    asset_type: "VIRTUAL_MACHINE",
+                    status: asset_status_for_vm(gce_status),
+                    region,
+                    primary_ip: nic.and_then(|n| n.get("networkIP")).and_then(|v| v.as_str()).map(str::to_string),
+                    specs: json!({
+                        "machine_type": vm.get("machineType").and_then(|v| v.as_str()).and_then(|m| m.rsplit('/').next()),
+                        "zone": zone,
+                        "status": gce_status,
+                        "nat_ip": nic.and_then(|n| n.pointer("/accessConfigs/0/natIP")),
+                    }),
+                    connection_info: json!({
+                        "cloud_metadata": { "projectId": project, "zone": zone, "selfLink": vm.get("selfLink") },
+                        "discovered_by": account
+                    }),
+                    tags: json!(["GCP", "COMPUTE_VM", project]),
+                });
+            }
+        }
+        Err(e) => warnings.push(format!("{project}: Compute Engine: {e}")),
+    }
+
+    match execute_gcloud_json(&["storage", "buckets", "list", &project_flag, "--format=json", "--quiet"]).await {
+        Ok(buckets) => {
+            for b in buckets.as_array().into_iter().flatten() {
+                let name = b.get("name").and_then(|v| v.as_str()).unwrap_or("bucket");
+                let location = b.get("location").and_then(|v| v.as_str()).unwrap_or("unspecified");
+                assets.push(LocalAsset {
+                    asset_tag: local_tag("STG", project, name),
+                    name: name.to_string(),
+                    asset_type: "STORAGE_BUCKET",
+                    status: "ACTIVE",
+                    region: location.to_lowercase(),
+                    primary_ip: None,
+                    specs: json!({ "storage_class": b.get("storageClass"), "location": location }),
+                    connection_info: json!({
+                        "cloud_metadata": { "projectId": project, "bucketUrl": format!("gs://{name}") },
+                        "discovered_by": account
+                    }),
+                    tags: json!(["GCP", "STORAGE_BUCKET", project]),
+                });
+            }
+        }
+        Err(e) => warnings.push(format!("{project}: Cloud Storage: {e}")),
+    }
+
+    match execute_gcloud_json(&["container", "clusters", "list", &project_flag, "--format=json", "--quiet"]).await {
+        Ok(clusters) => {
+            for c in clusters.as_array().into_iter().flatten() {
+                let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("gke-cluster");
+                let location = c.get("location").and_then(|v| v.as_str()).unwrap_or("unspecified");
+                assets.push(LocalAsset {
+                    asset_tag: local_tag("K8S", project, name),
+                    name: name.to_string(),
+                    asset_type: "KUBERNETES",
+                    status: "ACTIVE",
+                    region: location.to_string(),
+                    primary_ip: c.get("endpoint").and_then(|v| v.as_str()).map(str::to_string),
+                    specs: json!({ "k8s_version": c.get("currentMasterVersion"), "location": location, "status": c.get("status") }),
+                    connection_info: json!({
+                        "cloud_metadata": { "projectId": project, "clusterName": name },
+                        "discovered_by": account
+                    }),
+                    tags: json!(["GCP", "KUBERNETES", project]),
+                });
+            }
+        }
+        Err(e) => warnings.push(format!("{project}: Kubernetes Engine: {e}")),
+    }
+
+    (assets, warnings)
 }
 
 async fn sync_gcp_local_resources(
     State(pool): State<PgPool>,
+    user: CurrentUser,
     Json(payload): Json<GcpSyncRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    let target_projects: Vec<String> = if let Some(pids) = payload.project_ids {
-        if !pids.is_empty() {
-            pids
-        } else {
-            get_all_project_ids().await?
-        }
-    } else {
-        get_all_project_ids().await?
-    };
+    user.require(ADMIN_MANAGER)?;
 
-    let mut total_discovered = 0;
-    let mut synced_details = Vec::new();
-
-    let active_account = execute_gcloud_json(&["auth", "list", "--format=json"])
+    let account = active_gcloud_account()
         .await
-        .ok()
-        .and_then(|v| {
-            v.as_array().and_then(|arr| {
-                arr.iter().find_map(|acc| {
-                    if acc.get("status").and_then(|s| s.as_str()) == Some("ACTIVE") {
-                        acc.get("account").and_then(|s| s.as_str()).map(|s| s.to_string())
-                    } else {
-                        None
-                    }
-                })
-            })
-        })
-        .unwrap_or_else(|| "muhammad.galang@ist.id".to_string());
+        .map_err(AppError::ServiceUnavailable)?
+        .ok_or_else(|| AppError::ServiceUnavailable("No active gcloud account on the backend host.".to_string()))?;
 
-    for pid in &target_projects {
-        let mut proj_items = 0;
-        let clean_pid = pid.trim();
-        if clean_pid.is_empty() {
-            continue;
-        }
-
-        // A. Discover Compute Engine Instances
-        if let Ok(vms) = execute_gcloud_json(&[
-            "compute",
-            "instances",
-            "list",
-            &format!("--project={}", clean_pid),
-            "--format=json",
-            "--quiet",
-        ])
-        .await
-        {
-            if let Some(vm_list) = vms.as_array() {
-                for vm in vm_list {
-                    let name = vm.get("name").and_then(|v| v.as_str()).unwrap_or("vm-instance");
-                    let status_str = vm.get("status").and_then(|v| v.as_str()).unwrap_or("ACTIVE");
-                    let status = if status_str.eq_ignore_ascii_case("RUNNING") {
-                        "ACTIVE"
-                    } else if status_str.eq_ignore_ascii_case("TERMINATED") || status_str.eq_ignore_ascii_case("STOPPED") {
-                        "INACTIVE"
-                    } else {
-                        "MAINTENANCE"
-                    };
-
-                    let zone_url = vm.get("zone").and_then(|v| v.as_str()).unwrap_or("");
-                    let zone = zone_url.split('/').last().unwrap_or("asia-southeast2-a");
-                    let region = zone.rsplitn(2, '-').last().unwrap_or("asia-southeast2");
-
-                    let primary_ip = vm.get("networkInterfaces")
-                        .and_then(|v| v.as_array())
-                        .and_then(|arr| arr.first())
-                        .and_then(|ni| ni.get("networkIP"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("10.0.0.1");
-
-                    let nat_ip = vm.get("networkInterfaces")
-                        .and_then(|v| v.as_array())
-                        .and_then(|arr| arr.first())
-                        .and_then(|ni| ni.get("accessConfigs"))
-                        .and_then(|v| v.as_array())
-                        .and_then(|arr| arr.first())
-                        .and_then(|ac| ac.get("natIP"))
-                        .and_then(|v| v.as_str());
-
-                    let machine_type_url = vm.get("machineType").and_then(|v| v.as_str()).unwrap_or("");
-                    let machine_type = machine_type_url.split('/').last().unwrap_or("e2-medium");
-
-                    let asset_tag = format!("AST-VM-GCP-{}-{}", clean_pid.to_uppercase(), name.to_uppercase());
-
-                    let specs = json!({
-                        "machine_type": machine_type,
-                        "zone": zone,
-                        "status": status_str,
-                        "nat_ip": nat_ip,
-                        "gcp_project": clean_pid
-                    });
-
-                    let conn_info = json!({
-                        "projectId": clean_pid,
-                        "zone": zone,
-                        "selfLink": vm.get("selfLink"),
-                        "discovered_by": active_account
-                    });
-
-                    let upsert_query = r#"
-                        INSERT INTO inventories (
-                            asset_tag, name, asset_scope, asset_type, environment, status,
-                            provider, region, primary_ip, specs, connection_info, tags
-                        )
-                        VALUES ($1, $2, 'INTERNAL', 'VIRTUAL_MACHINE', 'PROD', $3::asset_status_enum,
-                                'GCP', $4, $5::inet, $6, $7, $8)
-                        ON CONFLICT (asset_tag) DO UPDATE SET
-                            name = EXCLUDED.name,
-                            status = EXCLUDED.status,
-                            region = EXCLUDED.region,
-                            primary_ip = EXCLUDED.primary_ip,
-                            specs = EXCLUDED.specs,
-                            connection_info = EXCLUDED.connection_info,
-                            updated_at = CURRENT_TIMESTAMP
-                    "#;
-
-                    let tags = json!(["GCP", "COMPUTE_VM", clean_pid]);
-
-                    let _ = sqlx::query(upsert_query)
-                        .bind(&asset_tag)
-                        .bind(name)
-                        .bind(status)
-                        .bind(region)
-                        .bind(primary_ip)
-                        .bind(&specs)
-                        .bind(&conn_info)
-                        .bind(&tags)
-                        .execute(&pool)
-                        .await;
-
-                    proj_items += 1;
-                    total_discovered += 1;
-                }
-            }
-        }
-
-        // B. Discover Cloud Storage Buckets
-        if let Ok(buckets) = execute_gcloud_json(&[
-            "storage",
-            "buckets",
-            "list",
-            &format!("--project={}", clean_pid),
-            "--format=json",
-            "--quiet",
-        ])
-        .await
-        {
-            if let Some(b_list) = buckets.as_array() {
-                for b in b_list {
-                    let b_name = b.get("name").and_then(|v| v.as_str()).unwrap_or("storage-bucket");
-                    let location = b.get("location").and_then(|v| v.as_str()).unwrap_or("ASIA-SOUTHEAST2");
-                    let storage_class = b.get("storageClass").and_then(|v| v.as_str()).unwrap_or("STANDARD");
-
-                    let asset_tag = format!("AST-STG-GCP-{}-{}", clean_pid.to_uppercase(), b_name.to_uppercase());
-
-                    let specs = json!({
-                        "storage_class": storage_class,
-                        "location": location,
-                        "gcp_project": clean_pid
-                    });
-
-                    let conn_info = json!({
-                        "projectId": clean_pid,
-                        "bucketUrl": format!("gs://{}", b_name),
-                        "discovered_by": active_account
-                    });
-
-                    let upsert_query = r#"
-                        INSERT INTO inventories (
-                            asset_tag, name, asset_scope, asset_type, environment, status,
-                            provider, region, primary_ip, specs, connection_info, tags
-                        )
-                        VALUES ($1, $2, 'INTERNAL', 'STORAGE_BUCKET', 'PROD', 'ACTIVE',
-                                'GCP', $3, '10.0.0.1'::inet, $4, $5, $6)
-                        ON CONFLICT (asset_tag) DO UPDATE SET
-                            name = EXCLUDED.name,
-                            region = EXCLUDED.region,
-                            specs = EXCLUDED.specs,
-                            connection_info = EXCLUDED.connection_info,
-                            updated_at = CURRENT_TIMESTAMP
-                    "#;
-
-                    let tags = json!(["GCP", "STORAGE_BUCKET", clean_pid]);
-
-                    let _ = sqlx::query(upsert_query)
-                        .bind(&asset_tag)
-                        .bind(b_name)
-                        .bind(location)
-                        .bind(&specs)
-                        .bind(&conn_info)
-                        .bind(&tags)
-                        .execute(&pool)
-                        .await;
-
-                    proj_items += 1;
-                    total_discovered += 1;
-                }
-            }
-        }
-
-        // C. Discover GKE Clusters
-        if let Ok(clusters) = execute_gcloud_json(&[
-            "container",
-            "clusters",
-            "list",
-            &format!("--project={}", clean_pid),
-            "--format=json",
-            "--quiet",
-        ])
-        .await
-        {
-            if let Some(c_list) = clusters.as_array() {
-                for c in c_list {
-                    let c_name = c.get("name").and_then(|v| v.as_str()).unwrap_or("gke-cluster");
-                    let location = c.get("location").and_then(|v| v.as_str()).unwrap_or("asia-southeast2");
-                    let endpoint = c.get("endpoint").and_then(|v| v.as_str()).unwrap_or("10.0.0.1");
-                    let version = c.get("currentMasterVersion").and_then(|v| v.as_str()).unwrap_or("latest");
-
-                    let asset_tag = format!("AST-K8S-GCP-{}-{}", clean_pid.to_uppercase(), c_name.to_uppercase());
-
-                    let specs = json!({
-                        "k8s_version": version,
-                        "location": location,
-                        "endpoint": endpoint,
-                        "gcp_project": clean_pid
-                    });
-
-                    let conn_info = json!({
-                        "projectId": clean_pid,
-                        "clusterName": c_name,
-                        "discovered_by": active_account
-                    });
-
-                    let upsert_query = r#"
-                        INSERT INTO inventories (
-                            asset_tag, name, asset_scope, asset_type, environment, status,
-                            provider, region, primary_ip, specs, connection_info, tags
-                        )
-                        VALUES ($1, $2, 'INTERNAL', 'KUBERNETES', 'PROD', 'ACTIVE',
-                                'GCP', $3, $4::inet, $5, $6, $7)
-                        ON CONFLICT (asset_tag) DO UPDATE SET
-                            name = EXCLUDED.name,
-                            region = EXCLUDED.region,
-                            primary_ip = EXCLUDED.primary_ip,
-                            specs = EXCLUDED.specs,
-                            connection_info = EXCLUDED.connection_info,
-                            updated_at = CURRENT_TIMESTAMP
-                    "#;
-
-                    let tags = json!(["GCP", "KUBERNETES", clean_pid]);
-
-                    let _ = sqlx::query(upsert_query)
-                        .bind(&asset_tag)
-                        .bind(c_name)
-                        .bind(location)
-                        .bind(endpoint)
-                        .bind(&specs)
-                        .bind(&conn_info)
-                        .bind(&tags)
-                        .execute(&pool)
-                        .await;
-
-                    proj_items += 1;
-                    total_discovered += 1;
-                }
-            }
-        }
-
-        synced_details.push(json!({
-            "projectId": clean_pid,
-            "discoveredCount": proj_items
-        }));
+    let requested: Vec<String> = payload.project_ids.unwrap_or_default().into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+    if let Some(bad) = requested.iter().find(|p| !is_valid_project_id(p)) {
+        return Err(AppError::BadRequest(format!("Invalid GCP project ID: {bad}")));
     }
+    let projects = if requested.is_empty() { list_gcloud_project_ids().await? } else { requested };
 
-    // 3. Upsert a record in cloud_credentials representing the local session
-    let cred_name = format!("Google Cloud IAM Session ({})", active_account);
-    let cred_meta = json!({
-        "account": active_account,
-        "type": "authorized_user",
-        "mode": "local_gcloud_iam_session",
-        "scanned_projects_count": target_projects.len(),
-        "total_assets_found": total_discovered
-    });
+    let mut total = 0;
+    let mut details = Vec::new();
+    let mut warnings = Vec::new();
 
-    let _ = sqlx::query(
-        r#"
-        INSERT INTO cloud_credentials (
-            id, name, provider, key_blob, client_id, metadata, auto_scan_interval, is_active, scan_status, last_scanned_at
-        )
-        VALUES (
-            'e0a1b2c3-d4e5-6789-0123-456789abcdef',
-            $1, 'GCP', '{"type": "authorized_user", "mode": "local_iam"}'::jsonb, NULL, $2, '1h', 1, 'HEALTHY', CURRENT_TIMESTAMP
-        )
-        ON CONFLICT (id) DO UPDATE SET
-            name = EXCLUDED.name,
-            metadata = EXCLUDED.metadata,
-            scan_status = 'HEALTHY',
-            last_scanned_at = CURRENT_TIMESTAMP,
-            updated_at = CURRENT_TIMESTAMP
-        "#,
-    )
-    .bind(&cred_name)
-    .bind(&cred_meta)
-    .execute(&pool)
-    .await;
+    for project in projects.iter().filter(|p| is_valid_project_id(p)) {
+        let (assets, mut project_warnings) = discover_local_project(project, &account).await;
+        warnings.append(&mut project_warnings);
+
+        let mut tx = pool.begin().await?;
+        for a in &assets {
+            sqlx::query(
+                r#"
+                INSERT INTO inventories (
+                    asset_tag, name, asset_scope, asset_type, environment, status,
+                    provider, region, primary_ip, specs, connection_info, tags
+                )
+                VALUES ($1, $2, 'INTERNAL', $3::asset_type_enum, 'PROD', $4::asset_status_enum,
+                        'GCP', $5, $6::inet, $7, $8, $9)
+                ON CONFLICT (asset_tag) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    status = EXCLUDED.status,
+                    region = EXCLUDED.region,
+                    primary_ip = EXCLUDED.primary_ip,
+                    specs = EXCLUDED.specs,
+                    connection_info = EXCLUDED.connection_info,
+                    updated_at = CURRENT_TIMESTAMP
+                "#,
+            )
+            .bind(&a.asset_tag)
+            .bind(&a.name)
+            .bind(a.asset_type)
+            .bind(a.status)
+            .bind(&a.region)
+            .bind(&a.primary_ip)
+            .bind(&a.specs)
+            .bind(&a.connection_info)
+            .bind(&a.tags)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+
+        total += assets.len();
+        details.push(json!({ "projectId": project, "discoveredCount": assets.len() }));
+    }
 
     Ok(Json(json!({
         "status": "success",
-        "account": active_account,
-        "syncedProjectsCount": target_projects.len(),
-        "totalAssetsIngested": total_discovered,
-        "details": synced_details
+        "account": account,
+        "syncedProjectsCount": details.len(),
+        "totalAssetsIngested": total,
+        "details": details,
+        "warnings": warnings
     })))
 }
 
-async fn get_all_project_ids() -> Result<Vec<String>, AppError> {
-    let projects = execute_gcloud_json(&["projects", "list", "--format=json", "--quiet"])
-        .await
-        .map_err(|e| AppError::Internal(format!("Failed to retrieve GCP projects: {}", e)))?;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let mut pids = Vec::new();
-    if let Some(arr) = projects.as_array() {
-        for p in arr {
-            if let Some(id) = p.get("projectId").and_then(|v| v.as_str()) {
-                pids.push(id.to_string());
-            }
-        }
+    #[test]
+    fn project_id_validation_rejects_injection() {
+        assert!(is_valid_project_id("my-project-123"));
+        assert!(!is_valid_project_id("proj & del *"));
+        assert!(!is_valid_project_id("abc"));
+        assert!(!is_valid_project_id("Project-Upper"));
     }
-    Ok(pids)
+
+    #[test]
+    fn spec_changes_ignores_null_and_equal_values() {
+        let prev = json!({ "machine_type": "e2-small", "disk_gb": 50 });
+        let cur = json!({ "machine_type": "e2-medium", "disk_gb": 50, "public_ip": null });
+        assert_eq!(spec_changes(&prev, &cur), vec!["machine_type: \"e2-small\" -> \"e2-medium\"".to_string()]);
+    }
 }

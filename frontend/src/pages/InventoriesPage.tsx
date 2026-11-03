@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { api } from '@/services/api';
+import React, { useState } from 'react';
+import { api, errorMessage } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
-import { InventoryItem, Client, Project, AssetScope, AssetType, CloudProvider, CloudCredential } from '@/types';
+import { useInventoryData } from '@/hooks/useInventoryData';
+import { InventoryItem } from '@/types';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { JsonModal } from '@/components/common/JsonModal';
 import { CloudImportModal } from '@/components/common/CloudImportModal';
@@ -9,6 +10,8 @@ import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { ServiceAccountManagerModal } from '@/components/common/ServiceAccountManagerModal';
 import { InventoryHistoryModal } from '@/components/common/InventoryHistoryModal';
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
+import { CreateInventoryModal } from '@/components/inventory/CreateInventoryModal';
+import { EditInventoryModal } from '@/components/inventory/EditInventoryModal';
 import {
   Server,
   Plus,
@@ -16,26 +19,23 @@ import {
   Code2,
   Globe,
   Edit3,
-  X,
-  Save,
   Cloud,
   Trash2,
   KeyRound,
   History,
   RefreshCw,
-  Zap,
   CheckCircle2,
   Loader2,
   Clock,
   ShieldCheck,
+  AlertTriangle,
 } from 'lucide-react';
 
 export const InventoriesPage: React.FC = () => {
   const { permissions } = useAuth();
-  const [inventories, setInventories] = useState<InventoryItem[]>(() => api.getCachedInventories());
-  const [clients, setClients] = useState<Client[]>(() => api.getCachedClients());
-  const [projects, setProjects] = useState<Project[]>(() => api.getCachedProjects());
-  const [savedCredentials, setSavedCredentials] = useState<CloudCredential[]>(() => api.getCachedCloudCredentials());
+  const { inventories, clients, savedCredentials, isLoading, loadError, reload } = useInventoryData(
+    permissions.canSyncCloudCredentials,
+  );
   const [search, setSearch] = useState('');
 
   // Bulk Selection State
@@ -56,7 +56,7 @@ export const InventoriesPage: React.FC = () => {
   const [isSaManagerOpen, setIsSaManagerOpen] = useState(false);
   const [historyTargetItem, setHistoryTargetItem] = useState<InventoryItem | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
-  const [selectedJson, setSelectedJson] = useState<{ title: string; data: any } | null>(null);
+  const [selectedJson, setSelectedJson] = useState<{ title: string; data: unknown } | null>(null);
 
   // Custom Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
@@ -66,72 +66,8 @@ export const InventoriesPage: React.FC = () => {
   // Fleet Scan State
   const [isFleetScanning, setIsFleetScanning] = useState(false);
   const [fleetNotice, setFleetNotice] = useState<string | null>(null);
-
-  // Form State
-  const [name, setName] = useState('');
-  const [assetTag, setAssetTag] = useState('');
-  const [assetScope, setAssetScope] = useState<AssetScope>('CLIENT');
-  const [assetType, setAssetType] = useState<AssetType>('VIRTUAL_MACHINE');
-  const [provider, setProvider] = useState<CloudProvider>('GCP');
-  const [region, setRegion] = useState('asia-southeast2');
-  const [primaryIp, setPrimaryIp] = useState('10.140.0.10');
-  const [clientId, setClientId] = useState('');
-
-  const resetCreateForm = () => {
-    setName('');
-    setAssetTag('');
-    setAssetScope('CLIENT');
-    setAssetType('VIRTUAL_MACHINE');
-    setProvider('GCP');
-    setRegion('asia-southeast2');
-    setPrimaryIp('10.140.0.10');
-    setClientId(clients[0]?.id || '');
-  };
-
-  const loadData = async () => {
-    api.getInventories().then(setInventories);
-    api.getClients().then(setClients);
-    api.getProjects().then(setProjects);
-    api.getCloudCredentials().then(setSavedCredentials);
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name || !assetTag) return;
-
-    const created = await api.createInventory({
-      name,
-      assetTag,
-      assetScope,
-      assetType,
-      provider,
-      region,
-      primaryIp,
-      clientId: assetScope === 'CLIENT' ? clientId || clients[0]?.id : undefined,
-      specs: { cpu_cores: 8, ram_gb: 32, disk_gb: 200, os: 'Ubuntu 24.04 LTS' },
-      connectionInfo: { ssh_port: 22, bastion_required: true },
-    });
-
-    setInventories((prev) => [created, ...prev]);
-    setIsCreateOpen(false);
-    resetCreateForm();
-    await loadData();
-  };
-
-  const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingItem) return;
-    const updated = await api.updateInventory(editingItem.id, editingItem);
-    setInventories((prev) =>
-      prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
-    );
-    setEditingItem(null);
-    await loadData();
-  };
+  const [fleetError, setFleetError] = useState<string | null>(null);
+  const [fleetWarnings, setFleetWarnings] = useState<string[]>([]);
 
   const handleDeleteClick = (item: InventoryItem, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -146,12 +82,11 @@ export const InventoriesPage: React.FC = () => {
     const res = await api.deleteInventory(deleteTarget.id);
     setIsDeleting(false);
     if (res.success) {
-      setInventories((prev) => prev.filter((i) => i.id !== deleteTarget.id));
       if (editingItem?.id === deleteTarget.id) {
         setEditingItem(null);
       }
       setDeleteTarget(null);
-      await loadData();
+      await reload();
     } else {
       setDeleteError(res.error || 'Failed to delete inventory asset');
     }
@@ -179,13 +114,12 @@ export const InventoriesPage: React.FC = () => {
     const res = await api.deleteInventories(selectedIds);
     setIsBulkDeleting(false);
     if (res.success) {
-      setInventories((prev) => prev.filter((i) => !selectedIds.includes(i.id)));
       setSelectedIds([]);
       setIsBulkDeleteModalOpen(false);
-      await loadData();
+      await reload();
     } else {
-      setBulkDeleteError(res.errors?.join(', ') || 'Failed to delete selected assets');
-      await loadData();
+      setBulkDeleteError(res.errors.join(', ') || 'Failed to delete selected assets');
+      await reload();
     }
   };
 
@@ -193,9 +127,12 @@ export const InventoriesPage: React.FC = () => {
   const handleFleetReScan = async () => {
     setIsFleetScanning(true);
     setFleetNotice(null);
+    setFleetError(null);
+    setFleetWarnings([]);
     try {
       const results = await api.scanAllCloudCredentials();
-      await loadData();
+      setFleetWarnings(results.flatMap((r) => (r.warnings || []).map((w) => `${r.credentialName}: ${w}`)));
+      await reload();
 
       const totalDiscovered = results.reduce((acc, r) => acc + (r.totalDiscovered || 0), 0);
       const totalDrifts = results.reduce((acc, r) => acc + (r.driftEvents?.length || 0), 0);
@@ -203,8 +140,8 @@ export const InventoriesPage: React.FC = () => {
       setFleetNotice(
         `Fleet scan completed: Scanned ${results.length} active service account(s), verified ${totalDiscovered} cloud resources, recorded ${totalDrifts} drift update(s).`,
       );
-    } catch (err: any) {
-      console.error('Fleet scan error', err);
+    } catch (err) {
+      setFleetError(errorMessage(err, 'Fleet re-scan failed'));
     } finally {
       setIsFleetScanning(false);
     }
@@ -282,7 +219,7 @@ export const InventoriesPage: React.FC = () => {
                 {isFleetScanning ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                    <span>Re-scanning...</span>
+                    <span>Re-scanning (up to 30 s)...</span>
                   </>
                 ) : (
                   <>
@@ -336,6 +273,36 @@ export const InventoriesPage: React.FC = () => {
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {fleetError && (
+        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-semibold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{fleetError}</span>
+          </div>
+          <button onClick={() => setFleetError(null)} className="text-rose-400/70 hover:text-rose-300 text-xs font-bold">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {fleetWarnings.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs space-y-1">
+          {fleetWarnings.map((w, i) => (
+            <div key={i} className="flex items-start gap-2">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+              <span>{w}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-semibold flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{loadError}</span>
         </div>
       )}
 
@@ -447,7 +414,14 @@ export const InventoriesPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-slate-300">
-              {filtered.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-12 text-center text-slate-500 text-xs">
+                    <Loader2 className="w-5 h-5 animate-spin text-brand-400 inline-block mr-2" />
+                    Loading infrastructure inventory...
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-12 text-center text-slate-500 text-xs">
                     No infrastructure assets found matching current filters.
@@ -511,7 +485,7 @@ export const InventoriesPage: React.FC = () => {
                       </td>
 
                       <td className="px-4 py-4">
-                        <p className="font-mono text-slate-200 text-xs font-semibold">{item.primaryIp || 'N/A'}</p>
+                        <p className="font-mono text-slate-200 text-xs font-semibold">{item.primaryIp || '—'}</p>
                         <p className="text-[11px] text-slate-400 flex items-center gap-1">
                           <Globe className="w-3 h-3 text-slate-500" />
                           {item.region}
@@ -586,7 +560,7 @@ export const InventoriesPage: React.FC = () => {
         isOpen={isSaManagerOpen}
         onClose={() => setIsSaManagerOpen(false)}
         clients={clients}
-        onUpdated={loadData}
+        onUpdated={() => void reload()}
       />
 
       {/* Historical Change Audit & Drift Timeline Modal */}
@@ -601,167 +575,22 @@ export const InventoriesPage: React.FC = () => {
         isOpen={isCloudImportOpen}
         onClose={() => setIsCloudImportOpen(false)}
         clients={clients}
-        onImportComplete={loadData}
+        onImportComplete={() => void reload()}
       />
 
       {/* Edit Inventory Modal */}
       {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="glass-panel w-full max-w-xl rounded-2xl p-6 border border-slate-700 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-emerald-400" />
-                Edit Asset: {editingItem.name}
-              </h3>
-              <button
-                onClick={() => setEditingItem(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUpdate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Hostname / Identifier</label>
-                <input
-                  type="text"
-                  required
-                  value={editingItem.name}
-                  onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Tag</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingItem.assetTag}
-                    onChange={(e) => setEditingItem({ ...editingItem, assetTag: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Status</label>
-                  <select
-                    value={editingItem.status}
-                    onChange={(e) => setEditingItem({ ...editingItem, status: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="MAINTENANCE">MAINTENANCE</option>
-                    <option value="PROVISIONING">PROVISIONING</option>
-                    <option value="DECOMMISSIONED">DECOMMISSIONED</option>
-                    <option value="ISOLATED">ISOLATED</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Scope</label>
-                  <select
-                    value={editingItem.assetScope}
-                    onChange={(e) => setEditingItem({ ...editingItem, assetScope: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="CLIENT">Client Dedicated</option>
-                    <option value="INTERNAL">Internal MSP Asset</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Type</label>
-                  <select
-                    value={editingItem.assetType}
-                    onChange={(e) => setEditingItem({ ...editingItem, assetType: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="VIRTUAL_MACHINE">Virtual Machine</option>
-                    <option value="KUBERNETES">Kubernetes Cluster</option>
-                    <option value="DATABASE">Database Cluster</option>
-                    <option value="VPN_GATEWAY">VPN Gateway</option>
-                    <option value="CLOUD_ACCOUNT">Cloud Account</option>
-                    <option value="STORAGE_BUCKET">Storage Bucket</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Provider</label>
-                  <select
-                    value={editingItem.provider}
-                    onChange={(e) => setEditingItem({ ...editingItem, provider: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="GCP">Google Cloud (GCP)</option>
-                    <option value="AWS">Amazon AWS</option>
-                    <option value="ALI_CLOUD">Alibaba Cloud</option>
-                    <option value="DIGITAL_OCEAN">DigitalOcean</option>
-                    <option value="ON_PREMISE">On-Premise / Metal</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Region</label>
-                  <input
-                    type="text"
-                    value={editingItem.region}
-                    onChange={(e) => setEditingItem({ ...editingItem, region: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Primary IP Address</label>
-                <input
-                  type="text"
-                  value={editingItem.primaryIp || ''}
-                  onChange={(e) => setEditingItem({ ...editingItem, primaryIp: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-                {permissions.canDeleteInventory ? (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteClick(editingItem)}
-                    className="px-3 py-2 text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete Asset
-                  </button>
-                ) : (
-                  <span className="text-[11px] text-slate-500 italic">
-                    {!permissions.canEditInventory ? 'Read-only view' : 'Authorized for inventory updates'}
-                  </span>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingItem(null)}
-                    className="px-4 py-2 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-xl cursor-pointer"
-                  >
-                    {permissions.canEditInventory ? 'Cancel' : 'Close'}
-                  </button>
-                  {permissions.canEditInventory && (
-                    <button
-                      type="submit"
-                      className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-500 rounded-xl shadow-lg shadow-brand-600/20 cursor-pointer"
-                    >
-                      Save Asset
-                    </button>
-                  )}
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
+        <EditInventoryModal
+          key={editingItem.id}
+          item={editingItem}
+          permissions={permissions}
+          onClose={() => setEditingItem(null)}
+          onSaved={() => {
+            setEditingItem(null);
+            void reload();
+          }}
+          onDeleteClick={(item) => handleDeleteClick(item)}
+        />
       )}
 
       {/* JSON Specs Viewer Modal */}
@@ -776,142 +605,14 @@ export const InventoriesPage: React.FC = () => {
 
       {/* Create Asset Modal */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="glass-panel w-full max-w-lg rounded-2xl p-6 border border-slate-700 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Server className="w-5 h-5 text-emerald-400" />
-                Register Inventory Asset
-              </h3>
-              <button onClick={() => { setIsCreateOpen(false); resetCreateForm(); }} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Hostname / Identifier</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. k8s-worker-prod-01"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Tag</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="INV-GCP-VM-01"
-                    value={assetTag}
-                    onChange={(e) => setAssetTag(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Scope</label>
-                  <select
-                    value={assetScope}
-                    onChange={(e) => setAssetScope(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    <option value="CLIENT">Client Dedicated</option>
-                    <option value="INTERNAL">Internal MSP Asset</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Type</label>
-                  <select
-                    value={assetType}
-                    onChange={(e) => setAssetType(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    <option value="VIRTUAL_MACHINE">Virtual Machine (VM)</option>
-                    <option value="KUBERNETES">Kubernetes Cluster</option>
-                    <option value="DATABASE">Database Cluster</option>
-                    <option value="VPN_GATEWAY">VPN Gateway</option>
-                    <option value="CLOUD_ACCOUNT">Cloud Account</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Cloud Provider</label>
-                  <select
-                    value={provider}
-                    onChange={(e) => setProvider(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    <option value="GCP">Google Cloud Platform (GCP)</option>
-                    <option value="AWS">Amazon Web Services (AWS)</option>
-                    <option value="ALI_CLOUD">Alibaba Cloud</option>
-                    <option value="DIGITAL_OCEAN">DigitalOcean</option>
-                    <option value="ON_PREMISE">On-Premise / Datacenter</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Region</label>
-                  <input
-                    type="text"
-                    value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Primary IP</label>
-                  <input
-                    type="text"
-                    value={primaryIp}
-                    onChange={(e) => setPrimaryIp(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-              </div>
-
-              {assetScope === 'CLIENT' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Client Owner</label>
-                  <select
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    {clients.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => { setIsCreateOpen(false); resetCreateForm(); }}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white bg-slate-800 rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-500 rounded-xl shadow-lg shadow-brand-600/20"
-                >
-                  Save Asset
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <CreateInventoryModal
+          clients={clients}
+          onClose={() => setIsCreateOpen(false)}
+          onCreated={() => {
+            setIsCreateOpen(false);
+            void reload();
+          }}
+        />
       )}
 
       {/* Reusable Enterprise Confirmation Modal */}
@@ -932,7 +633,7 @@ export const InventoriesPage: React.FC = () => {
           deleteTarget
             ? [
                 { label: 'Provider', value: deleteTarget.provider },
-                { label: 'Primary IP', value: deleteTarget.primaryIp || 'N/A' },
+                { label: 'Primary IP', value: deleteTarget.primaryIp || '—' },
                 { label: 'Asset Type', value: deleteTarget.assetType },
                 { label: 'Environment', value: deleteTarget.environment },
               ]
