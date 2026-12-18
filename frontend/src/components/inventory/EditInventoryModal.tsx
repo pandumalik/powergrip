@@ -48,6 +48,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     const patch = buildInventoryPatch(item, editingItem);
     if (Object.keys(patch).length === 0) {
       onClose();
@@ -103,6 +104,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
             <Input
               id={id}
               required
+              readOnly={readOnly}
               value={editingItem.name}
               onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
             />
@@ -115,6 +117,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
               <Input
                 id={id}
                 required
+                readOnly={readOnly}
                 className="font-mono"
                 value={editingItem.assetTag}
                 onChange={(e) => setEditingItem({ ...editingItem, assetTag: e.target.value })}
@@ -125,6 +128,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={readOnly}
                 value={editingItem.status}
                 onChange={(e) => setEditingItem({ ...editingItem, status: e.target.value as AssetStatus })}
               >
@@ -140,6 +144,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={readOnly}
                 value={editingItem.assetScope}
                 onChange={(e) => setEditingItem({ ...editingItem, assetScope: e.target.value as AssetScope })}
               >
@@ -152,6 +157,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={readOnly}
                 value={editingItem.assetType}
                 onChange={(e) => setEditingItem({ ...editingItem, assetType: e.target.value as AssetType })}
               >
@@ -161,6 +167,8 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
                 <option value="VPN_GATEWAY">VPN gateway</option>
                 <option value="CLOUD_ACCOUNT">Cloud account</option>
                 <option value="STORAGE_BUCKET">Storage bucket</option>
+                <option value="NETWORK_VPC">Network VPC</option>
+                <option value="OTHER">Other</option>
               </Select>
             )}
           </Field>
@@ -168,14 +176,17 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={readOnly}
                 value={editingItem.provider}
                 onChange={(e) => setEditingItem({ ...editingItem, provider: e.target.value as CloudProvider })}
               >
                 <option value="GCP">Google Cloud (GCP)</option>
                 <option value="AWS">Amazon Web Services (AWS)</option>
+                <option value="AZURE">Azure</option>
                 <option value="ALI_CLOUD">Alibaba Cloud</option>
                 <option value="DIGITAL_OCEAN">DigitalOcean</option>
                 <option value="ON_PREMISE">On-premise</option>
+                <option value="HYBRID">Hybrid</option>
               </Select>
             )}
           </Field>
@@ -183,6 +194,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
             {({ id }) => (
               <Input
                 id={id}
+                readOnly={readOnly}
                 value={editingItem.region}
                 onChange={(e) => setEditingItem({ ...editingItem, region: e.target.value })}
               />
@@ -194,6 +206,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
           {({ id }) => (
             <Input
               id={id}
+              readOnly={readOnly}
               className="font-mono"
               value={editingItem.primaryIp || ''}
               onChange={(e) => setEditingItem({ ...editingItem, primaryIp: e.target.value })}

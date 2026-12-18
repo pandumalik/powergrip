@@ -4,8 +4,8 @@ import { deleteMany, enc, toDeleteResult } from './_helpers';
 import type { BulkDeleteResult, DeleteResult } from './types';
 
 export const employeesApi = {
-  getEmployees(): Promise<Employee[]> {
-    return request<Employee[]>('/employees');
+  getEmployees(signal?: AbortSignal): Promise<Employee[]> {
+    return request<Employee[]>('/employees', { signal });
   },
 
   /** Changing `managerId` recomputes the hierarchy server-side (400 if it would create a cycle). */
@@ -26,7 +26,7 @@ export const employeesApi = {
     return deleteMany(ids, (id) => employeesApi.deleteEmployee(id));
   },
 
-  getDepartments(): Promise<Department[]> {
-    return request<Department[]>('/employees/departments');
+  getDepartments(signal?: AbortSignal): Promise<Department[]> {
+    return request<Department[]>('/employees/departments', { signal });
   },
 };

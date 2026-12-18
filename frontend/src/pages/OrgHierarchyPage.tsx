@@ -1,12 +1,30 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { api, errorMessage } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
-import type { Employee, EmploymentStatus, UpdatePayload } from '@/types';
+import type { Employee, UpdatePayload } from '@/types';
 import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { EmployeeDetailsModal } from '@/components/employees/EmployeeDetailsModal';
 import { EditEmployeeModal } from '@/components/employees/EditEmployeeModal';
+import { EmployeeAvatar } from '@/components/employees/EmployeeAvatar';
 import { useOrgData } from '@/hooks/useOrgData';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  IconButton,
+  Input,
+  LoadingState,
+  PageHeader,
+  Select,
+  TableContainer,
+  Toolbar,
+  cn,
+  table,
+} from '@/components/ui';
 import {
   Users,
   Search,
@@ -15,12 +33,19 @@ import {
   UserX,
   Mail,
   Building,
-  Filter,
   ShieldCheck,
   Trash2,
-  AlertCircle,
-  Loader2,
 } from 'lucide-react';
+
+function roleTierForEmployee(emp: Employee): { label: string; tone: 'accent' | 'info' | 'primary' } {
+  if (emp.hierarchyPath?.includes('EMP') || emp.employeeNumber?.includes('EMP')) {
+    return { label: 'Employee (L3)', tone: 'accent' };
+  }
+  if (emp.hierarchyPath?.includes('MGR') || emp.employeeNumber?.includes('MGR')) {
+    return { label: 'Manager (L2)', tone: 'info' };
+  }
+  return { label: 'Admin (L1)', tone: 'primary' };
+}
 
 export const OrgHierarchyPage: React.FC = () => {
   const { permissions } = useAuth();
@@ -40,10 +65,8 @@ export const OrgHierarchyPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
-  // Details Modal State (Assigned Resources & Projects)
+  // Modals
   const [selectedEmployeeDetails, setSelectedEmployeeDetails] = useState<Employee | null>(null);
-
-  // Edit Modal State
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
 
   // Offboarding Confirmation Modal State
@@ -56,55 +79,30 @@ export const OrgHierarchyPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Format display name: if full name > 20 characters, use firstName only
   const formatDisplayName = (firstName: string, lastName: string) => {
-    const full = `${firstName} ${lastName}`.trim();
-    if (full.length > 20) {
-      return firstName;
-    }
-    return full;
-  };
-
-  // Helper to color the status ring around employee initials
-  const getStatusRingClass = (status: EmploymentStatus) => {
-    switch (status) {
-      case 'ACTIVE':
-        return 'ring-2 ring-emerald-500/80 text-emerald-400 bg-emerald-500/10 border-transparent';
-      case 'PROBATION':
-        return 'ring-2 ring-amber-500/80 text-amber-400 bg-amber-500/10 border-transparent';
-      case 'ON_LEAVE':
-        return 'ring-2 ring-blue-500/80 text-blue-400 bg-blue-500/10 border-transparent';
-      case 'TERMINATED':
-      case 'RESIGNED':
-        return 'ring-2 ring-rose-500/80 text-rose-400 bg-rose-500/10 border-transparent';
-      default:
-        return 'ring-2 ring-slate-600 text-slate-400 bg-slate-800 border-slate-700';
-    }
+    const full = `${firstName || ''} ${lastName || ''}`.trim();
+    if (full.length > 20 && firstName) return firstName;
+    return full || 'Unnamed';
   };
 
   // Filter employees based on search, department, and status
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
-      let match = true;
-      if (departmentFilter !== 'ALL') {
-        match = match && emp.departmentId === departmentFilter;
-      }
-      if (statusFilter !== 'ALL') {
-        match = match && emp.employmentStatus === statusFilter;
-      }
+      if (departmentFilter !== 'ALL' && emp.departmentId !== departmentFilter) return false;
+      if (statusFilter !== 'ALL' && emp.employmentStatus !== statusFilter) return false;
       if (search) {
         const s = search.toLowerCase();
         const dept = departments.find((d) => d.id === emp.departmentId);
-        match =
-          match &&
-          (emp.firstName.toLowerCase().includes(s) ||
-            emp.lastName.toLowerCase().includes(s) ||
-            emp.employeeNumber.toLowerCase().includes(s) ||
-            emp.email.toLowerCase().includes(s) ||
-            emp.jobTitle.toLowerCase().includes(s) ||
-            (dept?.name || '').toLowerCase().includes(s));
+        return (
+          emp.firstName.toLowerCase().includes(s) ||
+          emp.lastName.toLowerCase().includes(s) ||
+          emp.employeeNumber.toLowerCase().includes(s) ||
+          emp.email.toLowerCase().includes(s) ||
+          emp.jobTitle.toLowerCase().includes(s) ||
+          (dept?.name || '').toLowerCase().includes(s)
+        );
       }
-      return match;
+      return true;
     });
   }, [employees, departments, search, departmentFilter, statusFilter]);
 
@@ -113,11 +111,32 @@ export const OrgHierarchyPage: React.FC = () => {
     setCurrentPage(1);
   }, [search, departmentFilter, statusFilter]);
 
-  // Pagination calculation
+  // Pagination calculation with clamping so deletions on the last page never show an empty view
   const totalItems = filteredEmployees.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const startIndex = (currentPage - 1) * pageSize;
+  const safePage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const startIndex = (safePage - 1) * pageSize;
   const paginatedEmployees = filteredEmployees.slice(startIndex, startIndex + pageSize);
+
+  const visibleIds = new Set(filteredEmployees.map((e) => e.id));
+  const activeSelectedIds = selectedIds.filter((id) => visibleIds.has(id));
+  const canManage = permissions.canOffboardEmployee;
+  const isAllSelected = activeSelectedIds.length === filteredEmployees.length && filteredEmployees.length > 0;
+  const isSomeSelected = activeSelectedIds.length > 0 && !isAllSelected;
+  const hasFilters = search !== '' || departmentFilter !== 'ALL' || statusFilter !== 'ALL';
+
+  const clearFilters = () => {
+    setSearch('');
+    setDepartmentFilter('ALL');
+    setStatusFilter('ALL');
+  };
 
   // Throws on failure so the edit modal can show the backend message (e.g. 400 on a hierarchy cycle).
   const handleUpdate = async (changes: UpdatePayload<Employee>) => {
@@ -144,7 +163,6 @@ export const OrgHierarchyPage: React.FC = () => {
     setIsOffboarding(true);
     setOffboardError(null);
     try {
-      // The backend revokes active grants and cancels pending ones as part of offboarding.
       await api.offboardEmployee(offboardTarget.id);
       setIsOffboarding(false);
       setOffboardTarget(null);
@@ -165,6 +183,7 @@ export const OrgHierarchyPage: React.FC = () => {
       if (selectedEmployeeDetails?.id === deleteTarget.id) {
         setSelectedEmployeeDetails(null);
       }
+      setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
       setDeleteTarget(null);
       await reload();
     } else {
@@ -172,11 +191,8 @@ export const OrgHierarchyPage: React.FC = () => {
     }
   };
 
-  const handleToggleSelect = (id: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
   const handleSelectAll = () => {
@@ -188,10 +204,10 @@ export const OrgHierarchyPage: React.FC = () => {
   };
 
   const handleConfirmBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
+    if (activeSelectedIds.length === 0) return;
     setIsBulkDeleting(true);
     setBulkDeleteError(null);
-    const res = await api.deleteEmployees(selectedIds);
+    const res = await api.deleteEmployees(activeSelectedIds);
     setIsBulkDeleting(false);
     if (res.success) {
       setSelectedIds([]);
@@ -205,354 +221,331 @@ export const OrgHierarchyPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-400" />
-            Employees & Staff Directory
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
-              {employees.length} Total
-            </span>
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Browse and manage organization staff, assigned projects, and privileged access grants. Click any row to inspect full profile and assigned resources.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Employees"
+        meta={<Badge tone="neutral">{employees.length}</Badge>}
+        description="Browse organization staff, reporting lines, assigned projects and privileged access grants."
+        actions={!canManage ? <Badge tone="neutral">{permissions.roleDisplayName} · read only</Badge> : undefined}
+      />
 
       {loadError && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
-          <span className="leading-relaxed">{loadError}</span>
+        <Alert tone="danger">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void reload()}>
+              Retry
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {/* Departments Overview Filter Buttons */}
+      {departments.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" role="group" aria-label="Filter by department">
+          {departments.map((dept) => {
+            const count = employees.filter((e) => e.departmentId === dept.id).length;
+            const active = departmentFilter === dept.id;
+            return (
+              <button
+                key={dept.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setDepartmentFilter(active ? 'ALL' : dept.id)}
+                className={cn(
+                  'rounded-xl border p-3.5 text-left transition-colors cursor-pointer bg-surface shadow-card',
+                  active ? 'border-primary bg-brand-500/10' : 'border-line hover:border-line-strong hover:bg-surface-2/40',
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-fg-muted truncate">{dept.name}</span>
+                  <Building className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden />
+                </div>
+                <div className="flex items-baseline justify-between mt-1.5">
+                  <span className="text-xl font-semibold text-fg tabular-nums">{count}</span>
+                  <span className="text-xs font-mono text-fg-subtle">{dept.code}</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* Departments Overview Metric Pills */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {departments.map((dept) => {
-          const count = employees.filter((e) => e.departmentId === dept.id).length;
-          return (
-            <div
-              key={dept.id}
-              onClick={() => setDepartmentFilter(departmentFilter === dept.id ? 'ALL' : dept.id)}
-              className={`glass-panel p-3.5 rounded-xl border transition-all cursor-pointer ${
-                departmentFilter === dept.id
-                  ? 'border-brand-500 bg-brand-500/10 shadow-lg shadow-brand-500/10'
-                  : 'border-slate-800 hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-300 truncate">{dept.name}</span>
-                <Building className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              </div>
-              <div className="flex items-baseline justify-between mt-1">
-                <span className="text-lg font-bold text-white">{count}</span>
-                <span className="text-[10px] font-mono text-slate-500">{dept.code}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <div className="space-y-3">
+        <Toolbar>
+          <div className="relative flex-1 min-w-0 md:min-w-[16rem]">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              aria-label="Search employees"
+              placeholder="Search name, ID, email, job title or department"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+            />
+          </div>
 
-      {/* Search & Filter Toolbar */}
-      <div className="glass-panel p-3.5 rounded-2xl flex flex-col md:flex-row gap-3 border border-slate-800">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
-          <input
-            type="text"
-            placeholder="Search by name, employee ID (EMP-...), email, or job title..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-xl px-2">
-            <Filter className="w-3.5 h-3.5 text-slate-400" />
-            <select
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
+            <Select
+              aria-label="Filter by department"
               value={departmentFilter}
               onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="bg-transparent text-slate-300 text-xs py-2 focus:outline-none"
             >
-              <option value="ALL">All Departments</option>
+              <option value="ALL">All departments</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
                 </option>
               ))}
-            </select>
+            </Select>
+
+            <Select
+              aria-label="Filter by employment status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="ALL">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="PROBATION">Probation</option>
+              <option value="ON_LEAVE">On leave</option>
+              <option value="TERMINATED">Terminated</option>
+              <option value="RESIGNED">Resigned</option>
+            </Select>
           </div>
+        </Toolbar>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="PROBATION">Probation</option>
-            <option value="ON_LEAVE">On Leave</option>
-            <option value="TERMINATED">Terminated</option>
-            <option value="RESIGNED">Resigned</option>
-          </select>
-        </div>
-      </div>
+        {canManage && (
+          <BulkActionToolbar
+            selectedCount={activeSelectedIds.length}
+            totalCount={filteredEmployees.length}
+            onSelectAll={handleSelectAll}
+            onDeselectAll={handleDeselectAll}
+            onDeleteSelected={() => setIsBulkDeleteModalOpen(true)}
+            isAllSelected={isAllSelected}
+            resourceName="employees"
+            deleteLabel={`Delete selected (${activeSelectedIds.length})`}
+          />
+        )}
 
-      {/* Bulk Action Toolbar (Admin Only) */}
-      {permissions.canOffboardEmployee && (
-        <BulkActionToolbar
-          selectedCount={selectedIds.length}
-          totalCount={filteredEmployees.length}
-          onSelectAll={handleSelectAll}
-          onDeselectAll={handleDeselectAll}
-          onDeleteSelected={() => setIsBulkDeleteModalOpen(true)}
-          isAllSelected={selectedIds.length === filteredEmployees.length && filteredEmployees.length > 0}
-          resourceName="employees"
-          deleteLabel={`Delete Selected (${selectedIds.length})`}
-        />
-      )}
-
-      {/* Employee Directory Table */}
-      <div className="glass-panel rounded-2xl overflow-hidden border border-slate-800">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900/90 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
-              <tr>
-                {permissions.canOffboardEmployee && (
-                  <th className="w-10 px-4 py-3.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.length === filteredEmployees.length && filteredEmployees.length > 0}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedIds(filteredEmployees.map((emp) => emp.id));
-                        } else {
-                          setSelectedIds([]);
-                        }
-                      }}
-                      className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-brand-500 focus:ring-brand-500/30 cursor-pointer"
-                    />
-                  </th>
-                )}
-                <th className="px-4 py-3.5 min-w-[200px]">Name & ID</th>
-                <th className="px-4 py-3.5 min-w-[200px]">Job Title & Hierarchy</th>
-                <th className="px-4 py-3.5 min-w-[180px]">Email & Verification</th>
-                <th className="px-4 py-3.5 min-w-[160px]">Department</th>
-                <th className="px-4 py-3.5 text-right min-w-[100px]">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60 text-slate-300">
-              {isLoading && employees.length === 0 ? (
+        {isLoading && employees.length === 0 ? (
+          <Card>
+            <LoadingState label="Loading employee directory…" />
+          </Card>
+        ) : paginatedEmployees.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={Users}
+              title={hasFilters ? 'No employees match your filters' : 'No employees yet'}
+              description={hasFilters ? 'Try a different search term, department or status.' : undefined}
+              action={
+                hasFilters ? (
+                  <Button variant="secondary" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : undefined
+              }
+            />
+          </Card>
+        ) : (
+          <TableContainer>
+            <table className={table.table}>
+              <thead className={table.thead}>
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-brand-400" />
-                      Loading employee directory...
-                    </span>
-                  </td>
+                  {canManage && (
+                    <th className={cn(table.th, 'w-10 pr-0')}>
+                      <Checkbox
+                        aria-label="Select all matching employees"
+                        checked={isAllSelected}
+                        indeterminate={isSomeSelected}
+                        onChange={() => (isAllSelected ? handleDeselectAll() : handleSelectAll())}
+                      />
+                    </th>
+                  )}
+                  <th className={table.th}>Employee</th>
+                  <th className={table.th}>Role & hierarchy</th>
+                  <th className={cn(table.th, 'hidden lg:table-cell')}>Email</th>
+                  <th className={cn(table.th, 'hidden md:table-cell')}>Department</th>
+                  {canManage && (
+                    <th className={cn(table.th, 'text-right')}>
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  )}
                 </tr>
-              ) : paginatedEmployees.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
-                    No employees matching the search criteria.
-                  </td>
-                </tr>
-              ) : (
-                paginatedEmployees.map((emp) => {
+              </thead>
+              <tbody>
+                {paginatedEmployees.map((emp) => {
                   const dept = departments.find((d) => d.id === emp.departmentId);
                   const displayName = formatDisplayName(emp.firstName, emp.lastName);
-                  const isSelected = selectedIds.includes(emp.id);
+                  const fullName = `${emp.firstName} ${emp.lastName}`.trim();
+                  const isSelected = activeSelectedIds.includes(emp.id);
+                  const tier = roleTierForEmployee(emp);
 
                   return (
                     <tr
                       key={emp.id}
                       onClick={() => setSelectedEmployeeDetails(emp)}
-                      className={`hover:bg-slate-900/60 cursor-pointer transition-colors group h-[68px] ${
-                        isSelected ? 'bg-brand-500/5' : ''
-                      }`}
+                      className={cn(table.tr, 'cursor-pointer', isSelected && 'bg-brand-500/5')}
                     >
-                      {/* Checkbox */}
-                      {permissions.canOffboardEmployee && (
-                        <td
-                          className="w-10 px-4 py-3 text-center"
-                          onClick={(e) => handleToggleSelect(emp.id, e)}
-                        >
-                          <input
-                            type="checkbox"
+                      {canManage && (
+                        <td className={cn(table.td, 'pr-0')} onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            aria-label={`Select ${fullName}`}
                             checked={isSelected}
-                            onChange={() => {}}
-                            className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-brand-500 focus:ring-brand-500/30 cursor-pointer"
+                            onChange={() => handleToggleSelect(emp.id)}
                           />
                         </td>
                       )}
 
-                      {/* Column 1: Name & ID with Status Ring on Avatar */}
-                      <td className="px-4 py-3 min-w-[200px]">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 transition-all ${getStatusRingClass(emp.employmentStatus)}`}
-                            title={`Status: ${emp.employmentStatus.replace(/_/g, ' ')}`}
-                          >
-                            {emp.firstName[0]}
-                            {emp.lastName[0]}
-                          </div>
+                      <td className={cn(table.td, 'min-w-[200px]')}>
+                        <div className="flex items-center gap-3">
+                          <EmployeeAvatar employee={emp} size="sm" />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span
-                                className="font-bold text-white text-xs group-hover:text-blue-400 transition-colors truncate"
-                                title={`${emp.firstName} ${emp.lastName}`}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedEmployeeDetails(emp);
+                                }}
+                                title={fullName}
+                                className="text-left text-sm font-medium text-fg hover:text-primary-fg truncate cursor-pointer"
                               >
                                 {displayName}
-                              </span>
-                              <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap shrink-0 leading-none">
+                              </button>
+                              <Badge mono className="h-5 px-1.5 text-[11px]">
                                 {emp.employeeNumber}
-                              </span>
+                              </Badge>
                             </div>
-                            <span className="text-[10px] text-slate-500 block truncate mt-0.5">
-                              Joined {emp.joinDate}
-                            </span>
+                            <span className="block text-xs text-fg-subtle mt-0.5">Joined {emp.joinDate}</span>
                           </div>
                         </div>
                       </td>
 
-                      {/* Column 2: Job Title & Hierarchy */}
-                      <td className="px-4 py-3 min-w-[200px]">
-                        <div className="flex items-center gap-1.5">
-                          <p className="font-semibold text-slate-200 text-xs truncate max-w-[130px]" title={emp.jobTitle}>
+                      <td className={cn(table.td, 'min-w-[200px]')}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm text-fg truncate max-w-[160px]" title={emp.jobTitle}>
                             {emp.jobTitle}
-                          </p>
-                          {emp.hierarchyPath?.includes('EMP') || emp.employeeNumber?.includes('EMP') ? (
-                            <span className="px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 text-[9px] font-mono font-bold shrink-0">
-                              Employee (L3)
-                            </span>
-                          ) : emp.hierarchyPath?.includes('MGR') || emp.employeeNumber?.includes('MGR') ? (
-                            <span className="px-1.5 py-0.2 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 text-[9px] font-mono font-bold shrink-0">
-                              Manager (L2)
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9px] font-mono font-bold shrink-0">
-                              Admin (L1)
-                            </span>
-                          )}
+                          </span>
+                          <Badge tone={tier.tone} className="h-5 px-1.5 text-[11px]">
+                            {tier.label}
+                          </Badge>
                         </div>
-                        <p className="text-[10px] font-mono text-emerald-400 truncate max-w-[200px] mt-0.5" title={emp.hierarchyPath}>
+                        <p
+                          className="text-xs font-mono text-fg-subtle truncate max-w-[220px] mt-0.5"
+                          title={emp.hierarchyPath}
+                        >
                           {emp.hierarchyPath || emp.employeeNumber}
                         </p>
                       </td>
 
-                      {/* Column 3: Email & Verification */}
-                      <td className="px-4 py-3 min-w-[180px]">
-                        <span className="text-slate-300 font-mono text-xs flex items-center gap-1.5 truncate">
-                          <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <td className={cn(table.td, 'hidden lg:table-cell max-w-[15rem]')}>
+                        <span className="font-mono text-xs text-fg-muted flex items-center gap-1.5 truncate">
+                          <Mail className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden />
                           <span className="truncate">{emp.email}</span>
                         </span>
-                        <span className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
-                          <ShieldCheck className="w-3 h-3 text-emerald-500/70 shrink-0" />
-                          Corporate Identity
+                        <span className="text-xs text-fg-subtle flex items-center gap-1 mt-0.5">
+                          <ShieldCheck className="w-3 h-3 text-success shrink-0" aria-hidden />
+                          Corporate identity
                         </span>
                       </td>
 
-                      {/* Column 4: Department Only */}
-                      <td className="px-4 py-3 min-w-[160px]">
-                        <span className="inline-flex items-center gap-1.5 text-slate-300 text-xs font-medium truncate max-w-[150px]">
-                          <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <td className={cn(table.td, 'hidden md:table-cell max-w-[12rem]')}>
+                        <span className="inline-flex items-center gap-1.5 text-sm text-fg-muted truncate">
+                          <Building className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden />
                           <span className="truncate">{dept?.name || 'Unassigned'}</span>
                         </span>
                       </td>
 
-                      {/* Column 5: Actions */}
-                      <td className="px-4 py-3 text-right min-w-[100px]">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {permissions.canOffboardEmployee ? (
-                            <>
-                              {emp.employmentStatus === 'ACTIVE' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleOffboardClick(emp, e)}
-                                  className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
-                                  title="Offboard employee"
-                                >
-                                  <UserX className="w-3 h-3" />
-                                  Offboard
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={(e) => handleDeleteClick(emp, e)}
-                                className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs inline-flex items-center transition-colors cursor-pointer"
-                                title="Delete employee record"
+                      {canManage && (
+                        <td className={cn(table.td, 'text-right')} onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1">
+                            {emp.employmentStatus === 'ACTIVE' && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                icon={UserX}
+                                onClick={(e) => handleOffboardClick(emp, e)}
+                                title={`Offboard ${fullName}`}
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          ) : (
-                            <span className="text-[11px] text-slate-500 font-mono">View Only</span>
-                          )}
-                        </div>
-                      </td>
+                                Offboard
+                              </Button>
+                            )}
+                            <IconButton
+                              icon={Trash2}
+                              label={`Delete ${fullName}`}
+                              variant="danger-ghost"
+                              size="sm"
+                              onClick={(e) => handleDeleteClick(emp, e)}
+                            />
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
 
-        {/* Pagination Footer */}
-        <div className="px-5 py-3 bg-slate-900/60 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
-          <div>
-            Showing <span className="font-semibold text-white">{totalItems === 0 ? 0 : startIndex + 1}</span> to{' '}
-            <span className="font-semibold text-white">{Math.min(startIndex + pageSize, totalItems)}</span> of{' '}
-            <span className="font-semibold text-white">{totalItems}</span> employees
-          </div>
+            {/* Pagination Footer */}
+            <div className="px-4 py-3 bg-surface-2/50 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-fg-subtle">
+              <div className="tabular-nums">
+                Showing <span className="font-medium text-fg">{totalItems === 0 ? 0 : startIndex + 1}</span> to{' '}
+                <span className="font-medium text-fg">{Math.min(startIndex + pageSize, totalItems)}</span> of{' '}
+                <span className="font-medium text-fg">{totalItems}</span> employees
+              </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+              <nav aria-label="Employee directory pagination" className="flex items-center gap-1.5">
+                <IconButton
+                  icon={ChevronLeft}
+                  label="Previous page"
+                  variant="secondary"
+                  size="sm"
+                  disabled={safePage === 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                />
 
-            {Array.from({ length: totalPages }, (_, i) => i + 1)
-              .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
-              .map((pageNum, idx, arr) => (
-                <React.Fragment key={pageNum}>
-                  {idx > 0 && arr[idx - 1] !== pageNum - 1 && (
-                    <span className="px-1 text-slate-600">...</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(pageNum)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                      currentPage === pageNum
-                        ? 'bg-brand-600 text-white shadow-md shadow-brand-600/20'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
-                    }`}
-                  >
-                    {pageNum}
-                  </button>
-                </React.Fragment>
-              ))}
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1)
+                  .map((pageNum, idx, arr) => (
+                    <React.Fragment key={pageNum}>
+                      {idx > 0 && arr[idx - 1] !== pageNum - 1 && (
+                        <span className="px-1 text-fg-subtle" aria-hidden>
+                          …
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-current={safePage === pageNum ? 'page' : undefined}
+                        onClick={() => setCurrentPage(pageNum)}
+                        className={cn(
+                          'min-w-[2rem] h-8 px-2 rounded-lg text-xs font-medium transition-colors cursor-pointer tabular-nums',
+                          safePage === pageNum
+                            ? 'bg-primary text-primary-on'
+                            : 'bg-surface border border-line-strong text-fg-muted hover:bg-surface-2 hover:text-fg',
+                        )}
+                      >
+                        {pageNum}
+                      </button>
+                    </React.Fragment>
+                  ))}
 
-            <button
-              type="button"
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+                <IconButton
+                  icon={ChevronRight}
+                  label="Next page"
+                  variant="secondary"
+                  size="sm"
+                  disabled={safePage === totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                />
+              </nav>
+            </div>
+          </TableContainer>
+        )}
       </div>
 
-      {/* Employee Details & Assigned Resources / Projects Modal */}
+      {/* Employee Details Modal */}
       {selectedEmployeeDetails && (
         <EmployeeDetailsModal
           employee={selectedEmployeeDetails}
@@ -578,6 +571,7 @@ export const OrgHierarchyPage: React.FC = () => {
       {/* Edit Employee Modal */}
       {editingEmployee && (
         <EditEmployeeModal
+          key={editingEmployee.id}
           employee={editingEmployee}
           employees={employees}
           departments={departments}
@@ -596,22 +590,22 @@ export const OrgHierarchyPage: React.FC = () => {
           }
         }}
         onConfirm={handleConfirmOffboard}
-        title="Initiate Employee Offboarding"
+        title="Initiate employee offboarding"
         message="Are you sure you want to offboard this staff member? All active privileged access grants and session keys will be instantly revoked."
         itemName={offboardTarget ? `${offboardTarget.firstName} ${offboardTarget.lastName}` : undefined}
         itemTag={offboardTarget?.employeeNumber}
         itemDetails={
           offboardTarget
             ? [
-                { label: 'Job Title', value: offboardTarget.jobTitle },
+                { label: 'Job title', value: offboardTarget.jobTitle },
                 { label: 'Email', value: offboardTarget.email },
                 { label: 'Status', value: offboardTarget.employmentStatus },
                 { label: 'Hierarchy', value: offboardTarget.hierarchyPath || 'Direct' },
               ]
             : []
         }
-        confirmLabel="Confirm Offboard"
-        cancelLabel="Keep Active"
+        confirmLabel="Confirm offboard"
+        cancelLabel="Keep active"
         isLoading={isOffboarding}
         errorMessage={offboardError}
         variant="warning"
@@ -627,20 +621,20 @@ export const OrgHierarchyPage: React.FC = () => {
           }
         }}
         onConfirm={handleConfirmDelete}
-        title="Delete Employee Record"
-        message="Are you sure you want to permanently delete this employee from the directory?"
+        title="Delete employee record"
+        message="This permanently deletes the employee from the directory. This cannot be undone."
         itemName={deleteTarget ? `${deleteTarget.firstName} ${deleteTarget.lastName}` : undefined}
         itemTag={deleteTarget?.employeeNumber}
         itemDetails={
           deleteTarget
             ? [
-                { label: 'Job Title', value: deleteTarget.jobTitle },
+                { label: 'Job title', value: deleteTarget.jobTitle },
                 { label: 'Email', value: deleteTarget.email },
                 { label: 'Department', value: departments.find((d) => d.id === deleteTarget.departmentId)?.name || 'N/A' },
               ]
             : []
         }
-        confirmLabel="Delete Employee"
+        confirmLabel="Delete employee"
         isLoading={isDeleting}
         errorMessage={deleteError}
         variant="danger"
@@ -656,9 +650,9 @@ export const OrgHierarchyPage: React.FC = () => {
           }
         }}
         onConfirm={handleConfirmBulkDelete}
-        title="Delete Selected Employees"
-        message={`Are you sure you want to permanently delete ${selectedIds.length} selected employee record(s)? This will cascade or fail if active access grants or managed projects exist.`}
-        confirmLabel={`Delete ${selectedIds.length} Employees`}
+        title="Delete selected employees"
+        message={`This permanently deletes ${activeSelectedIds.length} selected employee record${activeSelectedIds.length === 1 ? '' : 's'}. Deletion may fail if active access grants or managed projects exist.`}
+        confirmLabel={`Delete ${activeSelectedIds.length} employee${activeSelectedIds.length === 1 ? '' : 's'}`}
         isLoading={isBulkDeleting}
         errorMessage={bulkDeleteError}
         variant="danger"

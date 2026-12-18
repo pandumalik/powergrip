@@ -1,6 +1,15 @@
-use std::env;
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::{env, fmt};
 
-#[derive(Clone, Debug)]
+use chrono::{NaiveDate, Utc};
+use chrono_tz::Tz;
+
+const MIN_JWT_SECRET_LEN: usize = 32;
+const MIN_SESSION_TTL_HOURS: i64 = 1;
+const MAX_SESSION_TTL_HOURS: i64 = 24 * 30;
+
+#[derive(Clone)]
 pub struct AppConfig {
     pub port: u16,
     pub host: String,
@@ -21,6 +30,51 @@ pub struct AppConfig {
     pub google_allowed_domains: Vec<String>,
     /// Emails that are registered with the Admin role on first sign-in.
     pub bootstrap_admin_emails: Vec<String>,
+    /// Optional Telegram bot token for TimeBot. When unset, the bot & cron scheduler are disabled.
+    pub timebot_telegram_token: Option<String>,
+    /// Telegram user/chat IDs granted TimeBot admin commands and EOD recaps.
+    pub timebot_admin_chat_ids: Vec<i64>,
+    /// Optional Telegram group/channel ID for EOD Excel recaps (defaults to `timebot_admin_chat_ids`).
+    pub timebot_recap_chat_id: Option<i64>,
+    /// IANA timezone for TimeBot weekday schedules and daily grouping (default: `Asia/Jakarta`).
+    pub timebot_timezone: Tz,
+    pub timebot_morning_cron: String,
+    pub timebot_afternoon_cron: String,
+    pub timebot_eod_recap_cron: String,
+    pub timebot_auto_approve: bool,
+    pub timebot_export_dir: PathBuf,
+}
+
+impl fmt::Debug for AppConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppConfig")
+            .field("port", &self.port)
+            .field("host", &self.host)
+            .field("database_url", &"[REDACTED]")
+            .field("cors_origins", &self.cors_origins)
+            .field("jwt_secret", &"[REDACTED]")
+            .field("session_ttl_hours", &self.session_ttl_hours)
+            .field("credentials_key", &"[REDACTED]")
+            .field("keycloak_url", &self.keycloak_url)
+            .field("keycloak_realm", &self.keycloak_realm)
+            .field("keycloak_client_id", &self.keycloak_client_id)
+            .field("google_client_id", &self.google_client_id)
+            .field("google_allowed_domains", &self.google_allowed_domains)
+            .field("bootstrap_admin_emails", &self.bootstrap_admin_emails)
+            .field(
+                "timebot_telegram_token",
+                &self.timebot_telegram_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("timebot_admin_chat_ids", &self.timebot_admin_chat_ids)
+            .field("timebot_recap_chat_id", &self.timebot_recap_chat_id)
+            .field("timebot_timezone", &self.timebot_timezone)
+            .field("timebot_morning_cron", &self.timebot_morning_cron)
+            .field("timebot_afternoon_cron", &self.timebot_afternoon_cron)
+            .field("timebot_eod_recap_cron", &self.timebot_eod_recap_cron)
+            .field("timebot_auto_approve", &self.timebot_auto_approve)
+            .field("timebot_export_dir", &self.timebot_export_dir)
+            .finish()
+    }
 }
 
 fn list(name: &str) -> Vec<String> {
@@ -37,6 +91,51 @@ fn required(name: &str) -> Result<String, String> {
         .ok()
         .filter(|v| !v.trim().is_empty())
         .ok_or_else(|| format!("Missing required environment variable {name} (see backend/.env.example)"))
+}
+
+pub fn validate_jwt_secret(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.len() < MIN_JWT_SECRET_LEN {
+        return Err(format!(
+            "JWT_SECRET must be at least {MIN_JWT_SECRET_LEN} non-whitespace characters"
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn parse_credentials_key(raw: &str) -> Result<[u8; 32], String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw.trim())
+        .map_err(|_| "CREDENTIALS_ENCRYPTION_KEY must be base64".to_string())?;
+    <[u8; 32]>::try_from(bytes.as_slice())
+        .map_err(|_| "CREDENTIALS_ENCRYPTION_KEY must decode to exactly 32 bytes".to_string())
+}
+
+pub fn parse_session_ttl_hours(raw: Option<&str>) -> Result<i64, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(8);
+    };
+    let hours: i64 = raw
+        .parse()
+        .map_err(|_| "SESSION_TTL_HOURS must be an integer".to_string())?;
+    if !(MIN_SESSION_TTL_HOURS..=MAX_SESSION_TTL_HOURS).contains(&hours) {
+        return Err(format!(
+            "SESSION_TTL_HOURS must be between {MIN_SESSION_TTL_HOURS} and {MAX_SESSION_TTL_HOURS}"
+        ));
+    }
+    Ok(hours)
+}
+
+pub fn extract_db_display_host(database_url: &str) -> String {
+    database_url
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or("localhost")
+        .split('?')
+        .next()
+        .unwrap_or("localhost")
+        .to_string()
 }
 
 impl AppConfig {
@@ -63,25 +162,49 @@ impl AppConfig {
             .collect();
         cors_origins.dedup();
 
-        let jwt_secret = required("JWT_SECRET")?;
-        if jwt_secret.len() < 32 {
-            return Err("JWT_SECRET must be at least 32 characters".to_string());
-        }
+        let jwt_secret = validate_jwt_secret(&required("JWT_SECRET")?)?;
+        let credentials_key = parse_credentials_key(&required("CREDENTIALS_ENCRYPTION_KEY")?)?;
+        let session_ttl_hours = parse_session_ttl_hours(env::var("SESSION_TTL_HOURS").ok().as_deref())?;
 
-        let credentials_key = {
-            use base64::Engine;
-            let raw = required("CREDENTIALS_ENCRYPTION_KEY")?;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(raw.trim())
-                .map_err(|_| "CREDENTIALS_ENCRYPTION_KEY must be base64".to_string())?;
-            <[u8; 32]>::try_from(bytes.as_slice())
-                .map_err(|_| "CREDENTIALS_ENCRYPTION_KEY must decode to exactly 32 bytes".to_string())?
-        };
-
-        let session_ttl_hours = env::var("SESSION_TTL_HOURS")
+        let timebot_telegram_token = env::var("TIMEBOT_TELEGRAM_TOKEN")
             .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(8);
+            .or_else(|| env::var("TELOXIDE_TOKEN").ok())
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+
+        let timebot_admin_chat_ids: Vec<i64> = env::var("TIMEBOT_ADMIN_CHAT_IDS")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|s| s.trim().parse::<i64>().ok())
+            .collect();
+
+        let timebot_recap_chat_id = env::var("TIMEBOT_RECAP_CHAT_ID")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                s.parse::<i64>()
+                    .map_err(|_| "TIMEBOT_RECAP_CHAT_ID must be a valid integer".to_string())
+            })
+            .transpose()?;
+
+        let tz_raw = env::var("TIMEBOT_TIMEZONE").unwrap_or_else(|_| "Asia/Jakarta".to_string());
+        let timebot_timezone = Tz::from_str(tz_raw.trim()).map_err(|_| {
+            format!("Invalid TIMEBOT_TIMEZONE '{tz_raw}'. Use an IANA name like Asia/Jakarta")
+        })?;
+
+        let timebot_morning_cron =
+            env::var("TIMEBOT_MORNING_CRON").unwrap_or_else(|_| "0 0 9 * * Mon-Fri".to_string());
+        let timebot_afternoon_cron =
+            env::var("TIMEBOT_AFTERNOON_CRON").unwrap_or_else(|_| "0 30 16 * * Mon-Fri".to_string());
+        let timebot_eod_recap_cron =
+            env::var("TIMEBOT_EOD_RECAP_CRON").unwrap_or_else(|_| "0 0 18 * * Mon-Fri".to_string());
+        let timebot_auto_approve = env::var("TIMEBOT_AUTO_APPROVE")
+            .unwrap_or_else(|_| "true".to_string())
+            .eq_ignore_ascii_case("true");
+        let timebot_export_dir = PathBuf::from(
+            env::var("TIMEBOT_EXPORT_DIR").unwrap_or_else(|_| "exports".to_string()),
+        );
 
         Ok(Self {
             port,
@@ -101,6 +224,104 @@ impl AppConfig {
             google_client_id: env::var("GOOGLE_CLIENT_ID").ok().filter(|v| !v.trim().is_empty()),
             google_allowed_domains: list("GOOGLE_ALLOWED_DOMAINS"),
             bootstrap_admin_emails: list("BOOTSTRAP_ADMIN_EMAILS"),
+            timebot_telegram_token,
+            timebot_admin_chat_ids,
+            timebot_recap_chat_id,
+            timebot_timezone,
+            timebot_morning_cron,
+            timebot_afternoon_cron,
+            timebot_eod_recap_cron,
+            timebot_auto_approve,
+            timebot_export_dir,
         })
+    }
+
+    pub fn is_timebot_admin(&self, chat_id: i64) -> bool {
+        self.timebot_admin_chat_ids.contains(&chat_id)
+    }
+
+    pub fn timebot_today(&self) -> NaiveDate {
+        Utc::now().with_timezone(&self.timebot_timezone).date_naive()
+    }
+
+    pub fn timebot_recap_targets(&self) -> Vec<i64> {
+        if let Some(id) = self.timebot_recap_chat_id {
+            vec![id]
+        } else {
+            self.timebot_admin_chat_ids.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn debug_redacts_secrets() {
+        let cfg = AppConfig {
+            port: 4000,
+            host: "127.0.0.1".into(),
+            database_url: "postgresql://user:super_secret_pw@db:5432/app".into(),
+            cors_origins: vec!["http://localhost:5173".into()],
+            jwt_secret: "0123456789abcdef0123456789abcdef".into(),
+            session_ttl_hours: 8,
+            credentials_key: [0xAB; 32],
+            keycloak_url: "http://localhost:8080".into(),
+            keycloak_realm: "powergrip-realm".into(),
+            keycloak_client_id: "powergrip-frontend".into(),
+            google_client_id: None,
+            google_allowed_domains: vec![],
+            bootstrap_admin_emails: vec![],
+            timebot_telegram_token: Some("123456:super_secret_bot_token".into()),
+            timebot_admin_chat_ids: vec![],
+            timebot_recap_chat_id: None,
+            timebot_timezone: chrono_tz::Asia::Jakarta,
+            timebot_morning_cron: "0 0 9 * * Mon-Fri".into(),
+            timebot_afternoon_cron: "0 30 16 * * Mon-Fri".into(),
+            timebot_eod_recap_cron: "0 0 18 * * Mon-Fri".into(),
+            timebot_auto_approve: true,
+            timebot_export_dir: PathBuf::from("exports"),
+        };
+        let rendered = format!("{cfg:?}");
+        assert!(!rendered.contains("super_secret_pw"));
+        assert!(!rendered.contains("0123456789abcdef"));
+        assert!(!rendered.contains("super_secret_bot_token"));
+        assert!(!rendered.contains("171")); // 0xAB = 171
+        assert!(rendered.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn validates_jwt_secret_and_credentials_key() {
+        assert!(validate_jwt_secret("   short   ").is_err());
+        assert!(validate_jwt_secret(&" ".repeat(40)).is_err());
+        assert!(validate_jwt_secret("a".repeat(32).as_str()).is_ok());
+
+        let valid_b64 = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
+        assert_eq!(parse_credentials_key(&valid_b64).unwrap(), [7u8; 32]);
+        assert!(parse_credentials_key("not-base64!!!").is_err());
+        let short_b64 = base64::engine::general_purpose::STANDARD.encode([7u8; 16]);
+        assert!(parse_credentials_key(&short_b64).is_err());
+    }
+
+    #[test]
+    fn validates_session_ttl_hours() {
+        assert_eq!(parse_session_ttl_hours(None).unwrap(), 8);
+        assert_eq!(parse_session_ttl_hours(Some("")).unwrap(), 8);
+        assert_eq!(parse_session_ttl_hours(Some("24")).unwrap(), 24);
+        assert!(parse_session_ttl_hours(Some("0")).is_err());
+        assert!(parse_session_ttl_hours(Some("-4")).is_err());
+        assert!(parse_session_ttl_hours(Some("9999")).is_err());
+        assert!(parse_session_ttl_hours(Some("abc")).is_err());
+    }
+
+    #[test]
+    fn extracts_safe_db_display_host() {
+        assert_eq!(
+            extract_db_display_host("postgresql://u:pass@db.internal:5432/powergrip?sslmode=require"),
+            "db.internal:5432/powergrip"
+        );
+        assert_eq!(extract_db_display_host("postgresql://localhost/powergrip"), "localhost");
     }
 }

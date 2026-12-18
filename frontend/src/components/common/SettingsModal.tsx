@@ -46,14 +46,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [jsonInput, setJsonInput] = useState(exportConfigJson());
   const [jsonStatus, setJsonStatus] = useState<string>('');
   const [jsonStatusTone, setJsonStatusTone] = useState<'success' | 'danger'>('success');
+  const statusTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+    };
+  }, []);
 
   React.useEffect(() => {
     if (isOpen) {
       setFormData({ ...config });
       setJsonInput(exportConfigJson());
+    } else {
       setJsonStatus('');
     }
-  }, [isOpen, config]);
+  }, [isOpen, config, exportConfigJson]);
 
   if (!isOpen) return null;
 
@@ -82,7 +90,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const flashStatus = (message: string, tone: 'success' | 'danger', ms: number) => {
     setJsonStatusTone(tone);
     setJsonStatus(message);
-    setTimeout(() => setJsonStatus(''), ms);
+    if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = window.setTimeout(() => setJsonStatus(''), ms);
   };
 
   const handleSaveCompany = (e: React.FormEvent) => {
@@ -123,7 +132,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const handleImportJson = () => {
     const success = importConfigJson(jsonInput);
     if (success) {
-      setFormData(JSON.parse(jsonInput));
       flashStatus('Imported app.config.json.', 'success', 4000);
     } else {
       flashStatus('Invalid JSON. Check the formatting and try again.', 'danger', 4000);

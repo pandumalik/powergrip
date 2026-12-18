@@ -4,8 +4,8 @@ import { deleteMany, enc, toDeleteResult } from './_helpers';
 import type { BulkDeleteResult, DeleteResult } from './types';
 
 export const clientsApi = {
-  getClients(): Promise<Client[]> {
-    return request<Client[]>('/clients');
+  getClients(signal?: AbortSignal): Promise<Client[]> {
+    return request<Client[]>('/clients', { signal });
   },
 
   createClient(data: Partial<Client>): Promise<Client> {

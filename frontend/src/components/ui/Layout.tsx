@@ -42,19 +42,39 @@ export interface TabsProps<T extends string> {
   label: string;
 }
 
-/** Underline tabs; scroll horizontally on narrow screens instead of wrapping. */
+/** Underline tabs; scroll horizontally on narrow screens and support Arrow/Home/End keys. */
 export function Tabs<T extends string>({ items, value, onChange, label }: TabsProps<T>) {
+  const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (e.key === 'ArrowRight') nextIndex = (index + 1) % items.length;
+    else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + items.length) % items.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = items.length - 1;
+    if (nextIndex !== null) {
+      e.preventDefault();
+      onChange(items[nextIndex].id);
+      tabRefs.current[nextIndex]?.focus();
+    }
+  };
+
   return (
     <div role="tablist" aria-label={label} className="flex gap-1 border-b border-line overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-      {items.map(({ id, label: text, icon: Icon, count }) => {
+      {items.map(({ id, label: text, icon: Icon, count }, index) => {
         const active = id === value;
         return (
           <button
             key={id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
             type="button"
             role="tab"
+            tabIndex={active ? 0 : -1}
             aria-selected={active}
             onClick={() => onChange(id)}
+            onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
               'relative inline-flex items-center gap-2 h-10 px-3 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors',
               'after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full',

@@ -1,12 +1,19 @@
 //! Live GCP asset discovery using a service-account key (Compute Engine, Cloud SQL, GKE).
 
+use std::sync::OnceLock;
+
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
+use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::models::DiscoveredResource;
 
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
+const ALLOWED_TOKEN_URIS: &[&str] = &[
+    "https://oauth2.googleapis.com/token",
+    "https://accounts.google.com/o/oauth2/token",
+];
 
 pub struct DiscoveryOutcome {
     pub project_id: String,
@@ -34,23 +41,56 @@ struct AssertionClaims<'a> {
     exp: i64,
 }
 
+/// Validates a GCP project ID (6-30 chars, lowercase letters, digits, hyphens).
+pub fn is_valid_gcp_project_id(id: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$").unwrap())
+        .is_match(id)
+}
+
+fn validate_token_uri(uri: &str) -> Result<String, String> {
+    let trimmed = uri.trim();
+    if ALLOWED_TOKEN_URIS.contains(&trimmed) {
+        Ok(trimmed.to_string())
+    } else {
+        Err(format!(
+            "Unsupported service-account token_uri \"{trimmed}\"; only official Google OAuth token endpoints are permitted."
+        ))
+    }
+}
+
 fn parse_service_account(creds: &Value) -> Result<ServiceAccount, String> {
-    let s = |k: &str| creds.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let s = |k: &str| {
+        creds
+            .get(k)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    };
     if s("type").as_deref() != Some("service_account") {
         return Err("The credential is not a GCP service-account JSON key (type must be \"service_account\").".to_string());
     }
     let missing = |k: &str| format!("Service-account key is missing \"{k}\".");
+    let project_id = s("project_id").ok_or_else(|| missing("project_id"))?;
+    if !is_valid_gcp_project_id(&project_id) {
+        return Err(format!("Service-account key has an invalid project_id \"{project_id}\"."));
+    }
+    let token_uri = match s("token_uri") {
+        Some(uri) => validate_token_uri(&uri)?,
+        None => DEFAULT_TOKEN_URI.to_string(),
+    };
+
     Ok(ServiceAccount {
-        project_id: s("project_id").ok_or_else(|| missing("project_id"))?,
+        project_id,
         client_email: s("client_email").ok_or_else(|| missing("client_email"))?,
         private_key: s("private_key")
             .ok_or_else(|| missing("private_key"))?
-            .trim()
             .trim_matches('"')
             .replace("\\n", "\n")
             .replace("\r\n", "\n"),
         private_key_id: s("private_key_id"),
-        token_uri: s("token_uri").unwrap_or_else(|| DEFAULT_TOKEN_URI.to_string()),
+        token_uri,
     })
 }
 
@@ -120,6 +160,7 @@ fn tag_suffix(s: &str, n: usize) -> String {
     clean[start..].to_uppercase()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn candidate(
     id: String,
     name: &str,
@@ -324,4 +365,54 @@ pub async fn discover_assets(http: &reqwest::Client, provider: &str, creds: &Val
         resources,
         warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid_sa_json() -> Value {
+        json!({
+            "type": "service_account",
+            "project_id": "powergrip-prod-01",
+            "client_email": "scanner@powergrip-prod-01.iam.gserviceaccount.com",
+            "private_key": "-----BEGIN PRIVATE KEY-----\\nABC\\n-----END PRIVATE KEY-----\\n",
+            "token_uri": "https://oauth2.googleapis.com/token"
+        })
+    }
+
+    #[test]
+    fn parses_valid_service_account_and_unescapes_newlines() {
+        let sa = parse_service_account(&valid_sa_json()).unwrap();
+        assert_eq!(sa.project_id, "powergrip-prod-01");
+        assert!(sa.private_key.contains('\n'));
+        assert_eq!(sa.token_uri, DEFAULT_TOKEN_URI);
+    }
+
+    #[test]
+    fn rejects_ssrf_token_uri() {
+        let mut sa = valid_sa_json();
+        sa["token_uri"] = json!("http://169.254.169.254/computeMetadata/v1/");
+        assert!(parse_service_account(&sa).is_err());
+
+        sa["token_uri"] = json!("https://evil.example.com/token");
+        assert!(parse_service_account(&sa).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_or_traversal_project_id() {
+        let mut sa = valid_sa_json();
+        sa["project_id"] = json!("../other-project");
+        assert!(parse_service_account(&sa).is_err());
+
+        sa["project_id"] = json!("bad");
+        assert!(parse_service_account(&sa).is_err());
+    }
+
+    #[test]
+    fn region_and_tag_helpers() {
+        assert_eq!(region_of("asia-southeast2-a"), "asia-southeast2");
+        assert_eq!(region_of("us-central1"), "us-central1");
+        assert_eq!(tag_suffix("my-cluster-99", 6), "STER99");
+    }
 }

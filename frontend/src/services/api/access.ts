@@ -23,8 +23,8 @@ export type AccessGrantUpdate = Omit<
 
 export const accessApi = {
   /** Employees receive only their own grants. */
-  getAccessGrants(): Promise<AccessGrant[]> {
-    return request<AccessGrant[]>('/accesses');
+  getAccessGrants(signal?: AbortSignal): Promise<AccessGrant[]> {
+    return request<AccessGrant[]>('/accesses', { signal });
   },
 
   requestAccess(data: RequestAccessInput): Promise<AccessGrant> {
@@ -59,8 +59,8 @@ export const accessApi = {
     return request<AccessGrant>(`/accesses/${enc(grantId)}/cancel`, { method: 'PATCH', json: { reason } });
   },
 
-  /** Admin/Manager only. */
-  getAuditLogs(): Promise<AccessAuditLog[]> {
-    return request<AccessAuditLog[]>('/accesses/audit-logs');
+  /** Admin/Manager see all; Employees receive their own entries. */
+  getAuditLogs(signal?: AbortSignal): Promise<AccessAuditLog[]> {
+    return request<AccessAuditLog[]>('/accesses/audit-logs', { signal });
   },
 };

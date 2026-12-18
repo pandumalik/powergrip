@@ -1,0 +1,11 @@
+title = "PowerGrip Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist verified historical credential-masking placeholders (non-secrets)"
+commits = [
+  "776f6eabf486cff445555fc0e1cb863cc43d43b1",
+  "f541bea03723771da95b455704879f7adad0c3b4",
+]

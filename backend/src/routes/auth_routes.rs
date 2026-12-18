@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::auth::{issue_token, load_user, CurrentUser, Role};
+use crate::auth::{is_active_employment_status, issue_token, load_user, CurrentUser, Role};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -84,12 +84,24 @@ async fn get_current_user(user: CurrentUser) -> impl IntoResponse {
     Json(AuthUser::from(&user))
 }
 
-async fn find_employee_by_email(state: &AppState, email: &str) -> Result<Option<(Uuid, Value)>, AppError> {
-    let row = sqlx::query("SELECT id, COALESCE(metadata, '{}'::jsonb) AS metadata FROM employees WHERE LOWER(email) = LOWER($1)")
-        .bind(email)
-        .fetch_optional(&state.pool)
-        .await?;
-    Ok(row.map(|r| (r.get("id"), r.get("metadata"))))
+async fn find_employee_by_email(state: &AppState, email: &str) -> Result<Option<(Uuid, String)>, AppError> {
+    let row = sqlx::query(
+        "SELECT id, employment_status::text AS employment_status FROM employees WHERE LOWER(email) = LOWER($1)",
+    )
+    .bind(email)
+    .fetch_optional(&state.pool)
+    .await?;
+    Ok(row.map(|r| (r.get("id"), r.get("employment_status"))))
+}
+
+fn ensure_active_employee(status: &str) -> Result<(), AppError> {
+    if is_active_employment_status(status) {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden(format!(
+            "Your employment status is {status}; access to PowerGrip is disabled."
+        )))
+    }
 }
 
 async fn finish_login(state: &AppState, employee_id: Uuid, provider: &str) -> Result<Json<AuthResponse>, AppError> {
@@ -104,6 +116,34 @@ async fn finish_login(state: &AppState, employee_id: Uuid, provider: &str) -> Re
 fn jwt_payload(token: &str) -> Option<Value> {
     let part = token.split('.').nth(1)?;
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
+}
+
+/// Extracts the highest-precedence PowerGrip role from Keycloak realm_access claims.
+fn extract_keycloak_role(claims: &Value) -> Option<Role> {
+    claims
+        .pointer("/realm_access/roles")
+        .and_then(|r| r.as_array())
+        .and_then(|roles| {
+            let has = |name: &str| {
+                roles
+                    .iter()
+                    .any(|r| r.as_str().is_some_and(|s| s.eq_ignore_ascii_case(name)))
+            };
+            [Role::Admin, Role::Manager, Role::Employee]
+                .into_iter()
+                .find(|r| has(r.as_str()))
+        })
+}
+
+fn is_google_email_allowed(
+    email: &str,
+    bootstrap_admin_emails: &[String],
+    allowed_domains: &[String],
+) -> (bool, bool) {
+    let is_bootstrap_admin = bootstrap_admin_emails.iter().any(|e| e == email);
+    let domain = email.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
+    let allowed = is_bootstrap_admin || (!domain.is_empty() && allowed_domains.iter().any(|d| d == domain));
+    (allowed, is_bootstrap_admin)
 }
 
 async fn login_handler(
@@ -160,19 +200,14 @@ async fn login_handler(
     let kc_email = claims.get("email").and_then(|v| v.as_str()).unwrap_or(&email).to_lowercase();
     let kc_sub = claims.get("sub").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok());
     // Keycloak realm roles are authoritative for Keycloak users.
-    let kc_role = claims
-        .pointer("/realm_access/roles")
-        .and_then(|r| r.as_array())
-        .and_then(|roles| {
-            let has = |name: &str| roles.iter().any(|r| r.as_str().is_some_and(|s| s.eq_ignore_ascii_case(name)));
-            [Role::Admin, Role::Manager, Role::Employee].into_iter().find(|r| has(r.as_str()))
-        });
+    let kc_role = extract_keycloak_role(&claims);
 
-    let (employee_id, _) = find_employee_by_email(&state, &kc_email).await?.ok_or_else(|| {
+    let (employee_id, emp_status) = find_employee_by_email(&state, &kc_email).await?.ok_or_else(|| {
         AppError::Forbidden(
             "Your Keycloak account has no PowerGrip employee profile. Ask an administrator to add you to the directory.".to_string(),
         )
     })?;
+    ensure_active_employee(&emp_status)?;
 
     let mut tx = state.pool.begin().await?;
     if let Some(role) = kc_role {
@@ -215,8 +250,8 @@ async fn google_auth_handler(
         .ok_or_else(|| AppError::ServiceUnavailable("Google sign-in is not configured on this server.".to_string()))?;
 
     let (query_key, token) = match (&payload.credential, &payload.access_token) {
-        (Some(c), _) if !c.is_empty() => ("id_token", c.clone()),
-        (_, Some(a)) if !a.is_empty() => ("access_token", a.clone()),
+        (Some(c), _) if !c.trim().is_empty() => ("id_token", c.trim().to_string()),
+        (_, Some(a)) if !a.trim().is_empty() => ("access_token", a.trim().to_string()),
         _ => return Err(AppError::BadRequest("A Google credential or access token is required.".to_string())),
     };
 
@@ -250,42 +285,62 @@ async fn google_auth_handler(
     let email = info
         .get("email")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_lowercase())
-        .filter(|_| verified)
+        .map(|s| s.trim().to_lowercase())
+        .filter(|e| verified && !e.is_empty())
         .ok_or_else(|| AppError::Unauthorized("Your Google account email is not verified.".to_string()))?;
 
     // Access tokens carry no profile; fetch it with the (already verified) token.
     let profile: Value = if query_key == "access_token" {
-        state
+        let userinfo_res = state
             .http
             .get("https://openidconnect.googleapis.com/v1/userinfo")
             .bearer_auth(&token)
             .send()
             .await
-            .map_err(unreachable)?
-            .json()
-            .await
-            .unwrap_or_default()
+            .map_err(unreachable)?;
+        if userinfo_res.status().is_success() {
+            userinfo_res.json().await.unwrap_or_default()
+        } else {
+            tracing::warn!("Google userinfo returned {}", userinfo_res.status());
+            Value::Null
+        }
     } else {
         info.clone()
     };
     let name = profile.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let picture = profile.get("picture").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let picture = profile
+        .get("picture")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let sub = info.get("sub").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
     let employee_id = match find_employee_by_email(&state, &email).await? {
-        Some((id, _)) => {
+        Some((id, emp_status)) => {
+            ensure_active_employee(&emp_status)?;
             sqlx::query(
-                "UPDATE employees SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('avatar', $2::text, 'google_sub', $3::text, 'auth_provider', 'google', 'last_login', now()), updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+                r#"
+                UPDATE employees SET
+                    metadata = COALESCE(metadata, '{}'::jsonb)
+                        || jsonb_strip_nulls(jsonb_build_object(
+                            'avatar', $2::text,
+                            'google_sub', $3::text,
+                            'auth_provider', 'google',
+                            'last_login', now()
+                        )),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = $1
+                "#,
             )
             .bind(id)
-            .bind(&picture)
+            .bind(picture.as_deref())
             .bind(&sub)
             .execute(&state.pool)
             .await?;
             id
         }
-        None => register_google_employee(&state, &email, &name, &picture, &sub).await?,
+        None => register_google_employee(&state, &email, &name, picture.as_deref().unwrap_or(""), &sub).await?,
     };
 
     finish_login(&state, employee_id, "google").await
@@ -298,9 +353,12 @@ async fn register_google_employee(
     picture: &str,
     sub: &str,
 ) -> Result<Uuid, AppError> {
-    let domain = email.rsplit('@').next().unwrap_or_default();
-    let is_bootstrap_admin = state.config.bootstrap_admin_emails.iter().any(|e| e == email);
-    if !is_bootstrap_admin && !state.config.google_allowed_domains.iter().any(|d| d == domain) {
+    let (allowed, is_bootstrap_admin) = is_google_email_allowed(
+        email,
+        &state.config.bootstrap_admin_emails,
+        &state.config.google_allowed_domains,
+    );
+    if !allowed {
         return Err(AppError::Forbidden(
             "Your Google account is not registered in the PowerGrip employee directory.".to_string(),
         ));
@@ -312,7 +370,7 @@ async fn register_google_employee(
     let first_name = parts.next().unwrap_or(local).to_string();
     let last_name = parts.collect::<Vec<_>>().join(" ");
     let new_id = Uuid::new_v4();
-    let emp_num = format!("EMP-GGL-{}", &new_id.simple().to_string()[..6].to_uppercase());
+    let emp_num = format!("EMP-GGL-{}", new_id.simple().to_string()[..6].to_uppercase());
     let label = emp_num.replace('-', "_");
 
     sqlx::query(
@@ -339,4 +397,41 @@ async fn register_google_employee(
 
     tracing::info!("Registered new employee {} from Google sign-in with role {}", email, role.as_str());
     Ok(new_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_highest_keycloak_role() {
+        let claims = json!({ "realm_access": { "roles": ["employee", "MANAGER", "Admin"] } });
+        assert_eq!(extract_keycloak_role(&claims), Some(Role::Admin));
+
+        let mgr = json!({ "realm_access": { "roles": ["offline_access", "manager"] } });
+        assert_eq!(extract_keycloak_role(&mgr), Some(Role::Manager));
+
+        let none = json!({ "realm_access": { "roles": ["offline_access"] } });
+        assert_eq!(extract_keycloak_role(&none), None);
+    }
+
+    #[test]
+    fn decodes_valid_jwt_payload_and_rejects_malformed() {
+        let payload = URL_SAFE_NO_PAD.encode(br#"{"email":"a@b.com"}"#);
+        let token = format!("hdr.{payload}.sig");
+        assert_eq!(jwt_payload(&token).unwrap()["email"], "a@b.com");
+        assert!(jwt_payload("not-a-jwt").is_none());
+        assert!(jwt_payload("hdr.!!!invalid!!!.sig").is_none());
+    }
+
+    #[test]
+    fn google_allowlist_checks_bootstrap_and_domains() {
+        let admins = vec!["ceo@external.org".to_string()];
+        let domains = vec!["company.io".to_string()];
+
+        assert_eq!(is_google_email_allowed("ceo@external.org", &admins, &domains), (true, true));
+        assert_eq!(is_google_email_allowed("dev@company.io", &admins, &domains), (true, false));
+        assert_eq!(is_google_email_allowed("dev@evilcompany.io", &admins, &domains), (false, false));
+        assert_eq!(is_google_email_allowed("no-at-sign", &admins, &domains), (false, false));
+    }
 }

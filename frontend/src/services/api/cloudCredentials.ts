@@ -29,8 +29,8 @@ export interface GcpLocalSyncResult {
 }
 
 export const cloudCredentialsApi = {
-  getCloudCredentials(): Promise<CloudCredential[]> {
-    return request<CloudCredential[]>('/cloud-credentials');
+  getCloudCredentials(signal?: AbortSignal): Promise<CloudCredential[]> {
+    return request<CloudCredential[]>('/cloud-credentials', { signal });
   },
 
   createCloudCredential(data: CreateCloudCredentialInput): Promise<CloudCredential> {
@@ -60,8 +60,8 @@ export const cloudCredentialsApi = {
     return request<ReScanSummaryResult[]>('/cloud-credentials/scan-all', { method: 'POST' });
   },
 
-  getGcpLocalProjects(): Promise<GcpLocalProject[]> {
-    return request<GcpLocalProject[]>('/cloud-credentials/gcp-local/projects');
+  getGcpLocalProjects(signal?: AbortSignal): Promise<GcpLocalProject[]> {
+    return request<GcpLocalProject[]>('/cloud-credentials/gcp-local/projects', { signal });
   },
 
   syncGcpLocalResources(projectIds?: string[]): Promise<GcpLocalSyncResult> {

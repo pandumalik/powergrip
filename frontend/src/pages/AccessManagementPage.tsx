@@ -55,7 +55,8 @@ export const AccessManagementPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGrant, setEditingGrant] = useState<AccessGrant | null>(null);
 
-  // Approve / reject failures (403 self-approval or escalation, 409 invalid state)
+  // Approve / reject state & failures (403 self-approval or escalation, 409 invalid state)
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Bulk Selection State
@@ -79,21 +80,25 @@ export const AccessManagementPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const runReviewAction = async (action: () => Promise<AccessGrant>, fallback: string) => {
+  const runReviewAction = async (id: string, action: () => Promise<AccessGrant>, fallback: string) => {
+    setReviewingId(id);
     setActionError(null);
     try {
       await action();
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
       await reload();
     } catch (err) {
       setActionError(errorMessage(err, fallback));
+    } finally {
+      setReviewingId(null);
     }
   };
 
   const handleApprove = (id: string) =>
-    runReviewAction(() => api.approveAccess(id, 'Approved via Web Portal'), 'Failed to approve access request');
+    runReviewAction(id, () => api.approveAccess(id, 'Approved via Web Portal'), 'Failed to approve access request');
 
   const handleReject = (id: string) =>
-    runReviewAction(() => api.rejectAccess(id, 'Declined by Administrator'), 'Failed to decline access request');
+    runReviewAction(id, () => api.rejectAccess(id, 'Declined by Administrator'), 'Failed to decline access request');
 
   const handleRevokeClick = (grant: AccessGrant, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -159,6 +164,7 @@ export const AccessManagementPage: React.FC = () => {
       if (editingGrant?.id === deleteTarget.id) {
         setEditingGrant(null);
       }
+      setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
       setDeleteTarget(null);
       await reload();
     } else {
@@ -183,10 +189,10 @@ export const AccessManagementPage: React.FC = () => {
   };
 
   const handleConfirmBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
+    if (activeSelectedIds.length === 0) return;
     setIsBulkDeleting(true);
     setBulkDeleteError(null);
-    const res = await api.deleteAccessGrants(selectedIds);
+    const res = await api.deleteAccessGrants(activeSelectedIds);
     setIsBulkDeleting(false);
     if (res.success) {
       setSelectedIds([]);
@@ -215,6 +221,8 @@ export const AccessManagementPage: React.FC = () => {
   const displayAuditLogs = auditLogs;
 
   const currentTabItems = activeTab === 'matrix' ? activeGrants : activeTab === 'pending' ? pendingGrants : [];
+  const currentTabIds = new Set(currentTabItems.map((g) => g.id));
+  const activeSelectedIds = selectedIds.filter((id) => currentTabIds.has(id));
 
   const isEmployee = permissions.role === 'Employee';
   const now = Date.now();
@@ -323,7 +331,14 @@ export const AccessManagementPage: React.FC = () => {
 
       {(loadError || actionError) && (
         <Alert tone="danger" onDismiss={actionError ? () => setActionError(null) : undefined}>
-          {actionError || loadError}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{actionError || loadError}</span>
+            {loadError && !actionError && (
+              <Button size="sm" variant="secondary" onClick={() => void reload()}>
+                Retry
+              </Button>
+            )}
+          </div>
         </Alert>
       )}
 
@@ -331,14 +346,14 @@ export const AccessManagementPage: React.FC = () => {
 
       {permissions.canBulkManageGrants && activeTab !== 'audit' && currentTabItems.length > 0 && (
         <BulkActionToolbar
-          selectedCount={selectedIds.length}
+          selectedCount={activeSelectedIds.length}
           totalCount={currentTabItems.length}
           onSelectAll={handleSelectAll}
           onDeselectAll={handleDeselectAll}
           onDeleteSelected={() => setIsBulkDeleteModalOpen(true)}
-          isAllSelected={selectedIds.length === currentTabItems.length && currentTabItems.length > 0}
+          isAllSelected={activeSelectedIds.length === currentTabItems.length && currentTabItems.length > 0}
           resourceName="access grants"
-          deleteLabel={`Delete selected (${selectedIds.length})`}
+          deleteLabel={`Delete selected (${activeSelectedIds.length})`}
         />
       )}
 
@@ -373,7 +388,8 @@ export const AccessManagementPage: React.FC = () => {
                           <th className={cn(table.th, 'w-10')}>
                             <Checkbox
                               aria-label="Select all active grants"
-                              checked={selectedIds.length === activeGrants.length && activeGrants.length > 0}
+                              checked={activeSelectedIds.length === activeGrants.length && activeGrants.length > 0}
+                              indeterminate={activeSelectedIds.length > 0 && activeSelectedIds.length < activeGrants.length}
                               onChange={(e) => setSelectedIds(e.target.checked ? activeGrants.map((g) => g.id) : [])}
                             />
                           </th>
@@ -510,14 +526,16 @@ export const AccessManagementPage: React.FC = () => {
                       Cancel request
                     </Button>
                   );
+                  const isReviewing = reviewingId === grant.id;
                   const rejectButton = (
                     <Button
                       size="sm"
                       variant="danger-ghost"
                       icon={XCircle}
+                      disabled={isReviewing}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleReject(grant.id);
+                        void handleReject(grant.id);
                       }}
                     >
                       Reject
@@ -613,9 +631,10 @@ export const AccessManagementPage: React.FC = () => {
                                       size="sm"
                                       variant="primary"
                                       icon={CheckCircle}
+                                      loading={isReviewing}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        handleApprove(grant.id);
+                                        void handleApprove(grant.id);
                                       }}
                                     >
                                       Approve
@@ -853,8 +872,8 @@ export const AccessManagementPage: React.FC = () => {
         }}
         onConfirm={handleConfirmBulkDelete}
         title="Delete selected access grants"
-        message={`Are you sure you want to permanently delete ${selectedIds.length} selected access grant record(s)?`}
-        confirmLabel={`Delete ${selectedIds.length} grants`}
+        message={`Are you sure you want to permanently delete ${activeSelectedIds.length} selected access grant record(s)?`}
+        confirmLabel={`Delete ${activeSelectedIds.length} grants`}
         isLoading={isBulkDeleting}
         errorMessage={bulkDeleteError}
         variant="danger"

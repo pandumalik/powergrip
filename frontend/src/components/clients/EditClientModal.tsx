@@ -37,6 +37,7 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit) return;
     onSave(editingClient);
   };
 
@@ -117,8 +118,11 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
         </div>
 
         <Field label="Industry" hint={canEdit ? 'Pick one or type a new category.' : undefined}>
-          {() => (
+          {({ id, describedBy }) => (
             <SearchableCreatableSelect
+              id={id}
+              aria-describedby={describedBy}
+              disabled={!canEdit}
               value={editingClient.industry || ''}
               onChange={(val) => setEditingClient({ ...editingClient, industry: val })}
               options={industries}

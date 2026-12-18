@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutDashboard, Building2, FolderGit2, Server, KeyRound, Users, Settings, Moon, Sun, Layers, X } from 'lucide-react';
+import { LayoutDashboard, Building2, FolderGit2, Server, KeyRound, Users, Clock, Settings, Moon, Sun, Layers, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { SettingsModal } from '@/components/common/SettingsModal';
 import { cn, IconButton } from '@/components/ui';
 
-export type NavTab = 'dashboard' | 'clients' | 'projects' | 'inventories' | 'access' | 'employees';
+import type { NavTab } from '@/utils/nav';
+export type { NavTab };
 
 export const NAV_ITEMS: { id: NavTab; label: string; icon: React.ElementType }[] = [
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -14,6 +15,7 @@ export const NAV_ITEMS: { id: NavTab; label: string; icon: React.ElementType }[]
   { id: 'inventories', label: 'Inventory', icon: Server },
   { id: 'access', label: 'Access', icon: KeyRound },
   { id: 'employees', label: 'Employees', icon: Users },
+  { id: 'timesheets', label: 'Timesheets', icon: Clock },
 ];
 
 interface SidebarProps {

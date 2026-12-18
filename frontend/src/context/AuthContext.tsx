@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from '@/services/api';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { api, isAbortError } from '@/services/api';
 import type { GoogleLoginPayload } from '@/services/api';
 import { clearToken, getToken, setToken, setUnauthorizedHandler } from '@/services/http';
 import { getRolePermissions, normalizeRole, RolePermissions } from '@/utils/permissions';
@@ -30,8 +30,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>(() => (getToken() ? 'checking' : 'anonymous'));
   const [sessionKey, setSessionKey] = useState(0);
+  const bootControllerRef = useRef<AbortController | null>(null);
 
   const logout = useCallback(() => {
+    bootControllerRef.current?.abort();
     clearToken();
     setCurrentUser(null);
     setStatus('anonymous');
@@ -52,27 +54,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Never trust a stored user: resolve the identity from the server on load.
   useEffect(() => {
     if (!getToken()) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    bootControllerRef.current = controller;
+
     api
-      .me()
+      .me(controller.signal)
       .then((user) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setCurrentUser(user);
         setStatus('authenticated');
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        if (controller.signal.aborted || isAbortError(err)) return;
         // A 401 already cleared the token via the unauthorized handler; for other
         // failures (backend unreachable) we fall back to the login screen.
-        if (cancelled) return;
         setCurrentUser(null);
         setStatus('anonymous');
       });
+
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
   const establishSession = useCallback((res: AuthResponse): AuthUser => {
+    bootControllerRef.current?.abort();
     setToken(res.token);
     setCurrentUser(res.user);
     setStatus('authenticated');

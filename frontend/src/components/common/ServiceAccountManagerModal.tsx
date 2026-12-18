@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { api, errorMessage } from '@/services/api';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { api, errorMessage, isAbortError } from '@/services/api';
+import { ConfirmationModal } from './ConfirmationModal';
 import type { GcpLocalProject } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
 import { CloudCredential, Client, CloudProvider, ReScanSummaryResult } from '@/types';
@@ -18,7 +19,6 @@ import {
   Select,
   Tabs,
   Textarea,
-  humanize,
 } from '@/components/ui';
 import { providerLabel } from '@/components/inventory/labels';
 import { FileDropZone, SelectableRow, WarningList } from '@/components/inventory/importParts';
@@ -72,37 +72,55 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   const [defaultInterval, setDefaultInterval] = useState<string>('1h');
   const [isImporting, setIsImporting] = useState(false);
 
-  // Scanning state
+  // Scanning & delete confirmation state
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [isScanningAll, setIsScanningAll] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [scanWarnings, setScanWarnings] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CloudCredential | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const loadCredentials = async () => {
+  const credsControllerRef = useRef<AbortController | null>(null);
+  const gcpControllerRef = useRef<AbortController | null>(null);
+
+  const loadCredentials = useCallback(async () => {
+    credsControllerRef.current?.abort();
+    const controller = new AbortController();
+    credsControllerRef.current = controller;
     setIsLoading(true);
     try {
-      const data = await api.getCloudCredentials();
-      setCredentials(data);
+      const data = await api.getCloudCredentials(controller.signal);
+      if (!controller.signal.aborted) setCredentials(data);
     } catch (err) {
-      setErrorMsg(errorMessage(err, 'Failed to load cloud credentials'));
+      if (!controller.signal.aborted && !isAbortError(err)) {
+        setErrorMsg(errorMessage(err, 'Failed to load cloud credentials'));
+      }
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
-  };
+  }, []);
 
-  const loadGcpProjects = async () => {
+  const loadGcpProjects = useCallback(async () => {
+    gcpControllerRef.current?.abort();
+    const controller = new AbortController();
+    gcpControllerRef.current = controller;
     setIsLoadingGcp(true);
     try {
-      const projs = await api.getGcpLocalProjects();
-      setGcpProjects(projs);
-      setSelectedGcpProjects(projs.map((p) => p.projectId));
+      const projs = await api.getGcpLocalProjects(controller.signal);
+      if (!controller.signal.aborted) {
+        setGcpProjects(projs);
+        setSelectedGcpProjects(projs.map((p) => p.projectId));
+      }
     } catch (err) {
-      setErrorMsg(errorMessage(err, 'Failed to list GCP projects from the local gcloud session'));
+      if (!controller.signal.aborted && !isAbortError(err)) {
+        setErrorMsg(errorMessage(err, 'Failed to list GCP projects from the local gcloud session'));
+      }
     } finally {
-      setIsLoadingGcp(false);
+      if (!controller.signal.aborted) setIsLoadingGcp(false);
     }
-  };
+  }, []);
 
   const handleSyncGcpResources = async () => {
     setIsSyncingGcp(true);
@@ -126,35 +144,59 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
       setScanNotice(null);
       setScanWarnings([]);
       setErrorMsg(null);
-      loadCredentials();
+      void loadCredentials();
     }
-  }, [isOpen]);
+    return () => {
+      credsControllerRef.current?.abort();
+    };
+  }, [isOpen, loadCredentials]);
 
   useEffect(() => {
     if (isOpen && activeTab === 'gcp-local' && gcpProjects.length === 0) {
-      loadGcpProjects();
+      void loadGcpProjects();
     }
-  }, [isOpen, activeTab]);
+    return () => {
+      gcpControllerRef.current?.abort();
+    };
+  }, [isOpen, activeTab, gcpProjects.length, loadGcpProjects]);
 
   if (!isOpen) return null;
 
   // Handle Multi-file upload
   const handleMultipleFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+    const fileList = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (fileList.length === 0) return;
 
     setErrorMsg(null);
     const newStaged: typeof stagedFiles = [];
+    const failedFiles: string[] = [];
+    let processed = 0;
 
-    Array.from(files).forEach((file) => {
+    const finalize = () => {
+      processed += 1;
+      if (processed === fileList.length) {
+        if (newStaged.length > 0) {
+          setStagedFiles((prev) => [...prev, ...newStaged]);
+        }
+        if (failedFiles.length > 0) {
+          setErrorMsg(`Invalid JSON credentials file(s): ${failedFiles.join(', ')}`);
+        }
+      }
+    };
+
+    fileList.forEach((file) => {
       const reader = new FileReader();
       reader.onload = (event) => {
         const content = event.target?.result as string;
         try {
           const parsed = JSON.parse(content);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('not an object');
+          }
           let detectedProvider: CloudProvider = 'GCP';
-          let projectId = parsed.project_id || parsed.projectId || parsed.account_id || 'cloud-proj';
-          let clientEmail = parsed.client_email || parsed.access_key_id || 'service-account';
+          const projectId = parsed.project_id || parsed.projectId || parsed.account_id || 'cloud-proj';
+          const clientEmail = parsed.client_email || parsed.access_key_id || 'service-account';
 
           if (parsed.type === 'service_account' || parsed.private_key_id) {
             detectedProvider = 'GCP';
@@ -171,14 +213,15 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
             projectId,
             clientEmail,
           });
-
-          // Update state when all files are processed
-          if (newStaged.length === files.length) {
-            setStagedFiles((prev) => [...prev, ...newStaged]);
-          }
         } catch {
-          setErrorMsg(`File "${file.name}" is not a valid JSON credentials file.`);
+          failedFiles.push(file.name);
+        } finally {
+          finalize();
         }
+      };
+      reader.onerror = () => {
+        failedFiles.push(file.name);
+        finalize();
       };
       reader.readAsText(file);
     });
@@ -329,15 +372,22 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   };
 
   // Delete Credential
-  const handleDelete = async (cred: CloudCredential) => {
-    if (!window.confirm(`Are you sure you want to remove credential "${cred.name}"?`)) return;
+  const handleRequestDelete = (cred: CloudCredential) => {
+    setDeleteTarget(cred);
+    setDeleteError(null);
+  };
 
-    setErrorMsg(null);
-    const res = await api.deleteCloudCredential(cred.id);
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    const res = await api.deleteCloudCredential(deleteTarget.id);
+    setIsDeleting(false);
     if (!res.success) {
-      setErrorMsg(res.error || 'Failed to delete credential');
+      setDeleteError(res.error || 'Failed to delete credential');
       return;
     }
+    setDeleteTarget(null);
     await loadCredentials();
     onUpdated();
   };
@@ -361,10 +411,14 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   );
   const allGcpSelected = gcpProjects.length > 0 && selectedGcpProjects.length === gcpProjects.length;
 
+  const isBusy = isImporting || isScanningAll || isSyncingGcp || scanningId !== null;
+
   return (
+    <>
     <Modal
       open
       onClose={onClose}
+      busy={isBusy}
       size="xl"
       icon={KeyRound}
       title="Cloud keys"
@@ -475,7 +529,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
                   onIntervalChange={(v) => handleIntervalChange(cred, v)}
                   onToggleActive={() => handleToggleActive(cred)}
                   onScan={() => handleScanOne(cred)}
-                  onDelete={() => handleDelete(cred)}
+                  onDelete={() => handleRequestDelete(cred)}
                 />
               ))}
             </ul>
@@ -666,5 +720,25 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
         )}
       </div>
     </Modal>
+
+    <ConfirmationModal
+      isOpen={!!deleteTarget}
+      onClose={() => {
+        if (!isDeleting) {
+          setDeleteTarget(null);
+          setDeleteError(null);
+        }
+      }}
+      onConfirm={handleConfirmDelete}
+      title="Delete cloud key"
+      message="This permanently deletes the saved cloud credential and stops scheduled re-scans for it."
+      itemName={deleteTarget?.name}
+      itemTag={deleteTarget?.metadata?.projectId}
+      confirmLabel="Delete key"
+      isLoading={isDeleting}
+      errorMessage={deleteError}
+      variant="danger"
+    />
+    </>
   );
 };

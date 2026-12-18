@@ -8,8 +8,8 @@ export interface AuthConfig {
 export type GoogleLoginPayload = { credential: string } | { accessToken: string };
 
 export const authApi = {
-  getAuthConfig(): Promise<AuthConfig> {
-    return request<AuthConfig>('/auth/config', { anonymous: true });
+  getAuthConfig(signal?: AbortSignal): Promise<AuthConfig> {
+    return request<AuthConfig>('/auth/config', { anonymous: true, signal });
   },
 
   login(email: string, password: string): Promise<AuthResponse> {
@@ -28,7 +28,7 @@ export const authApi = {
     });
   },
 
-  me(): Promise<AuthUser> {
-    return request<AuthUser>('/auth/me');
+  me(signal?: AbortSignal): Promise<AuthUser> {
+    return request<AuthUser>('/auth/me', { signal });
   },
 };

@@ -81,24 +81,63 @@ struct Claims {
     exp: i64,
 }
 
-pub fn issue_token(state: &AppState, employee_id: Uuid, provider: &str) -> Result<String, AppError> {
+pub fn issue_token_with_secret(
+    secret: &str,
+    ttl_hours: i64,
+    employee_id: Uuid,
+    provider: &str,
+) -> Result<String, AppError> {
     let now = chrono::Utc::now().timestamp();
+    let exp = now
+        .checked_add(ttl_hours.saturating_mul(3600))
+        .ok_or_else(|| AppError::Internal("Session expiration timestamp overflow".to_string()))?;
     let claims = Claims {
         sub: employee_id.to_string(),
         prov: provider.to_string(),
         iat: now,
-        exp: now + state.config.session_ttl_hours * 3600,
+        exp,
     };
     encode(
         &Header::new(Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(state.config.jwt_secret.as_bytes()),
+        &EncodingKey::from_secret(secret.as_bytes()),
     )
     .map_err(|e| AppError::Internal(format!("Failed to sign session token: {e}")))
 }
 
+pub fn issue_token(state: &AppState, employee_id: Uuid, provider: &str) -> Result<String, AppError> {
+    issue_token_with_secret(
+        &state.config.jwt_secret,
+        state.config.session_ttl_hours,
+        employee_id,
+        provider,
+    )
+}
+
+pub fn verify_token(token: &str, secret: &str) -> Result<(Uuid, String), AppError> {
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.validate_exp = true;
+    validation.leeway = 30;
+
+    let data = decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(secret.as_bytes()),
+        &validation,
+    )
+    .map_err(|_| AppError::Unauthorized("Session is invalid or expired. Please sign in again.".to_string()))?;
+
+    let employee_id = Uuid::parse_str(&data.claims.sub)
+        .map_err(|_| AppError::Unauthorized("Malformed session token.".to_string()))?;
+
+    Ok((employee_id, data.claims.prov))
+}
+
 /// Statuses whose holders may still sign in and use the API.
 const ACTIVE_STATUSES: &[&str] = &["ACTIVE", "PROBATION", "ON_LEAVE"];
+
+pub fn is_active_employment_status(status: &str) -> bool {
+    ACTIVE_STATUSES.contains(&status)
+}
 
 pub async fn load_user(pool: &PgPool, employee_id: Uuid, provider: &str) -> Result<CurrentUser, AppError> {
     let row = sqlx::query(
@@ -115,7 +154,7 @@ pub async fn load_user(pool: &PgPool, employee_id: Uuid, provider: &str) -> Resu
     .ok_or_else(|| AppError::Unauthorized("Your employee profile no longer exists.".to_string()))?;
 
     let status: String = row.get("employment_status");
-    if !ACTIVE_STATUSES.contains(&status.as_str()) {
+    if !is_active_employment_status(&status) {
         return Err(AppError::Forbidden(format!(
             "Your employment status is {status}; access to PowerGrip is disabled."
         )));
@@ -158,17 +197,8 @@ pub async fn require_auth(
         .and_then(|h| h.strip_prefix("Bearer "))
         .ok_or_else(|| AppError::Unauthorized("Missing bearer token. Please sign in.".to_string()))?;
 
-    let data = decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(state.config.jwt_secret.as_bytes()),
-        &Validation::new(Algorithm::HS256),
-    )
-    .map_err(|_| AppError::Unauthorized("Session is invalid or expired. Please sign in again.".to_string()))?;
-
-    let employee_id = Uuid::parse_str(&data.claims.sub)
-        .map_err(|_| AppError::Unauthorized("Malformed session token.".to_string()))?;
-
-    let user = load_user(&state.pool, employee_id, &data.claims.prov).await?;
+    let (employee_id, provider) = verify_token(token, &state.config.jwt_secret)?;
+    let user = load_user(&state.pool, employee_id, &provider).await?;
     req.extensions_mut().insert(user);
     Ok(next.run(req).await)
 }
@@ -183,5 +213,78 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
             .get::<CurrentUser>()
             .cloned()
             .ok_or_else(|| AppError::Unauthorized("Not authenticated.".to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_user(role: Role) -> CurrentUser {
+        CurrentUser {
+            id: Uuid::new_v4(),
+            email: "alice@example.com".into(),
+            name: "Alice".into(),
+            job_title: "Engineer".into(),
+            hierarchy_path: None,
+            avatar: None,
+            role,
+            auth_provider: "keycloak".into(),
+        }
+    }
+
+    #[test]
+    fn role_parse_defaults_to_least_privilege() {
+        assert_eq!(Role::parse(Some("Admin")), Role::Admin);
+        assert_eq!(Role::parse(Some("  manager ")), Role::Manager);
+        assert_eq!(Role::parse(Some("EMPLOYEE")), Role::Employee);
+        assert_eq!(Role::parse(Some("superadmin")), Role::Employee);
+        assert_eq!(Role::parse(None), Role::Employee);
+    }
+
+    #[test]
+    fn rbac_require_enforces_allowed_roles() {
+        let admin = test_user(Role::Admin);
+        let manager = test_user(Role::Manager);
+        let employee = test_user(Role::Employee);
+
+        assert!(admin.require(ADMIN).is_ok());
+        assert!(admin.require(ADMIN_MANAGER).is_ok());
+        assert!(admin.is_privileged());
+
+        assert!(manager.require(ADMIN).is_err());
+        assert!(manager.require(ADMIN_MANAGER).is_ok());
+        assert!(manager.is_privileged());
+
+        assert!(employee.require(ADMIN).is_err());
+        assert!(employee.require(ADMIN_MANAGER).is_err());
+        assert!(!employee.is_privileged());
+    }
+
+    #[test]
+    fn token_round_trip_and_rejection() {
+        let secret = "a_very_strong_test_secret_of_at_least_32_bytes";
+        let emp_id = Uuid::new_v4();
+        let token = issue_token_with_secret(secret, 4, emp_id, "google").unwrap();
+
+        let (parsed_id, prov) = verify_token(&token, secret).unwrap();
+        assert_eq!(parsed_id, emp_id);
+        assert_eq!(prov, "google");
+
+        // Wrong secret must fail
+        assert!(verify_token(&token, "different_secret_of_at_least_32_bytes!!").is_err());
+
+        // Expired token must fail (beyond leeway)
+        let expired = issue_token_with_secret(secret, -1, emp_id, "keycloak").unwrap();
+        assert!(verify_token(&expired, secret).is_err());
+    }
+
+    #[test]
+    fn active_employment_statuses_match_policy() {
+        assert!(is_active_employment_status("ACTIVE"));
+        assert!(is_active_employment_status("PROBATION"));
+        assert!(is_active_employment_status("ON_LEAVE"));
+        assert!(!is_active_employment_status("TERMINATED"));
+        assert!(!is_active_employment_status("RESIGNED"));
     }
 }

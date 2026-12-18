@@ -13,6 +13,8 @@ pub async fn connect_with_retry(database_url: &str, display_host: &str) -> Resul
             .min_connections(2)
             .acquire_timeout(Duration::from_secs(5))
             .idle_timeout(Duration::from_secs(600))
+            .max_lifetime(Duration::from_secs(1800))
+            .test_before_acquire(true)
             .connect(database_url)
             .await;
 

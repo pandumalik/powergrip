@@ -8,7 +8,6 @@ import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { CreateClientModal, CreateClientForm } from '@/components/clients/CreateClientModal';
 import { EditClientModal } from '@/components/clients/EditClientModal';
 import { IndustryCatalogModal } from '@/components/clients/IndustryCatalogModal';
-import { FormErrorBanner } from '@/components/clients/FormErrorBanner';
 import { useClientsData } from '@/hooks/useClientsData';
 import { Building2, Plus, Search, Layers, Trash2, MapPin, Mail } from 'lucide-react';
 import {
@@ -198,10 +197,10 @@ export const ClientsPage: React.FC = () => {
   };
 
   const handleConfirmBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
+    if (activeSelectedIds.length === 0) return;
     setIsBulkDeleting(true);
     setBulkDeleteError(null);
-    const res = await api.deleteClients(selectedIds);
+    const res = await api.deleteClients(activeSelectedIds);
     setIsBulkDeleting(false);
     if (res.success) {
       setSelectedIds([]);
@@ -229,9 +228,11 @@ export const ClientsPage: React.FC = () => {
     return match;
   });
 
+  const visibleIds = new Set(filtered.map((c) => c.id));
+  const activeSelectedIds = selectedIds.filter((id) => visibleIds.has(id));
   const canSelect = permissions.canDeleteClient;
-  const isAllSelected = selectedIds.length === filtered.length && filtered.length > 0;
-  const isSomeSelected = selectedIds.length > 0 && !isAllSelected;
+  const isAllSelected = activeSelectedIds.length === filtered.length && filtered.length > 0;
+  const isSomeSelected = activeSelectedIds.length > 0 && !isAllSelected;
   const hasFilters = search !== '' || industryFilter !== 'ALL';
 
   const renderList = () => {
@@ -446,7 +447,14 @@ export const ClientsPage: React.FC = () => {
         }
       />
 
-      <FormErrorBanner message={loadError} />
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/25 bg-danger/10 px-3 py-2.5 text-sm text-fg-muted" role="alert">
+          <span>{loadError}</span>
+          <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       <div className="space-y-3">
         <Toolbar>
@@ -482,14 +490,14 @@ export const ClientsPage: React.FC = () => {
 
         {canSelect && (
           <BulkActionToolbar
-            selectedCount={selectedIds.length}
+            selectedCount={activeSelectedIds.length}
             totalCount={filtered.length}
             onSelectAll={handleSelectAll}
             onDeselectAll={handleDeselectAll}
             onDeleteSelected={() => setIsBulkDeleteModalOpen(true)}
             isAllSelected={isAllSelected}
             resourceName="clients"
-            deleteLabel={`Delete ${selectedIds.length}`}
+            deleteLabel={`Delete ${activeSelectedIds.length}`}
           />
         )}
 
@@ -569,8 +577,8 @@ export const ClientsPage: React.FC = () => {
         }}
         onConfirm={handleConfirmBulkDelete}
         title="Delete selected clients"
-        message={`This permanently deletes ${selectedIds.length} client${selectedIds.length === 1 ? '' : 's'}. Clients with active projects or resources attached may fail to delete.`}
-        confirmLabel={`Delete ${selectedIds.length} client${selectedIds.length === 1 ? '' : 's'}`}
+        message={`This permanently deletes ${activeSelectedIds.length} client${activeSelectedIds.length === 1 ? '' : 's'}. Clients with active projects or resources attached may fail to delete.`}
+        confirmLabel={`Delete ${activeSelectedIds.length} client${activeSelectedIds.length === 1 ? '' : 's'}`}
         isLoading={isBulkDeleting}
         errorMessage={bulkDeleteError}
         variant="danger"

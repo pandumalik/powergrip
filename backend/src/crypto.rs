@@ -56,3 +56,47 @@ impl CredentialCipher {
         serde_json::from_slice(&plaintext).map_err(|e| e.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CredentialCipher;
+    use serde_json::json;
+
+    #[test]
+    fn round_trips_and_uses_fresh_nonce() {
+        let cipher = CredentialCipher::new(&[0x11; 32]);
+        let secret = json!({ "type": "service_account", "private_key": "-----BEGIN KEY-----" });
+
+        let enc1 = cipher.encrypt(&secret).unwrap();
+        let enc2 = cipher.encrypt(&secret).unwrap();
+        assert!(CredentialCipher::is_encrypted(&enc1));
+        assert_ne!(enc1["nonce"], enc2["nonce"]);
+        assert_ne!(enc1["ct"], enc2["ct"]);
+        assert_eq!(cipher.decrypt(&enc1).unwrap(), secret);
+        assert_eq!(cipher.decrypt(&enc2).unwrap(), secret);
+    }
+
+    #[test]
+    fn rejects_wrong_key_and_tampered_ciphertext() {
+        let c1 = CredentialCipher::new(&[0x22; 32]);
+        let c2 = CredentialCipher::new(&[0x33; 32]);
+        let enc = c1.encrypt(&json!({ "k": "v" })).unwrap();
+
+        assert!(c2.decrypt(&enc).is_err());
+
+        let mut tampered = enc.clone();
+        tampered["ct"] = json!("AAAA");
+        assert!(c1.decrypt(&tampered).is_err());
+
+        let bad_nonce = json!({ "enc": "v1", "nonce": "AAAA", "ct": enc["ct"] });
+        assert!(c1.decrypt(&bad_nonce).is_err());
+    }
+
+    #[test]
+    fn passes_legacy_plaintext_through() {
+        let cipher = CredentialCipher::new(&[0x44; 32]);
+        let plain = json!({ "project_id": "demo-proj" });
+        assert!(!CredentialCipher::is_encrypted(&plain));
+        assert_eq!(cipher.decrypt(&plain).unwrap(), plain);
+    }
+}

@@ -4,8 +4,8 @@ import { deleteMany, enc, toDeleteResult } from './_helpers';
 import type { BulkDeleteResult, DeleteResult } from './types';
 
 export const projectsApi = {
-  getProjects(): Promise<Project[]> {
-    return request<Project[]>('/projects');
+  getProjects(signal?: AbortSignal): Promise<Project[]> {
+    return request<Project[]>('/projects', { signal });
   },
 
   /** `clientId` is required by the backend (400 otherwise). */

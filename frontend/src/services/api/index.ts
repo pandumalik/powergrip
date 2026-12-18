@@ -5,6 +5,7 @@ import { inventoriesApi } from './inventories';
 import { cloudCredentialsApi } from './cloudCredentials';
 import { accessApi } from './access';
 import { employeesApi } from './employees';
+import { timesheetsApi } from './timesheets';
 import { miscApi } from './misc';
 
 /**
@@ -20,6 +21,7 @@ export const api = {
   ...cloudCredentialsApi,
   ...accessApi,
   ...employeesApi,
+  ...timesheetsApi,
   ...miscApi,
 };
 
@@ -28,4 +30,12 @@ export type { AuthConfig, GoogleLoginPayload } from './auth';
 export type { DiscoveredResource, DiscoverCloudResult, BulkImportItem } from './inventories';
 export type { CreateCloudCredentialInput, GcpLocalProject, GcpLocalSyncResult } from './cloudCredentials';
 export type { RequestAccessInput, AccessGrantUpdate } from './access';
-export { ApiError, errorMessage } from '../http';
+export type {
+  TelegramProfile,
+  TimesheetEntry,
+  TimesheetSummary,
+  TimesheetFilterParams,
+  CreateTimesheetEntryInput,
+  UpdateTelegramProfileInput,
+} from './timesheets';
+export { ApiError, errorMessage, isAbortError } from '../http';

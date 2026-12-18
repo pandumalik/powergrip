@@ -46,8 +46,8 @@ export interface BulkImportItem {
 }
 
 export const inventoriesApi = {
-  getInventories(): Promise<InventoryItem[]> {
-    return request<InventoryItem[]>('/inventories');
+  getInventories(signal?: AbortSignal): Promise<InventoryItem[]> {
+    return request<InventoryItem[]>('/inventories', { signal });
   },
 
   /** With `assetScope: 'CLIENT'` the backend requires `clientId`. */
@@ -88,7 +88,7 @@ export const inventoriesApi = {
     return request('/inventories/bulk-import', { method: 'POST', json: payload });
   },
 
-  getInventoryHistory(inventoryId: string): Promise<InventoryHistory[]> {
-    return request<InventoryHistory[]>(`/inventories/${enc(inventoryId)}/history`);
+  getInventoryHistory(inventoryId: string, signal?: AbortSignal): Promise<InventoryHistory[]> {
+    return request<InventoryHistory[]>(`/inventories/${enc(inventoryId)}/history`, { signal });
   },
 };

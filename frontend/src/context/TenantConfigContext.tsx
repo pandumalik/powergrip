@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export interface TenantConfig {
   appName: string;
@@ -169,6 +169,24 @@ export const defaultTenantConfig: TenantConfig = {
   },
 };
 
+function mergeTenantConfig(base: TenantConfig, partial: Partial<TenantConfig>): TenantConfig {
+  return {
+    ...base,
+    ...partial,
+    company: { ...base.company, ...(partial.company || {}) },
+    branding: { ...base.branding, ...(partial.branding || {}) },
+    footer: { ...base.footer, ...(partial.footer || {}) },
+  };
+}
+
+function readStoredConfig(): string | null {
+  try {
+    return localStorage.getItem('powergrip_tenant_config');
+  } catch {
+    return null;
+  }
+}
+
 interface TenantConfigContextType {
   config: TenantConfig;
   updateConfig: (newConfig: Partial<TenantConfig>) => void;
@@ -182,9 +200,12 @@ const TenantConfigContext = createContext<TenantConfigContextType | undefined>(u
 export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [config, setConfigState] = useState<TenantConfig>(() => {
     try {
-      const saved = localStorage.getItem('powergrip_tenant_config');
+      const saved = readStoredConfig();
       if (saved) {
-        return { ...defaultTenantConfig, ...JSON.parse(saved) };
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return mergeTenantConfig(defaultTenantConfig, parsed as Partial<TenantConfig>);
+        }
       }
     } catch {
       // Fallback
@@ -194,20 +215,22 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // Load from /app.config.json on initial mount if no local overrides
   useEffect(() => {
-    fetch('/app.config.json')
+    const controller = new AbortController();
+    fetch('/app.config.json', { signal: controller.signal })
       .then((res) => {
         if (res.ok) return res.json();
         throw new Error('No config file');
       })
-      .then((fileConfig) => {
-        const saved = localStorage.getItem('powergrip_tenant_config');
-        if (!saved) {
-          setConfigState((prev) => ({ ...prev, ...fileConfig }));
+      .then((fileConfig: unknown) => {
+        if (controller.signal.aborted) return;
+        if (!readStoredConfig() && fileConfig && typeof fileConfig === 'object' && !Array.isArray(fileConfig)) {
+          setConfigState((prev) => mergeTenantConfig(prev, fileConfig as Partial<TenantConfig>));
         }
       })
       .catch(() => {
         // Use default configuration
       });
+    return () => controller.abort();
   }, []);
 
   // Inject dynamic CSS variables for brand colors into document root
@@ -216,7 +239,6 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const primaryHex = config.branding?.primaryColor || '#22c55e';
     const shades = generateBrandShades(primaryHex);
 
-    // Apply all Tailwind brand shade variables
     Object.entries(shades).forEach(([step, rgbStr]) => {
       root.style.setProperty(`--color-brand-${step}`, rgbStr);
     });
@@ -230,49 +252,51 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (config.branding?.accentColor) {
       root.style.setProperty('--color-accent', config.branding.accentColor);
     }
-    document.title = `${config.appName} | ${config.tagline}`;
   }, [config]);
 
-  const updateConfig = (partial: Partial<TenantConfig>) => {
+  const updateConfig = useCallback((partial: Partial<TenantConfig>) => {
     setConfigState((prev) => {
-      const updated = {
-        ...prev,
-        ...partial,
-        company: { ...prev.company, ...(partial.company || {}) },
-        branding: { ...prev.branding, ...(partial.branding || {}) },
-        footer: { ...prev.footer, ...(partial.footer || {}) },
-      };
-      localStorage.setItem('powergrip_tenant_config', JSON.stringify(updated));
+      const updated = mergeTenantConfig(prev, partial);
+      try {
+        localStorage.setItem('powergrip_tenant_config', JSON.stringify(updated));
+      } catch {
+        /* storage unavailable */
+      }
       return updated;
     });
-  };
+  }, []);
 
-  const resetConfig = () => {
-    localStorage.removeItem('powergrip_tenant_config');
-    setConfigState(defaultTenantConfig);
-  };
-
-  const exportConfigJson = () => {
-    return JSON.stringify(config, null, 2);
-  };
-
-  const importConfigJson = (jsonString: string): boolean => {
+  const resetConfig = useCallback(() => {
     try {
-      const parsed = JSON.parse(jsonString);
-      updateConfig(parsed);
-      return true;
+      localStorage.removeItem('powergrip_tenant_config');
     } catch {
-      return false;
+      /* ignore */
     }
-  };
+    setConfigState(defaultTenantConfig);
+  }, []);
 
-  return (
-    <TenantConfigContext.Provider
-      value={{ config, updateConfig, resetConfig, exportConfigJson, importConfigJson }}
-    >
-      {children}
-    </TenantConfigContext.Provider>
+  const exportConfigJson = useCallback(() => JSON.stringify(config, null, 2), [config]);
+
+  const importConfigJson = useCallback(
+    (jsonString: string): boolean => {
+      try {
+        const parsed: unknown = JSON.parse(jsonString);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+        updateConfig(parsed as Partial<TenantConfig>);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [updateConfig],
   );
+
+  const value = useMemo(
+    () => ({ config, updateConfig, resetConfig, exportConfigJson, importConfigJson }),
+    [config, updateConfig, resetConfig, exportConfigJson, importConfigJson],
+  );
+
+  return <TenantConfigContext.Provider value={value}>{children}</TenantConfigContext.Provider>;
 };
 
 export const useTenantConfig = () => {

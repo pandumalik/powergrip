@@ -15,6 +15,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Returns true when an error came from an AbortController cancellation. */
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
 /** Extracts a user-facing message from anything thrown by an API call. */
 export function errorMessage(err: unknown, fallback = 'Request failed'): string {
   if (err instanceof Error && err.message) return err.message;
@@ -91,7 +99,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       headers: finalHeaders,
       body: json !== undefined ? JSON.stringify(json) : undefined,
     });
-  } catch {
+  } catch (err) {
+    if (isAbortError(err) || init.signal?.aborted) {
+      throw err;
+    }
     throw new ApiError(0, 'Unable to reach the PowerGrip API. Check your connection and try again.');
   }
 
@@ -113,5 +124,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError(res.status, 'Received an invalid JSON response from the PowerGrip API.');
+  }
 }

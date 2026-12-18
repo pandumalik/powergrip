@@ -95,8 +95,10 @@ export const CreateClientModal: React.FC<CreateClientModalProps> = ({
           </Field>
 
           <Field label="Industry" hint="Pick one or type a new category.">
-            {() => (
+            {({ id, describedBy }) => (
               <SearchableCreatableSelect
+                id={id}
+                aria-describedby={describedBy}
                 value={industry}
                 onChange={setIndustry}
                 options={industries}

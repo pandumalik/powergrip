@@ -70,7 +70,11 @@ impl IntoResponse for AppError {
             }
             AppError::Internal(msg) => {
                 tracing::error!("Internal server error: {}", msg);
-                (StatusCode::INTERNAL_SERVER_ERROR, msg, "Internal Server Error")
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "An internal server error occurred. Check the server logs for details.".to_string(),
+                    "Internal Server Error",
+                )
             }
         };
 
@@ -81,5 +85,38 @@ impl IntoResponse for AppError {
         }));
 
         (status, body).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppError;
+    use axum::{body::to_bytes, http::StatusCode, response::IntoResponse};
+    use serde_json::Value;
+
+    #[tokio::test]
+    async fn internal_error_redacts_internal_details() {
+        let resp = AppError::Internal("secret decryption key mismatch".into()).into_response();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = to_bytes(resp.into_body(), 8192).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["statusCode"], 500);
+        assert!(!json["message"].as_str().unwrap().contains("secret decryption key"));
+    }
+
+    #[tokio::test]
+    async fn client_errors_preserve_status_and_message() {
+        let cases = [
+            (AppError::NotFound("missing".into()), StatusCode::NOT_FOUND),
+            (AppError::Conflict("dup".into()), StatusCode::CONFLICT),
+            (AppError::BadRequest("bad".into()), StatusCode::BAD_REQUEST),
+            (AppError::Unauthorized("unauth".into()), StatusCode::UNAUTHORIZED),
+            (AppError::Forbidden("denied".into()), StatusCode::FORBIDDEN),
+            (AppError::ServiceUnavailable("down".into()), StatusCode::SERVICE_UNAVAILABLE),
+        ];
+        for (err, expected) in cases {
+            let resp = err.into_response();
+            assert_eq!(resp.status(), expected);
+        }
     }
 }

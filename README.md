@@ -69,6 +69,10 @@ Every transition is written to `access_audit_logs` with the acting user.
 
 Prerequisites: Docker, Rust (stable), Node.js 20+.
 
+**One command:** `./dev.sh` starts Postgres and Keycloak in Docker, then the backend and the frontend, creates the `.env` files with generated secrets on first run, and waits until everything is healthy. Ctrl+C stops the backend and frontend. Other commands: `./dev.sh stop [--down]`, `restart`, `status`, `logs [backend|frontend]`. Logs are in `.run/`.
+
+The manual steps, if you prefer them:
+
 ```bash
 # 1. Secrets for the local stack
 cp additional/.env.example additional/.env   # then fill JWT_SECRET and CREDENTIALS_ENCRYPTION_KEY

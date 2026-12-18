@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export type Theme = 'dark' | 'light' | 'system';
 
@@ -9,27 +9,36 @@ interface ThemeContextType {
   toggleTheme: () => void;
 }
 
+const VALID_THEMES = new Set<Theme>(['dark', 'light', 'system']);
+
+function readSavedTheme(): Theme {
+  try {
+    const saved = localStorage.getItem('powergrip_theme') || localStorage.getItem('vcams_theme');
+    if (saved && VALID_THEMES.has(saved as Theme)) return saved as Theme;
+  } catch {
+    /* storage unavailable */
+  }
+  return 'dark';
+}
+
+function resolveDark(theme: Theme): boolean {
+  if (theme === 'system') {
+    return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  return theme === 'dark';
+}
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    const saved = (localStorage.getItem('powergrip_theme') || localStorage.getItem('vcams_theme')) as Theme;
-    return saved || 'dark';
-  });
-
-  const [isDark, setIsDark] = useState<boolean>(true);
+  const [theme, setThemeState] = useState<Theme>(readSavedTheme);
+  const [isDark, setIsDark] = useState<boolean>(() => resolveDark(theme));
 
   useEffect(() => {
     const root = document.documentElement;
 
     const applyTheme = () => {
-      let resolvedDark = true;
-      if (theme === 'system') {
-        resolvedDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      } else {
-        resolvedDark = theme === 'dark';
-      }
-
+      const resolvedDark = resolveDark(theme);
       setIsDark(resolvedDark);
 
       if (resolvedDark) {
@@ -49,22 +58,28 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       mediaQuery.addEventListener('change', listener);
       return () => mediaQuery.removeEventListener('change', listener);
     }
+    return undefined;
   }, [theme]);
 
-  const setTheme = (newTheme: Theme) => {
+  const setTheme = useCallback((newTheme: Theme) => {
     setThemeState(newTheme);
-    localStorage.setItem('powergrip_theme', newTheme);
-  };
+    try {
+      localStorage.setItem('powergrip_theme', newTheme);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
 
-  const toggleTheme = () => {
+  const toggleTheme = useCallback(() => {
     setTheme(isDark ? 'light' : 'dark');
-  };
+  }, [isDark, setTheme]);
 
-  return (
-    <ThemeContext.Provider value={{ theme, setTheme, isDark, toggleTheme }}>
-      {children}
-    </ThemeContext.Provider>
+  const value = useMemo(
+    () => ({ theme, setTheme, isDark, toggleTheme }),
+    [theme, setTheme, isDark, toggleTheme],
   );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 };
 
 export const useTheme = () => {

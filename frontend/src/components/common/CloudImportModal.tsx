@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, errorMessage } from '@/services/api';
+import { api, errorMessage, isAbortError } from '@/services/api';
 import type { BulkImportItem, DiscoveredResource } from '@/services/api';
 import { AssetScope, Client, CloudProvider, CloudCredential } from '@/types';
 import { Cloud, Upload, ArrowRight, ArrowLeft, KeyRound } from 'lucide-react';
@@ -102,10 +102,12 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      const controller = new AbortController();
       setIsLoadingCreds(true);
       api
-        .getCloudCredentials()
+        .getCloudCredentials(controller.signal)
         .then((creds) => {
+          if (controller.signal.aborted) return;
           setSavedCredentials(creds);
           if (creds.length > 0) {
             setSourceMode('saved');
@@ -115,14 +117,18 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
           }
         })
         .catch((err: unknown) => {
+          if (controller.signal.aborted || isAbortError(err)) return;
           setSavedCredentials([]);
           setSourceMode('upload');
           setErrorMsg(errorMessage(err, 'Failed to load saved cloud credentials'));
         })
-        .finally(() => setIsLoadingCreds(false));
-    } else {
-      resetState();
+        .finally(() => {
+          if (!controller.signal.aborted) setIsLoadingCreds(false);
+        });
+      return () => controller.abort();
     }
+    resetState();
+    return undefined;
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -134,15 +140,34 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
 
   // Handle Multi-file Upload
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+    const fileList = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (fileList.length === 0) return;
 
     setErrorMsg('');
     const newBlobs: typeof uploadedBlobs = [];
-    const names: string[] = [];
+    const validNames: string[] = [];
+    const failedNames: string[] = [];
+    let singleRawContent = '';
+    let processed = 0;
 
-    Array.from(files).forEach((file) => {
-      names.push(file.name);
+    const finalize = () => {
+      processed += 1;
+      if (processed === fileList.length) {
+        if (newBlobs.length > 0) {
+          setUploadedBlobs(newBlobs);
+          setFileNames(validNames);
+          if (newBlobs.length === 1) {
+            setSaKeyJson(singleRawContent);
+          }
+        }
+        if (failedNames.length > 0) {
+          setErrorMsg(`Invalid JSON file(s): ${failedNames.join(', ')}`);
+        }
+      }
+    };
+
+    fileList.forEach((file) => {
       const reader = new FileReader();
       reader.onload = (event) => {
         const content = event.target?.result as string;
@@ -154,16 +179,17 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
           else if (parsed.aws_access_key_id || parsed.access_key_id) detProv = 'AWS';
 
           newBlobs.push({ name: file.name, blob: parsed, provider: detProv });
-          if (newBlobs.length === files.length) {
-            setUploadedBlobs(newBlobs);
-            setFileNames(names);
-            if (newBlobs.length === 1) {
-              setSaKeyJson(content);
-            }
-          }
+          validNames.push(file.name);
+          if (fileList.length === 1) singleRawContent = content;
         } catch {
-          setErrorMsg(`File "${file.name}" is not valid JSON.`);
+          failedNames.push(file.name);
+        } finally {
+          finalize();
         }
+      };
+      reader.onerror = () => {
+        failedNames.push(file.name);
+        finalize();
       };
       reader.readAsText(file);
     });

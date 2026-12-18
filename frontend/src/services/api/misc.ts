@@ -6,9 +6,9 @@ const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every
 
 export const miscApi = {
   /** Returns the stored value, or `null` when the key does not exist (404). */
-  async getMisc(key: string): Promise<unknown> {
+  async getMisc(key: string, signal?: AbortSignal): Promise<unknown> {
     try {
-      const entry = await request<MiscEntry>(`/misc/${enc(key.toUpperCase())}`);
+      const entry = await request<MiscEntry>(`/misc/${enc(key.toUpperCase())}`, { signal });
       return entry.value;
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
@@ -24,8 +24,8 @@ export const miscApi = {
     return entry.value;
   },
 
-  async getIndustries(): Promise<string[]> {
-    const value = await miscApi.getMisc('INDUSTRIES');
+  async getIndustries(signal?: AbortSignal): Promise<string[]> {
+    const value = await miscApi.getMisc('INDUSTRIES', signal);
     return isStringArray(value) ? value : [];
   },
 

@@ -12,6 +12,8 @@ use crate::error::AppError;
 use crate::models::{AppendMiscDto, MiscEntry, SetMiscDto};
 use crate::state::AppState;
 
+const MAX_MISC_KEY_LEN: usize = 128;
+
 /// Industry taxonomy served until an INDUSTRIES entry is saved.
 fn default_industries() -> Vec<Value> {
     [
@@ -28,6 +30,16 @@ fn default_industries() -> Vec<Value> {
     .into_iter()
     .map(|s| json!(s))
     .collect()
+}
+
+fn normalize_misc_key(key: &str) -> Result<String, AppError> {
+    let normalized = key.trim().to_uppercase();
+    if normalized.is_empty() || normalized.len() > MAX_MISC_KEY_LEN {
+        return Err(AppError::BadRequest(format!(
+            "Misc key must be between 1 and {MAX_MISC_KEY_LEN} characters."
+        )));
+    }
+    Ok(normalized)
 }
 
 pub fn router() -> Router<AppState> {
@@ -50,7 +62,7 @@ async fn get_misc_key(
     State(pool): State<PgPool>,
     Path(key): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
-    let upper_key = key.to_uppercase();
+    let upper_key = normalize_misc_key(&key)?;
 
     let query = "SELECT id, key, value, description, created_at, updated_at FROM misc WHERE key = $1";
     let entry = sqlx::query_as::<_, MiscEntry>(query)
@@ -85,7 +97,7 @@ async fn set_misc_key(
     Json(dto): Json<SetMiscDto>,
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
-    let upper_key = key.to_uppercase();
+    let upper_key = normalize_misc_key(&key)?;
 
     let query = r#"
         INSERT INTO misc (key, value, description)
@@ -114,47 +126,52 @@ async fn append_misc_key(
     Json(dto): Json<AppendMiscDto>,
 ) -> Result<Json<MiscEntry>, AppError> {
     user.require(ADMIN_MANAGER)?;
-    let upper_key = key.to_uppercase();
+    let upper_key = normalize_misc_key(&key)?;
 
-    // Check existing
-    let existing_entry = sqlx::query_as::<_, MiscEntry>(
-        "SELECT id, key, value, description, created_at, updated_at FROM misc WHERE key = $1",
+    // Lock inside a transaction so concurrent appends do not lose updates.
+    let mut tx = pool.begin().await?;
+    let seed_value = Value::Array(if upper_key == "INDUSTRIES" {
+        default_industries()
+    } else {
+        Vec::new()
+    });
+    sqlx::query(
+        r#"
+        INSERT INTO misc (key, value, description)
+        VALUES ($1, $2, 'Dynamic taxonomy list')
+        ON CONFLICT (key) DO NOTHING
+        "#,
     )
     .bind(&upper_key)
-    .fetch_optional(&pool)
+    .bind(seed_value)
+    .execute(&mut *tx)
     .await?;
 
-    let mut current_list = match existing_entry {
-        Some(e) => e.value.as_array().cloned().unwrap_or_default(),
-        None => {
-            if upper_key == "INDUSTRIES" {
-                default_industries()
-            } else {
-                Vec::new()
-            }
-        }
-    };
+    let existing_entry = sqlx::query_as::<_, MiscEntry>(
+        "SELECT id, key, value, description, created_at, updated_at FROM misc WHERE key = $1 FOR UPDATE",
+    )
+    .bind(&upper_key)
+    .fetch_one(&mut *tx)
+    .await?;
 
+    let mut current_list = existing_entry.value.as_array().cloned().unwrap_or_default();
     if !current_list.contains(&dto.item) {
         current_list.push(dto.item);
     }
 
-    let updated_value = serde_json::Value::Array(current_list);
-
-    let query = r#"
-        INSERT INTO misc (key, value, description)
-        VALUES ($1, $2, 'Dynamic taxonomy list')
-        ON CONFLICT (key) DO UPDATE SET
-            value = EXCLUDED.value,
-            updated_at = CURRENT_TIMESTAMP
+    let updated = sqlx::query_as::<_, MiscEntry>(
+        r#"
+        UPDATE misc
+        SET value = $2, updated_at = CURRENT_TIMESTAMP
+        WHERE key = $1
         RETURNING id, key, value, description, created_at, updated_at
-    "#;
-
-    let updated = sqlx::query_as::<_, MiscEntry>(query)
-        .bind(&upper_key)
-        .bind(updated_value)
-        .fetch_one(&pool)
-        .await?;
+        "#,
+    )
+    .bind(&upper_key)
+    .bind(Value::Array(current_list))
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
 
     Ok(Json(updated))
 }

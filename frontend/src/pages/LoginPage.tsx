@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { useTheme } from '@/context/ThemeContext';
-import { api, errorMessage } from '@/services/api';
+import { api, errorMessage, isAbortError } from '@/services/api';
 import { Layers, Lock, Mail, ArrowRight } from 'lucide-react';
 import { Alert, Button, Field, Input, cn } from '@/components/ui';
 
@@ -29,21 +29,19 @@ export const LoginPage: React.FC = () => {
   const googleBtnContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     api
-      .getAuthConfig()
+      .getAuthConfig(controller.signal)
       .then((cfg) => {
-        if (!cancelled) setGoogleClientId(cfg.googleClientId || null);
+        if (!controller.signal.aborted) setGoogleClientId(cfg.googleClientId || null);
       })
-      .catch(() => {
-        if (!cancelled) setGoogleClientId(null);
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted && !isAbortError(err)) setGoogleClientId(null);
       })
       .finally(() => {
-        if (!cancelled) setAuthConfigLoaded(true);
+        if (!controller.signal.aborted) setAuthConfigLoaded(true);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   // Handle the Google ID token from the Google Identity Services button.
@@ -94,14 +92,23 @@ export const LoginPage: React.FC = () => {
       }
     };
 
-    const timer = setInterval(() => {
+    if (window.google?.accounts?.id) {
+      renderGsiButton();
+      return undefined;
+    }
+
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
       if (window.google?.accounts?.id) {
         renderGsiButton();
-        clearInterval(timer);
+        window.clearInterval(timer);
+      } else if (attempts >= 50) {
+        window.clearInterval(timer);
       }
     }, 300);
 
-    return () => clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, [googleClientId, handleGoogleCredentialResponse, isDark]);
 
   // Trigger Google OAuth 2.0 popup (token client flow); the access token is verified server-side.

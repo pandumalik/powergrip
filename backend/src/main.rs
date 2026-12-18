@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::{header, HeaderValue, Method};
+use tokio::sync::watch;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -39,7 +40,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let db_host = config.database_url.split('@').last().unwrap_or("localhost").to_string();
+    let db_host = config::extract_db_display_host(&config.database_url);
     let pool = db::connect_with_retry(&config.database_url, &db_host).await?;
 
     sqlx::migrate!("./migrations").run(&pool).await?;
@@ -49,20 +50,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     services::encrypt_legacy_credentials(&pool, &cipher).await?;
 
     let state = AppState {
-        pool,
+        pool: pool.clone(),
         config: Arc::new(config),
-        http: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
+        http: reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .build()?,
         cipher,
     };
 
-    services::spawn_background_jobs(state.clone());
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let bg_handle = services::spawn_background_jobs(state.clone(), shutdown_rx.clone());
+    let timebot_handle = services::spawn_timebot(state.clone(), shutdown_rx);
 
-    let origins: Vec<HeaderValue> = state
-        .config
-        .cors_origins
-        .iter()
-        .filter_map(|o| o.parse().ok())
-        .collect();
+    let mut origins: Vec<HeaderValue> = Vec::with_capacity(state.config.cors_origins.len());
+    for origin in &state.config.cors_origins {
+        match origin.parse::<HeaderValue>() {
+            Ok(hv) => origins.push(hv),
+            Err(e) => tracing::warn!("Ignoring invalid CORS origin '{}': {}", origin, e),
+        }
+    }
     let cors = CorsLayer::new()
         .allow_origin(origins)
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
@@ -80,12 +87,57 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    let _ = shutdown_tx.send(true);
+    match tokio::time::timeout(Duration::from_secs(10), bg_handle).await {
+        Ok(Ok(())) => tracing::info!("Background maintenance task stopped cleanly."),
+        Ok(Err(e)) => tracing::warn!("Background maintenance task ended with join error: {}", e),
+        Err(_) => tracing::warn!("Timed out waiting for background maintenance task to stop."),
+    }
+
+    if let Some(tb_handle) = timebot_handle {
+        match tokio::time::timeout(Duration::from_secs(10), tb_handle).await {
+            Ok(Ok(())) => tracing::info!("TimeBot task stopped cleanly."),
+            Ok(Err(e)) => tracing::warn!("TimeBot task ended with join error: {}", e),
+            Err(_) => tracing::warn!("Timed out waiting for TimeBot task to stop."),
+        }
+    }
+
+    pool.close().await;
+    tracing::info!("Database pool closed. PowerGrip backend shutdown complete.");
+
     Ok(())
 }
 
 async fn shutdown_signal() {
-    tokio::signal::ctrl_c()
-        .await
-        .expect("Failed to listen for Ctrl+C shutdown signal");
-    tracing::info!("Shutdown signal received, gracefully terminating PowerGrip backend...");
+    let ctrl_c = async {
+        if let Err(e) = tokio::signal::ctrl_c().await {
+            tracing::error!("Failed to install Ctrl+C handler: {}", e);
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(e) => {
+                tracing::error!("Failed to install SIGTERM handler: {}", e);
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {
+            tracing::info!("Ctrl+C received, gracefully terminating PowerGrip backend...");
+        }
+        () = terminate => {
+            tracing::info!("SIGTERM received, gracefully terminating PowerGrip backend...");
+        }
+    }
 }

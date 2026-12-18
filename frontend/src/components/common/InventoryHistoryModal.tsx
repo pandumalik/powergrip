@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, errorMessage } from '@/services/api';
+import { api, errorMessage, isAbortError } from '@/services/api';
 import { InventoryItem, InventoryHistory } from '@/types';
 import { History, Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import { Alert, Badge, Button, EmptyState, LoadingState, Modal, cn, humanize } from '@/components/ui';
@@ -49,27 +49,27 @@ export const InventoryHistoryModal: React.FC<InventoryHistoryModalProps> = ({
 
   useEffect(() => {
     if (isOpen && inventoryItem) {
-      let cancelled = false;
+      const controller = new AbortController();
       setIsLoading(true);
       setLoadError(null);
       api
-        .getInventoryHistory(inventoryItem.id)
+        .getInventoryHistory(inventoryItem.id, controller.signal)
         .then((data) => {
-          if (cancelled) return;
+          if (controller.signal.aborted) return;
           setHistoryLogs(data);
           if (data.length > 0) {
             setExpandedLogId(data[0].id);
           }
         })
         .catch((err: unknown) => {
-          if (!cancelled) setLoadError(errorMessage(err, 'Failed to load inventory history'));
+          if (!controller.signal.aborted && !isAbortError(err)) {
+            setLoadError(errorMessage(err, 'Failed to load inventory history'));
+          }
         })
         .finally(() => {
-          if (!cancelled) setIsLoading(false);
+          if (!controller.signal.aborted) setIsLoading(false);
         });
-      return () => {
-        cancelled = true;
-      };
+      return () => controller.abort();
     }
     setHistoryLogs([]);
     setExpandedLogId(null);

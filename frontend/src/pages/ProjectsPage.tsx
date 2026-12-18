@@ -98,10 +98,10 @@ export const ProjectsPage: React.FC = () => {
   };
 
   const handleConfirmBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
+    if (activeSelectedIds.length === 0) return;
     setIsBulkDeleting(true);
     setBulkDeleteError(null);
-    const res = await api.deleteProjects(selectedIds);
+    const res = await api.deleteProjects(activeSelectedIds);
     setIsBulkDeleting(false);
     if (res.success) {
       setSelectedIds([]);
@@ -119,9 +119,11 @@ export const ProjectsPage: React.FC = () => {
       (p.client?.name || '').toLowerCase().includes(search.toLowerCase()),
   );
 
+  const visibleIds = new Set(filtered.map((p) => p.id));
+  const activeSelectedIds = selectedIds.filter((id) => visibleIds.has(id));
   const canSelect = permissions.canDeleteProject;
-  const isAllSelected = selectedIds.length === filtered.length && filtered.length > 0;
-  const isSomeSelected = selectedIds.length > 0 && !isAllSelected;
+  const isAllSelected = activeSelectedIds.length === filtered.length && filtered.length > 0;
+  const isSomeSelected = activeSelectedIds.length > 0 && !isAllSelected;
 
   const memberName = (employeeId: string) => {
     const emp = employees.find((e) => e.id === employeeId);
@@ -339,7 +341,16 @@ export const ProjectsPage: React.FC = () => {
         }
       />
 
-      {loadError && <Alert tone="danger">{loadError}</Alert>}
+      {loadError && (
+        <Alert tone="danger">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void reload()}>
+              Retry
+            </Button>
+          </div>
+        </Alert>
+      )}
 
       <div className="space-y-3">
         <Toolbar>
@@ -361,14 +372,14 @@ export const ProjectsPage: React.FC = () => {
 
         {canSelect && (
           <BulkActionToolbar
-            selectedCount={selectedIds.length}
+            selectedCount={activeSelectedIds.length}
             totalCount={filtered.length}
             onSelectAll={handleSelectAll}
             onDeselectAll={handleDeselectAll}
             onDeleteSelected={() => setIsBulkDeleteModalOpen(true)}
             isAllSelected={isAllSelected}
             resourceName="projects"
-            deleteLabel={`Delete ${selectedIds.length}`}
+            deleteLabel={`Delete ${activeSelectedIds.length}`}
           />
         )}
 
@@ -377,6 +388,7 @@ export const ProjectsPage: React.FC = () => {
 
       {editingProject && (
         <ProjectEditModal
+          key={editingProject.id}
           project={editingProject}
           clients={clients}
           employees={employees}
@@ -430,8 +442,8 @@ export const ProjectsPage: React.FC = () => {
         }}
         onConfirm={handleConfirmBulkDelete}
         title="Delete selected projects"
-        message={`This permanently deletes ${selectedIds.length} project${selectedIds.length === 1 ? '' : 's'}. Unlink inventory and access grants first if needed.`}
-        confirmLabel={`Delete ${selectedIds.length} project${selectedIds.length === 1 ? '' : 's'}`}
+        message={`This permanently deletes ${activeSelectedIds.length} project${activeSelectedIds.length === 1 ? '' : 's'}. Unlink inventory and access grants first if needed.`}
+        confirmLabel={`Delete ${activeSelectedIds.length} project${activeSelectedIds.length === 1 ? '' : 's'}`}
         isLoading={isBulkDeleting}
         errorMessage={bulkDeleteError}
         variant="danger"

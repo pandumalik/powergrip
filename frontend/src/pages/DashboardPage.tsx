@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { api, errorMessage } from '@/services/api';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { api, errorMessage, isAbortError } from '@/services/api';
 import { Client, Project, InventoryItem, AccessGrant, Employee } from '@/types';
 import { StatusBadge, statusLabel } from '@/components/common/StatusBadge';
 import { useAuth } from '@/context/AuthContext';
@@ -37,26 +37,42 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const controllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+
   const loadData = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const reqId = ++requestIdRef.current;
+
     const [cls, prjs, invs, grs, emps] = await Promise.allSettled([
-      api.getClients(),
-      api.getProjects(),
-      api.getInventories(),
-      api.getAccessGrants(),
-      api.getEmployees(),
+      api.getClients(controller.signal),
+      api.getProjects(controller.signal),
+      api.getInventories(controller.signal),
+      api.getAccessGrants(controller.signal),
+      api.getEmployees(controller.signal),
     ]);
+
+    if (controller.signal.aborted || reqId !== requestIdRef.current) return;
+
     if (cls.status === 'fulfilled') setClients(cls.value);
     if (prjs.status === 'fulfilled') setProjects(prjs.value);
     if (invs.status === 'fulfilled') setInventories(invs.value);
     if (grs.status === 'fulfilled') setGrants(grs.value);
     if (emps.status === 'fulfilled') setEmployees(emps.value);
-    const failed = [cls, prjs, invs, grs, emps].find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    const failed = [cls, prjs, invs, grs, emps].find(
+      (r): r is PromiseRejectedResult => r.status === 'rejected' && !isAbortError(r.reason),
+    );
     setLoadError(failed ? errorMessage(failed.reason, 'Failed to load dashboard data') : null);
     setLoading(false);
   }, []);
 
   useEffect(() => {
     void loadData();
+    return () => {
+      controllerRef.current?.abort();
+    };
   }, [loadData]);
 
   const handleApprove = async (grantId: string) => {
@@ -124,7 +140,14 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
 
       {errorText && (
         <Alert tone="danger" onDismiss={actionError ? () => setActionError(null) : undefined}>
-          {errorText}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{errorText}</span>
+            {loadError && !actionError && (
+              <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+                Retry
+              </Button>
+            )}
+          </div>
         </Alert>
       )}
 

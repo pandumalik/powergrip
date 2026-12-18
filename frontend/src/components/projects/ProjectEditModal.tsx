@@ -97,6 +97,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit) return;
 
     if (editingProject.endDate && editingProject.endDate < editingProject.startDate) {
       setEditDateError('Target end date cannot be earlier than start date.');
@@ -183,6 +184,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
               id={id}
               type="text"
               required
+              readOnly={!canEdit}
               value={editingProject.name}
               onChange={(e) => setEditingProject({ ...editingProject, name: e.target.value })}
             />
@@ -196,6 +198,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
                 id={id}
                 type="text"
                 required
+                readOnly={!canEdit}
                 value={editingProject.code}
                 onChange={(e) => setEditingProject({ ...editingProject, code: e.target.value })}
                 className="font-mono"
@@ -206,6 +209,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={!canEdit}
                 value={editingProject.status}
                 onChange={(e) => setEditingProject({ ...editingProject, status: e.target.value as ProjectStatus })}
               >
@@ -221,6 +225,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={!canEdit}
                 value={editingProject.projectType}
                 onChange={(e) => setEditingProject({ ...editingProject, projectType: e.target.value as ProjectType })}
               >
@@ -236,6 +241,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={!canEdit}
                 value={editingProject.clientId}
                 onChange={(e) => setEditingProject({ ...editingProject, clientId: e.target.value })}
               >
@@ -253,6 +259,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
                 id={id}
                 type="date"
                 required
+                readOnly={!canEdit}
                 value={editingProject.startDate}
                 onChange={(e) => {
                   setEditDateError('');
@@ -267,6 +274,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
                 id={id}
                 type="date"
                 min={editingProject.startDate}
+                readOnly={!canEdit}
                 aria-describedby={describedBy}
                 aria-invalid={invalid}
                 value={editingProject.endDate || ''}
@@ -284,6 +292,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
             <Textarea
               id={id}
               rows={3}
+              readOnly={!canEdit}
               placeholder="Scope, objectives and constraints"
               value={editingProject.description || ''}
               onChange={(e) => setEditingProject({ ...editingProject, description: e.target.value })}
@@ -293,6 +302,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
 
         <TagInput
           label="Tags"
+          disabled={!canEdit}
           tags={editingProject.tags || []}
           value={editTagInput}
           onChange={handleEditTagInputChange}

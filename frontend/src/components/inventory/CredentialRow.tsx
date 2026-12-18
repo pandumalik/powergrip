@@ -1,7 +1,7 @@
 import React from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import type { CloudCredential } from '@/types';
-import { Badge, IconButton, Select, cn, humanize } from '@/components/ui';
+import { Badge, IconButton, Select, cn } from '@/components/ui';
 import { providerLabel } from '@/components/inventory/labels';
 import type { Tone } from '@/components/ui';
 

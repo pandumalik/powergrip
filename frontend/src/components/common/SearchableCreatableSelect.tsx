@@ -10,6 +10,7 @@ interface SearchableCreatableSelectProps {
   placeholder?: string;
   createLabel?: string;
   className?: string;
+  disabled?: boolean;
   /** id for the trigger button, so a <Field> label can point at it. */
   id?: string;
   'aria-describedby'?: string;
@@ -28,6 +29,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
   placeholder = 'Select or search…',
   createLabel = 'Create new category',
   className = '',
+  disabled = false,
   id,
   'aria-describedby': describedBy,
   'aria-invalid': invalid,
@@ -38,8 +40,23 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const focusTimerRef = useRef<number | null>(null);
   const listId = useId();
+
+  useEffect(() => {
+    if (disabled && isOpen) {
+      setIsOpen(false);
+      setQuery('');
+    }
+  }, [disabled, isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -62,10 +79,15 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
 
   const showCreateOption = query.trim().length > 0 && !exactMatch;
 
-  const handleSelect = (item: string) => {
-    onChange(item);
+  const closeAndReturnFocus = () => {
     setIsOpen(false);
     setQuery('');
+    triggerRef.current?.focus();
+  };
+
+  const handleSelect = (item: string) => {
+    onChange(item);
+    closeAndReturnFocus();
   };
 
   const handleCreate = () => {
@@ -75,8 +97,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
       onCreate(trimmed);
     }
     onChange(trimmed);
-    setIsOpen(false);
-    setQuery('');
+    closeAndReturnFocus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -106,8 +127,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
       }
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      setIsOpen(false);
-      setQuery('');
+      closeAndReturnFocus();
     }
   };
 
@@ -117,20 +137,28 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
     <div ref={containerRef} className={cn('relative', className)}>
       {/* Trigger */}
       <button
+        ref={triggerRef}
         type="button"
         id={id}
+        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={isOpen ? listId : undefined}
         aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
         onClick={() => {
-          setIsOpen(!isOpen);
-          setTimeout(() => inputRef.current?.focus(), 50);
+          if (disabled) return;
+          const next = !isOpen;
+          setIsOpen(next);
+          if (next) {
+            if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current);
+            focusTimerRef.current = window.setTimeout(() => inputRef.current?.focus(), 50);
+          }
         }}
         className={cn(
           'w-full h-10 sm:h-9 rounded-lg border bg-surface px-3 text-sm text-left cursor-pointer',
           'flex items-center justify-between gap-2 transition-colors duration-150',
+          'disabled:opacity-60 disabled:cursor-not-allowed',
           isOpen ? 'border-ring ring-2 ring-ring/30' : 'border-line-strong hover:border-fg-subtle',
           invalid && 'border-danger',
         )}
@@ -143,7 +171,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
       </button>
 
       {/* Popover */}
-      {isOpen && (
+      {isOpen && !disabled && (
         <div className="absolute z-50 left-0 right-0 mt-1 bg-surface border border-line rounded-lg shadow-overlay overflow-hidden">
           <div className="px-3 border-b border-line flex items-center gap-2">
             <Search className="w-4 h-4 text-fg-subtle shrink-0" aria-hidden />

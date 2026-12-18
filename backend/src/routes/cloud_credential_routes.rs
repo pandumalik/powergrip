@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::time::Duration;
 
 use axum::{
     extract::{Path, State},
@@ -8,9 +8,8 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
-use regex::Regex;
 use serde_json::{json, Value};
-use sqlx::{PgPool, Row};
+use sqlx::{PgExecutor, PgPool, Row};
 use uuid::Uuid;
 
 use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
@@ -21,8 +20,27 @@ use crate::models::{
     ReScanSummaryResult, UpdateCloudCredentialDto,
 };
 use crate::routes::inventory_routes::{find_existing, load_existing_assets, record_history};
-use crate::services::gcp_discovery;
+use crate::services::gcp_discovery::{self, is_valid_gcp_project_id};
+use crate::services::jobs::parse_scan_interval;
 use crate::state::AppState;
+
+const MAX_BATCH_CREDENTIALS: usize = 100;
+const GCLOUD_CMD_TIMEOUT: Duration = Duration::from_secs(60);
+
+const SENSITIVE_BLOB_KEYS: &[&str] = &[
+    "private_key",
+    "private_key_pem",
+    "secret_access_key",
+    "aws_secret_access_key",
+    "client_secret",
+    "refresh_token",
+    "access_token",
+    "session_token",
+    "aws_session_token",
+    "password",
+    "api_key",
+    "apikey",
+];
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -58,17 +76,51 @@ const CREDENTIAL_SELECT: &str = r#"
     FROM cloud_credentials cc
 "#;
 
-/// Replaces secret material with placeholders; identifying fields (project, email) stay visible.
+fn is_sensitive_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    SENSITIVE_BLOB_KEYS.contains(&lower.as_str())
+}
+
+/// Recursively replaces secret material with placeholders; identifying fields stay visible.
 fn mask_key_blob(blob: &Value) -> Value {
-    let mut masked = blob.clone();
-    if let Some(obj) = masked.as_object_mut() {
-        for secret in ["private_key", "secret_access_key", "client_secret", "refresh_token"] {
-            if obj.contains_key(secret) {
-                obj.insert(secret.to_string(), json!("[ENCRYPTED_AT_REST]"));
+    match blob {
+        Value::Object(map) => {
+            let mut masked = serde_json::Map::with_capacity(map.len());
+            for (k, v) in map {
+                if is_sensitive_key(k) {
+                    masked.insert(k.clone(), json!("[ENCRYPTED_AT_REST]"));
+                } else {
+                    masked.insert(k.clone(), mask_key_blob(v));
+                }
             }
+            Value::Object(masked)
         }
+        Value::Array(arr) => Value::Array(arr.iter().map(mask_key_blob).collect()),
+        other => other.clone(),
     }
-    masked
+}
+
+fn validate_key_blob(blob: &Value) -> Result<(), AppError> {
+    if blob.as_object().is_some_and(|o| !o.is_empty()) {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(
+            "keyBlob must be a non-empty JSON object.".to_string(),
+        ))
+    }
+}
+
+fn validate_auto_scan_interval(raw: &str) -> Result<String, AppError> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("OFF") {
+        return Ok("OFF".to_string());
+    }
+    if parse_scan_interval(trimmed).is_some() {
+        return Ok(trimmed.to_ascii_lowercase());
+    }
+    Err(AppError::BadRequest(format!(
+        "Invalid autoScanInterval '{trimmed}'; expected 'OFF' or a positive duration like '15m', '1h', '24h', or '7d'."
+    )))
 }
 
 fn present(cipher: &CredentialCipher, mut item: CloudCredential) -> CloudCredential {
@@ -99,7 +151,12 @@ fn extract_metadata(key_blob: &Value, explicit_provider: Option<&str>) -> (Strin
     let (provider, project_id, account, key_type) = if is_gcp {
         ("GCP".to_string(), s("project_id"), s("client_email"), "gcp_service_account")
     } else if is_aws {
-        ("AWS".to_string(), s("account_id"), s("access_key_id"), "aws_iam_key")
+        (
+            "AWS".to_string(),
+            s("account_id"),
+            s("access_key_id").or_else(|| s("aws_access_key_id")),
+            "aws_iam_key",
+        )
     } else {
         (explicit_provider.unwrap_or("GCP").to_string(), s("project_id"), None, "unknown")
     };
@@ -113,18 +170,33 @@ fn extract_metadata(key_blob: &Value, explicit_provider: Option<&str>) -> (Strin
     (provider, meta)
 }
 
-async fn insert_credential(state: &AppState, dto: CreateCloudCredentialDto) -> Result<Uuid, AppError> {
+async fn insert_credential<'e, E>(
+    executor: E,
+    cipher: &CredentialCipher,
+    dto: CreateCloudCredentialDto,
+) -> Result<Uuid, AppError>
+where
+    E: PgExecutor<'e>,
+{
+    validate_key_blob(&dto.key_blob)?;
     let (detected_provider, meta) = extract_metadata(&dto.key_blob, dto.provider.as_deref());
     let provider = dto.provider.unwrap_or(detected_provider);
 
-    let name = dto.name.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
-        let proj = meta.get("projectId").and_then(|v| v.as_str()).unwrap_or("cloud");
-        let account = meta.get("accountEmail").and_then(|v| v.as_str()).unwrap_or("key");
-        format!("{}-{}.json", proj, account.split('@').next().unwrap_or("key"))
-    });
-    let auto_scan_interval = dto.auto_scan_interval.unwrap_or_else(|| "1h".to_string());
+    let name = dto
+        .name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            let proj = meta.get("projectId").and_then(|v| v.as_str()).unwrap_or("cloud");
+            let account = meta.get("accountEmail").and_then(|v| v.as_str()).unwrap_or("key");
+            format!("{}-{}.json", proj, account.split('@').next().unwrap_or("key"))
+        });
+    let auto_scan_interval = match dto.auto_scan_interval {
+        Some(raw) => validate_auto_scan_interval(&raw)?,
+        None => "1h".to_string(),
+    };
     let is_active_int: i32 = if dto.is_active.unwrap_or(true) { 1 } else { 0 };
-    let encrypted = state.cipher.encrypt(&dto.key_blob).map_err(AppError::Internal)?;
+    let encrypted = cipher.encrypt(&dto.key_blob).map_err(AppError::Internal)?;
 
     let id = sqlx::query_scalar(
         r#"
@@ -143,7 +215,7 @@ async fn insert_credential(state: &AppState, dto: CreateCloudCredentialDto) -> R
     .bind(meta)
     .bind(auto_scan_interval)
     .bind(is_active_int)
-    .fetch_one(&state.pool)
+    .fetch_one(executor)
     .await?;
     Ok(id)
 }
@@ -176,7 +248,7 @@ async fn create_credential(
     Json(dto): Json<CreateCloudCredentialDto>,
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
-    let id = insert_credential(&state, dto).await?;
+    let id = insert_credential(&state.pool, &state.cipher, dto).await?;
     Ok((StatusCode::CREATED, Json(fetch_credential(&state, id).await?)))
 }
 
@@ -189,12 +261,27 @@ async fn batch_create_credentials(
     if payload.items.is_empty() {
         return Err(AppError::BadRequest("No credentials provided for batch import".to_string()));
     }
-
-    let mut created = Vec::new();
-    for item in payload.items {
-        let id = insert_credential(&state, item).await?;
-        created.push(fetch_credential(&state, id).await?);
+    if payload.items.len() > MAX_BATCH_CREDENTIALS {
+        return Err(AppError::BadRequest(format!(
+            "Batch credential import is limited to {MAX_BATCH_CREDENTIALS} items per request."
+        )));
     }
+
+    let mut tx = state.pool.begin().await?;
+    let mut created_ids = Vec::with_capacity(payload.items.len());
+    for item in payload.items {
+        let id = insert_credential(&mut *tx, &state.cipher, item).await?;
+        created_ids.push(id);
+    }
+    tx.commit().await?;
+
+    let rows = sqlx::query_as::<_, CloudCredential>(&format!(
+        "{CREDENTIAL_SELECT} WHERE cc.id = ANY($1) ORDER BY cc.created_at DESC"
+    ))
+    .bind(&created_ids)
+    .fetch_all(&state.pool)
+    .await?;
+    let created: Vec<_> = rows.into_iter().map(|r| present(&state.cipher, r)).collect();
 
     Ok(Json(json!({
         "importedCount": created.len(),
@@ -210,9 +297,30 @@ async fn update_credential(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
 
-    let encrypted_blob = match &dto.key_blob {
-        Some(blob) => Some(state.cipher.encrypt(blob).map_err(AppError::Internal)?),
+    let name = match dto.name {
+        Some(n) => {
+            let trimmed = n.trim().to_string();
+            if trimmed.is_empty() {
+                return Err(AppError::BadRequest("name cannot be empty.".to_string()));
+            }
+            Some(trimmed)
+        }
         None => None,
+    };
+    let auto_scan_interval = dto
+        .auto_scan_interval
+        .as_deref()
+        .map(validate_auto_scan_interval)
+        .transpose()?;
+
+    let (encrypted_blob, refreshed_metadata) = match &dto.key_blob {
+        Some(blob) => {
+            validate_key_blob(blob)?;
+            let (_, meta) = extract_metadata(blob, dto.provider.as_deref());
+            let encrypted = state.cipher.encrypt(blob).map_err(AppError::Internal)?;
+            (Some(encrypted), Some(meta))
+        }
+        None => (None, None),
     };
 
     sqlx::query(
@@ -224,19 +332,21 @@ async fn update_credential(
             auto_scan_interval = COALESCE($6, auto_scan_interval),
             is_active = COALESCE($7, is_active),
             key_blob = COALESCE($8, key_blob),
+            metadata = COALESCE($9, metadata),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
         RETURNING id
         "#,
     )
     .bind(id)
-    .bind(dto.name)
+    .bind(name)
     .bind(dto.provider)
     .bind(dto.client_id.is_set())
     .bind(dto.client_id.value())
-    .bind(dto.auto_scan_interval)
+    .bind(auto_scan_interval)
     .bind(dto.is_active.map(|b| if b { 1 } else { 0 }))
     .bind(encrypted_blob)
+    .bind(refreshed_metadata)
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
@@ -273,40 +383,83 @@ fn spec_changes(previous: &Value, current: &Value) -> Vec<String> {
         .collect()
 }
 
+async fn mark_scan_failed(pool: &PgPool, id: Uuid, message: &str) {
+    if let Err(e) = sqlx::query(
+        "UPDATE cloud_credentials SET scan_status = 'FAILED', last_scan_error = $2, last_scanned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+    )
+    .bind(id)
+    .bind(message)
+    .execute(pool)
+    .await
+    {
+        tracing::error!("Failed to record FAILED scan status for credential {}: {}", id, e);
+    }
+}
+
 pub async fn scan_credential_internal(state: &AppState, id: Uuid) -> Result<ReScanSummaryResult, AppError> {
     let pool = &state.pool;
-    let row = sqlx::query("SELECT name, provider::text as provider, key_blob FROM cloud_credentials WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
+
+    // Atomically claim the credential so concurrent manual/scheduled scans never overlap.
+    let claimed = sqlx::query(
+        r#"
+        UPDATE cloud_credentials
+        SET scan_status = 'SCANNING', updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1 AND scan_status <> 'SCANNING'
+        RETURNING name, provider::text as provider, key_blob
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+
+    let row = match claimed {
+        Some(r) => r,
+        None => {
+            let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM cloud_credentials WHERE id = $1")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?;
+            return if exists.is_some() {
+                Err(AppError::Conflict(format!(
+                    "Cloud credential {} is already being scanned.",
+                    id
+                )))
+            } else {
+                Err(AppError::NotFound(format!("Cloud credential {} not found", id)))
+            };
+        }
+    };
+
     let name: String = row.get("name");
     let provider: String = row.get("provider");
     let stored_blob: Value = row.get("key_blob");
 
-    sqlx::query("UPDATE cloud_credentials SET scan_status = 'SCANNING', updated_at = CURRENT_TIMESTAMP WHERE id = $1")
-        .bind(id)
-        .execute(pool)
-        .await?;
+    let result = run_claimed_scan(state, id, name, provider, stored_blob).await;
+    if let Err(ref err) = result {
+        let msg = match err {
+            AppError::BadRequest(m)
+            | AppError::ServiceUnavailable(m)
+            | AppError::Internal(m)
+            | AppError::Conflict(m) => m.clone(),
+            other => format!("{other:?}"),
+        };
+        mark_scan_failed(pool, id, &msg).await;
+    }
+    result
+}
 
-    let discovery = match state.cipher.decrypt(&stored_blob) {
-        Ok(creds) => gcp_discovery::discover_assets(&state.http, &provider, &creds).await,
-        Err(e) => Err(e),
-    };
-    let outcome = match discovery {
-        Ok(o) => o,
-        Err(err) => {
-            // Record the failure so the UI shows it and the scheduler waits a full interval.
-            sqlx::query(
-                "UPDATE cloud_credentials SET scan_status = 'FAILED', last_scan_error = $2, last_scanned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
-            )
-            .bind(id)
-            .bind(&err)
-            .execute(pool)
-            .await?;
-            return Err(AppError::BadRequest(err));
-        }
-    };
+async fn run_claimed_scan(
+    state: &AppState,
+    id: Uuid,
+    name: String,
+    provider: String,
+    stored_blob: Value,
+) -> Result<ReScanSummaryResult, AppError> {
+    let pool = &state.pool;
+    let creds = state.cipher.decrypt(&stored_blob).map_err(AppError::BadRequest)?;
+    let outcome = gcp_discovery::discover_assets(&state.http, &provider, &creds)
+        .await
+        .map_err(AppError::BadRequest)?;
 
     let existing = load_existing_assets(pool).await?;
     let now = Utc::now();
@@ -447,9 +600,11 @@ async fn scan_all_credentials(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
 
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM cloud_credentials WHERE is_active = 1")
-        .fetch_all(&state.pool)
-        .await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM cloud_credentials WHERE is_active = 1 AND scan_status <> 'SCANNING'",
+    )
+    .fetch_all(&state.pool)
+    .await?;
 
     let mut results = Vec::new();
     for id in ids {
@@ -474,9 +629,7 @@ pub struct GcpSyncRequest {
 /// GCP project IDs: 6-30 chars, lowercase letters, digits and hyphens. Validating
 /// before building the command line prevents argument/shell injection.
 fn is_valid_project_id(id: &str) -> bool {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$").unwrap())
-        .is_match(id)
+    is_valid_gcp_project_id(id)
 }
 
 async fn execute_gcloud_json(args: &[&str]) -> Result<Value, String> {
@@ -490,10 +643,10 @@ async fn execute_gcloud_json(args: &[&str]) -> Result<Value, String> {
     #[cfg(not(windows))]
     let mut cmd = tokio::process::Command::new("gcloud");
 
-    let output = cmd
-        .args(args)
-        .output()
+    cmd.kill_on_drop(true);
+    let output = tokio::time::timeout(GCLOUD_CMD_TIMEOUT, cmd.args(args).output())
         .await
+        .map_err(|_| format!("gcloud command timed out after {}s", GCLOUD_CMD_TIMEOUT.as_secs()))?
         .map_err(|e| format!("Failed to execute gcloud: {}", e))?;
 
     if !output.status.success() {
@@ -584,7 +737,17 @@ async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset
     let mut warnings = Vec::new();
     let project_flag = format!("--project={project}");
 
-    match execute_gcloud_json(&["compute", "instances", "list", &project_flag, "--format=json", "--quiet"]).await {
+    let vm_args = ["compute", "instances", "list", &project_flag, "--format=json", "--quiet"];
+    let bucket_args = ["storage", "buckets", "list", &project_flag, "--format=json", "--quiet"];
+    let cluster_args = ["container", "clusters", "list", &project_flag, "--format=json", "--quiet"];
+
+    let (vms_res, buckets_res, clusters_res) = tokio::join!(
+        execute_gcloud_json(&vm_args),
+        execute_gcloud_json(&bucket_args),
+        execute_gcloud_json(&cluster_args),
+    );
+
+    match vms_res {
         Ok(vms) => {
             for vm in vms.as_array().into_iter().flatten() {
                 let name = vm.get("name").and_then(|v| v.as_str()).unwrap_or("vm-instance");
@@ -616,7 +779,7 @@ async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset
         Err(e) => warnings.push(format!("{project}: Compute Engine: {e}")),
     }
 
-    match execute_gcloud_json(&["storage", "buckets", "list", &project_flag, "--format=json", "--quiet"]).await {
+    match buckets_res {
         Ok(buckets) => {
             for b in buckets.as_array().into_iter().flatten() {
                 let name = b.get("name").and_then(|v| v.as_str()).unwrap_or("bucket");
@@ -640,7 +803,7 @@ async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset
         Err(e) => warnings.push(format!("{project}: Cloud Storage: {e}")),
     }
 
-    match execute_gcloud_json(&["container", "clusters", "list", &project_flag, "--format=json", "--quiet"]).await {
+    match clusters_res {
         Ok(clusters) => {
             for c in clusters.as_array().into_iter().flatten() {
                 let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("gke-cluster");
@@ -758,5 +921,53 @@ mod tests {
         let prev = json!({ "machine_type": "e2-small", "disk_gb": 50 });
         let cur = json!({ "machine_type": "e2-medium", "disk_gb": 50, "public_ip": null });
         assert_eq!(spec_changes(&prev, &cur), vec!["machine_type: \"e2-small\" -> \"e2-medium\"".to_string()]);
+    }
+
+    #[test]
+    fn masks_secrets_recursively_while_preserving_identifiers() {
+        let blob = json!({
+            "type": "service_account",
+            "project_id": "prod-123",
+            "private_key_id": "key-id-visible",
+            "private_key": "-----BEGIN PRIVATE KEY-----",
+            "client_email": "sa@prod-123.iam.gserviceaccount.com",
+            "aws_access_key_id": "AKIA12345",
+            "AWS_SECRET_ACCESS_KEY": "super-secret",
+            "nested": {
+                "refresh_token": "tok-1",
+                "region": "us-east-1"
+            }
+        });
+        let masked = mask_key_blob(&blob);
+        assert_eq!(masked["project_id"], "prod-123");
+        assert_eq!(masked["private_key_id"], "key-id-visible");
+        assert_eq!(masked["aws_access_key_id"], "AKIA12345");
+        assert_eq!(masked["private_key"], "[ENCRYPTED_AT_REST]");
+        assert_eq!(masked["AWS_SECRET_ACCESS_KEY"], "[ENCRYPTED_AT_REST]");
+        assert_eq!(masked["nested"]["refresh_token"], "[ENCRYPTED_AT_REST]");
+        assert_eq!(masked["nested"]["region"], "us-east-1");
+    }
+
+    #[test]
+    fn validates_scan_intervals_and_blobs() {
+        assert_eq!(validate_auto_scan_interval("off").unwrap(), "OFF");
+        assert_eq!(validate_auto_scan_interval("15M").unwrap(), "15m");
+        assert!(validate_auto_scan_interval("0m").is_err());
+        assert!(validate_auto_scan_interval("every-day").is_err());
+
+        assert!(validate_key_blob(&json!({})).is_err());
+        assert!(validate_key_blob(&json!("raw")).is_err());
+        assert!(validate_key_blob(&json!({"type": "service_account"})).is_ok());
+    }
+
+    #[test]
+    fn maps_vm_status_and_truncates_local_tag() {
+        assert_eq!(asset_status_for_vm("RUNNING"), "ACTIVE");
+        assert_eq!(asset_status_for_vm("staging"), "PROVISIONING");
+        assert_eq!(asset_status_for_vm("TERMINATED"), "MAINTENANCE");
+
+        let long_tag = local_tag("VM", "very-long-project-id-12345", &"a".repeat(120));
+        assert_eq!(long_tag.len(), 100);
+        assert!(long_tag.starts_with("AST-VM-GCP-"));
     }
 }

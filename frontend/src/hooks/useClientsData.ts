@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, errorMessage } from '@/services/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, errorMessage, isAbortError } from '@/services/api';
 import type { Client } from '@/types';
 
 /** Loads clients and the INDUSTRIES catalog from the backend on mount. */
@@ -9,21 +9,40 @@ export function useClientsData() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const controllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+
   const reload = useCallback(async () => {
-    try {
-      const [cls, inds] = await Promise.all([api.getClients(), api.getIndustries()]);
-      setClients(cls);
-      setIndustries(inds);
-      setLoadError(null);
-    } catch (err) {
-      setLoadError(errorMessage(err, 'Failed to load clients'));
-    } finally {
-      setIsLoading(false);
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const reqId = ++requestIdRef.current;
+
+    const [clientsRes, industriesRes] = await Promise.allSettled([
+      api.getClients(controller.signal),
+      api.getIndustries(controller.signal),
+    ]);
+
+    if (controller.signal.aborted || reqId !== requestIdRef.current) return;
+
+    const errors: string[] = [];
+    if (clientsRes.status === 'fulfilled') setClients(clientsRes.value);
+    else if (!isAbortError(clientsRes.reason)) errors.push(errorMessage(clientsRes.reason, 'Failed to load clients'));
+
+    if (industriesRes.status === 'fulfilled') setIndustries(industriesRes.value);
+    else if (!isAbortError(industriesRes.reason)) {
+      errors.push(errorMessage(industriesRes.reason, 'Failed to load industries'));
     }
+
+    setLoadError(errors.length > 0 ? errors.join(' | ') : null);
+    setIsLoading(false);
   }, []);
 
   useEffect(() => {
     void reload();
+    return () => {
+      controllerRef.current?.abort();
+    };
   }, [reload]);
 
   return { clients, industries, setIndustries, isLoading, loadError, reload };
