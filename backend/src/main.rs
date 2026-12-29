@@ -61,6 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let bg_handle = services::spawn_background_jobs(state.clone(), shutdown_rx.clone());
+    let monitor_handle = services::spawn_monitor(state.clone());
     let timebot_handle = services::spawn_timebot(state.clone(), shutdown_rx);
 
     let mut origins: Vec<HeaderValue> = Vec::with_capacity(state.config.cors_origins.len());
@@ -73,7 +74,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cors = CorsLayer::new()
         .allow_origin(origins)
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .expose_headers([header::CONTENT_DISPOSITION]);
 
     let addr: SocketAddr = format!("{}:{}", state.config.host, state.config.port).parse()?;
     let app = routes::create_api_router(state)
@@ -88,6 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     let _ = shutdown_tx.send(true);
+    monitor_handle.abort(); // only reads and overwrites check results, so it is safe to cut off
     match tokio::time::timeout(Duration::from_secs(10), bg_handle).await {
         Ok(Ok(())) => tracing::info!("Background maintenance task stopped cleanly."),
         Ok(Err(e)) => tracing::warn!("Background maintenance task ended with join error: {}", e),

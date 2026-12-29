@@ -11,6 +11,7 @@ import {
   grantValidity,
   isAccessLevel,
 } from '../src/components/access/grantUtils.ts';
+import { needsAttention, serverHealth, serviceAddress } from '../src/utils/monitoring.ts';
 import type { AccessGrant } from '../src/types/index.ts';
 
 describe('permissions', () => {
@@ -49,12 +50,14 @@ describe('nav hash parsing', () => {
     assert.equal(parseTabFromHash('#/clients'), 'clients');
     assert.equal(parseTabFromHash('#access'), 'access');
     assert.equal(parseTabFromHash('#/EMPLOYEES?foo=bar'), 'employees');
+    assert.equal(parseTabFromHash('#/timesheets'), 'timesheets');
     assert.equal(parseTabFromHash(''), 'dashboard');
     assert.equal(parseTabFromHash('#/unknown-route'), 'dashboard');
   });
 
   it('formats tab hashes consistently', () => {
     assert.equal(formatTabHash('inventories'), '#/inventories');
+    assert.equal(formatTabHash('timesheets'), '#/timesheets');
   });
 });
 
@@ -135,5 +138,31 @@ describe('grant utilities', () => {
       ),
       'Ada Lovelace',
     );
+  });
+});
+
+describe('monitoring helpers', () => {
+  const up = { up: true }, down = { up: false }, unchecked = { up: null };
+
+  it('derives server health from its services', () => {
+    assert.equal(serverHealth([]), 'unknown');
+    assert.equal(serverHealth([unchecked]), 'unknown');
+    assert.equal(serverHealth([up, unchecked]), 'healthy');
+    assert.equal(serverHealth([up, down]), 'degraded');
+    assert.equal(serverHealth([down, down]), 'down');
+  });
+
+  it('lists services that are down before warnings', () => {
+    const service = (id: string, isUp: boolean, warning = '') => ({
+      id, serverId: 's', name: id, port: 80, path: '', https: false, up: isUp, detail: '', warning, latencyMs: 1, checkedAt: null,
+    });
+    const servers = [{ id: 's', name: 's', host: 'h', services: [service('cert', true, 'expires'), service('ok', true), service('dead', false)] }];
+    assert.deepEqual(needsAttention(servers).map((x) => x.service.id), ['dead', 'cert']);
+  });
+
+  it('formats addresses', () => {
+    assert.equal(serviceAddress('10.0.0.5', { port: 5432, path: '', https: false }), '10.0.0.5:5432');
+    assert.equal(serviceAddress('10.0.0.5', { port: 80, path: '/health', https: false }), 'http://10.0.0.5:80/health');
+    assert.equal(serviceAddress('::1', { port: 443, path: '/', https: true }), 'https://[::1]:443/');
   });
 });

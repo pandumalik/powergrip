@@ -78,7 +78,7 @@ export function SegmentedControl<T extends string>({
             aria-checked={active}
             onClick={() => onChange(v)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-md text-sm sm:text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 min-w-0',
+              'inline-flex items-center justify-center gap-1.5 h-10 sm:h-8 px-3 rounded-md text-sm sm:text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 min-w-0',
               active ? 'bg-surface text-fg shadow-card border border-line' : 'text-fg-subtle hover:text-fg-muted',
             )}
           >
@@ -114,7 +114,7 @@ export function FilterChips<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(v)}
             className={cn(
-              'h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap border transition-colors duration-150 cursor-pointer',
+              'h-10 sm:h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap border transition-colors duration-150 cursor-pointer',
               active
                 ? 'bg-brand-500/10 text-primary-fg border-brand-500/25'
                 : 'bg-surface text-fg-muted border-line hover:bg-surface-2',

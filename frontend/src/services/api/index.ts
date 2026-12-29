@@ -6,6 +6,7 @@ import { cloudCredentialsApi } from './cloudCredentials';
 import { accessApi } from './access';
 import { employeesApi } from './employees';
 import { timesheetsApi } from './timesheets';
+import { monitoringApi } from './monitoring';
 import { miscApi } from './misc';
 
 /**
@@ -22,6 +23,7 @@ export const api = {
   ...accessApi,
   ...employeesApi,
   ...timesheetsApi,
+  ...monitoringApi,
   ...miscApi,
 };
 
@@ -38,4 +40,5 @@ export type {
   CreateTimesheetEntryInput,
   UpdateTelegramProfileInput,
 } from './timesheets';
+export type { MonitorServer, MonitorService, MonitorSettings, MonitorState } from './monitoring';
 export { ApiError, errorMessage, isAbortError } from '../http';

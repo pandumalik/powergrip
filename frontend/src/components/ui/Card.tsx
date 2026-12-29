@@ -8,7 +8,7 @@ export const Card: React.FC<React.HTMLAttributes<HTMLDivElement> & { interactive
 }) => (
   <div
     className={cn(
-      'rounded-xl border border-line bg-surface shadow-card',
+      'glass rounded-2xl',
       interactive && 'transition-colors duration-150 hover:border-line-strong cursor-pointer',
       className,
     )}

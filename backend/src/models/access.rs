@@ -25,18 +25,18 @@ pub struct AccessGrant {
     pub revoked_by: Option<Uuid>,
     pub revoked_at: Option<DateTime<Utc>>,
     pub revocation_reason: Option<String>,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub employee: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventory: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub project: Option<Value>,
     pub created_at: DateTime<Utc>,
@@ -53,7 +53,7 @@ pub struct AccessAuditLog {
     pub action: String,
     pub ip_address: Option<String>,
     pub session_id: Option<String>,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
     pub created_at: DateTime<Utc>,
 }

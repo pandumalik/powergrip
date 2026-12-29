@@ -20,18 +20,18 @@ pub struct Client {
     pub city: Option<String>,
     pub address: Option<String>,
     pub timezone: String,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub contracts: Option<Vec<Contract>>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub projects: Option<Vec<Value>>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventories: Option<Vec<Value>>,
     pub created_at: DateTime<Utc>,

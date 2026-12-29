@@ -15,7 +15,7 @@ export const Navbar: React.FC<NavbarProps> = ({ title, navOpen, onOpenNav }) => 
   const { currentUser, logout, permissions } = useAuth();
 
   return (
-    <header className="sticky top-0 z-30 h-14 flex items-center justify-between gap-3 px-4 sm:px-6 border-b border-line bg-canvas/90 backdrop-blur">
+    <header className="glass sticky top-0 z-30 h-14 flex items-center justify-between gap-3 px-4 sm:px-6 border-x-0 border-t-0 lg:top-3 lg:mt-3 lg:mx-8 lg:border lg:rounded-2xl">
       <div className="flex items-center gap-2 min-w-0">
         <IconButton
           icon={Menu}

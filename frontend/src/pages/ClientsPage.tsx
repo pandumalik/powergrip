@@ -363,7 +363,7 @@ export const ClientsPage: React.FC = () => {
             const isSelected = selectedIds.includes(client.id);
             return (
               <li key={client.id}>
-                <Card className={cn('p-4', isSelected && 'border-brand-500/50 bg-brand-500/5')}>
+                <Card className={cn('p-4', isSelected && 'border-brand-500/50 glass-selected')}>
                   <div className="flex items-start gap-3">
                     {canSelect && (
                       <Checkbox
@@ -376,7 +376,7 @@ export const ClientsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openEdit(client)}
-                      className="flex-1 min-w-0 text-left cursor-pointer"
+                      className="flex-1 min-w-0 min-h-10 text-left cursor-pointer"
                     >
                       <span className="block text-sm font-medium text-fg truncate">{client.name}</span>
                       <span className="block text-xs text-fg-subtle truncate">

@@ -1,6 +1,6 @@
-export type NavTab = 'dashboard' | 'clients' | 'projects' | 'inventories' | 'access' | 'employees' | 'timesheets';
+export type NavTab = 'dashboard' | 'clients' | 'projects' | 'inventories' | 'access' | 'employees' | 'timesheets' | 'monitoring';
 
-const VALID_TABS = new Set<NavTab>(['dashboard', 'clients', 'projects', 'inventories', 'access', 'employees', 'timesheets']);
+const VALID_TABS = new Set<NavTab>(['dashboard', 'clients', 'projects', 'inventories', 'access', 'employees', 'timesheets', 'monitoring']);
 
 /** Parses a location.hash such as "#/clients" or "#clients" into a valid NavTab. */
 export function parseTabFromHash(hash: string): NavTab {

@@ -55,7 +55,7 @@ export const IndustryCatalogModal: React.FC<IndustryCatalogModalProps> = ({
             placeholder="New industry name"
             value={newIndustryInput}
             onChange={(e) => setNewIndustryInput(e.target.value)}
-            className="flex-1"
+            className="sm:flex-1"
           />
           <Button type="submit" variant="primary" icon={Plus} disabled={!newIndustryInput.trim()}>
             Add

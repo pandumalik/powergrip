@@ -7,15 +7,15 @@ export type ButtonSize = 'sm' | 'md';
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-primary-on hover:bg-primary-hover',
-  secondary: 'bg-surface border border-line-strong text-fg hover:bg-surface-2',
+  secondary: 'bg-surface/60 border border-line-strong text-fg hover:bg-surface-2',
   ghost: 'text-fg-muted hover:text-fg hover:bg-surface-2',
-  danger: 'bg-danger text-white hover:bg-danger/90',
+  danger: 'bg-danger text-white dark:text-canvas hover:bg-danger/90',
   'danger-ghost': 'text-danger hover:bg-danger/10',
 };
 
-// md is 40px tall on touch-sized screens and 36px from sm up.
+// 40px tall on touch-sized screens; 32px (sm) or 36px (md) from sm up.
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-xs gap-1.5',
+  sm: 'h-10 sm:h-8 px-3 text-xs gap-1.5',
   md: 'h-10 sm:h-9 px-3.5 text-sm gap-2',
 };
 
@@ -77,7 +77,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         'inline-flex items-center justify-center rounded-lg shrink-0 transition-colors duration-150 cursor-pointer',
         'disabled:cursor-not-allowed disabled:opacity-50',
         variants[variant],
-        size === 'sm' ? 'w-8 h-8' : 'w-10 h-10 sm:w-9 sm:h-9',
+        size === 'sm' ? 'w-10 h-10 sm:w-8 sm:h-8' : 'w-10 h-10 sm:w-9 sm:h-9',
         className,
       )}
       {...rest}

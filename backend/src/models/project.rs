@@ -23,23 +23,23 @@ pub struct Project {
     #[serde(default)]
     #[sqlx(json)]
     pub assigned_members: Value,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub tags: Option<Value>,
     pub version: i32,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub client: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub contract: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub project_manager: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventories: Option<Vec<Value>>,
     pub created_at: DateTime<Utc>,

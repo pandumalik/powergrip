@@ -189,7 +189,7 @@ export const LoginPage: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-dvh bg-canvas text-fg flex flex-col">
+    <div className="min-h-dvh text-fg flex flex-col">
       <header className="h-14 px-4 sm:px-6 flex items-center border-b border-line">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shrink-0">
@@ -204,7 +204,7 @@ export const LoginPage: React.FC = () => {
 
       <main className="flex-1 flex items-start sm:items-center justify-center px-4 py-8 sm:py-12">
         <div className="w-full max-w-sm sm:max-w-md">
-          <div className="rounded-xl border border-line bg-surface shadow-card p-5 sm:p-8">
+          <div className="glass rounded-2xl p-5 sm:p-8">
             <div className="mb-6">
               <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-fg">Sign in</h1>
               <p className="text-sm text-fg-subtle mt-1">Use your Google workspace account or corporate email.</p>
@@ -278,7 +278,7 @@ export const LoginPage: React.FC = () => {
                         'min-w-0 px-2.5 py-2 rounded-lg border text-left cursor-pointer transition-colors duration-150',
                         selected
                           ? 'border-primary bg-brand-500/10'
-                          : 'border-line bg-surface hover:border-line-strong hover:bg-surface-2/50',
+                          : 'border-line bg-surface/60 hover:border-line-strong hover:bg-surface-2/50',
                       )}
                     >
                       <span className={cn('block text-sm font-medium truncate', selected ? 'text-primary-fg' : 'text-fg')}>

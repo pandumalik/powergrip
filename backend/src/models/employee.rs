@@ -22,18 +22,18 @@ pub struct Employee {
     pub employment_status: String,
     pub join_date: NaiveDate,
     pub exit_date: Option<NaiveDate>,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub department: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub manager: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub access_grants: Option<Vec<Value>>,
     pub created_at: DateTime<Utc>,

@@ -230,7 +230,7 @@ pub fn build_workbook_bytes(
                 .write_string_with_format(row, 0, label, &cell_fmt)
                 .map_err(|e| e.to_string())?;
             summary
-                .write_number_with_format(row, 1, emp.telegram_id as f64, &cell_fmt)
+                .write_string_with_format(row, 1, &emp.telegram_id.to_string(), &cell_fmt)
                 .map_err(|e| e.to_string())?;
             row += 1;
         }

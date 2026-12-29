@@ -83,7 +83,7 @@ export const Modal: React.FC<ModalProps> = ({ open, onClose, title, description,
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-6">
       <div
-        className="absolute inset-0 bg-overlay/60 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-overlay/30 dark:bg-overlay/60"
         aria-hidden
         onClick={() => !busy && onClose()}
       />
@@ -95,8 +95,8 @@ export const Modal: React.FC<ModalProps> = ({ open, onClose, title, description,
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative w-full flex flex-col bg-surface border border-line shadow-overlay focus:outline-none',
-          'rounded-t-2xl sm:rounded-xl max-h-[92dvh] sm:max-h-[88vh]',
+          'relative w-full flex flex-col glass focus:outline-none',
+          'rounded-t-2xl sm:rounded-2xl max-h-[92dvh] sm:max-h-[88vh]',
           widths[size],
         )}
       >

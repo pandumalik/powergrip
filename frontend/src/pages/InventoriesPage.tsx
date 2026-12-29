@@ -12,7 +12,7 @@ import { InventoryHistoryModal } from '@/components/common/InventoryHistoryModal
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { CreateInventoryModal } from '@/components/inventory/CreateInventoryModal';
 import { EditInventoryModal } from '@/components/inventory/EditInventoryModal';
-import { assetTypeLabel } from '@/components/inventory/labels';
+import { assetTypeLabel, providerLabel } from '@/components/inventory/labels';
 import {
   Alert,
   Badge,
@@ -193,6 +193,12 @@ export const InventoriesPage: React.FC = () => {
   };
 
   const activeSaCount = savedCredentials.filter((c) => c.isActive && c.autoScanInterval !== 'OFF').length;
+
+  const showSpecs = (item: InventoryItem) =>
+    setSelectedJson({
+      title: `JSON specs: ${item.name}`,
+      data: { specs: item.specs, connectionInfo: item.connectionInfo, tags: item.tags },
+    });
 
   return (
     <div className="space-y-6">
@@ -384,7 +390,7 @@ export const InventoriesPage: React.FC = () => {
           </Card>
         ) : (
           <TableContainer>
-            <table className={table.table}>
+            <table className={cn(table.table, 'hidden md:table')}>
               <thead className={table.thead}>
                 <tr>
                   {canSelect && (
@@ -483,16 +489,7 @@ export const InventoriesPage: React.FC = () => {
                             size="sm"
                             variant="secondary"
                             icon={Code2}
-                            onClick={() =>
-                              setSelectedJson({
-                                title: `JSON Specs: ${item.name}`,
-                                data: {
-                                  specs: item.specs,
-                                  connectionInfo: item.connectionInfo,
-                                  tags: item.tags,
-                                },
-                              })
-                            }
+                            onClick={() => showSpecs(item)}
                             title="View JSON specs"
                           >
                             Specs
@@ -513,6 +510,59 @@ export const InventoriesPage: React.FC = () => {
                 })}
               </tbody>
             </table>
+
+            {/* Stacked rows below md */}
+            <ul className="md:hidden divide-y divide-line">
+              {filtered.map((item) => {
+                const isSelected = activeSelectedIds.includes(item.id);
+                return (
+                  <li key={item.id} className={cn('p-4', isSelected && 'bg-brand-500/5')}>
+                    <div className="flex items-start gap-3">
+                      {canSelect && (
+                        <Checkbox
+                          aria-label={`Select ${item.name}`}
+                          checked={isSelected}
+                          onChange={() => handleToggleSelect(item.id)}
+                          className="mt-1"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingItem({ ...item })}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <span className="block text-sm font-medium text-fg break-words">{item.name}</span>
+                        <span className="block text-xs font-mono text-fg-subtle break-all">
+                          {item.assetTag} · {item.primaryIp || 'No IP'}
+                        </span>
+                        <span className="block text-xs text-fg-muted mt-1">
+                          {assetTypeLabel(item.assetType)} · {providerLabel(item.provider)} · {item.region}
+                        </span>
+                        <span className="block text-xs text-fg-subtle">{item.client?.name || 'Internal MSP'}</span>
+                      </button>
+                      <StatusBadge status={item.status} />
+                    </div>
+                    <div className={cn('mt-3 flex items-center gap-2', canSelect && 'pl-7')}>
+                      <Button icon={History} onClick={() => setHistoryTargetItem(item)}>
+                        History
+                      </Button>
+                      <Button icon={Code2} onClick={() => showSpecs(item)}>
+                        Specs
+                      </Button>
+                      {canSelect && (
+                        <IconButton
+                          icon={Trash2}
+                          label={`Delete ${item.name}`}
+                          variant="danger-ghost"
+                          onClick={(e) => handleDeleteClick(item, e)}
+                          className="ml-auto -mr-2"
+                        />
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           </TableContainer>
         )}
       </div>

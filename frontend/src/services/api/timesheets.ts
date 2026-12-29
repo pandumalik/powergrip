@@ -116,7 +116,7 @@ export const timesheetsApi = {
     return request(`/timesheets/actions/blast/${kind}`, { method: 'POST' });
   },
 
-  triggerTimesheetRecap(): Promise<{ status: string; file: string }> {
+  triggerTimesheetRecap(): Promise<{ status: string; file: string; sent: number; failed: number }> {
     return request('/timesheets/actions/recap', { method: 'POST' });
   },
 

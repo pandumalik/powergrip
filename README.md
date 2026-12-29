@@ -7,6 +7,8 @@ PowerGrip is an internal tool for a managed service provider (MSP) that runs inf
 - **Inventory:** VMs, databases, Kubernetes clusters, buckets and other assets, internal or client-owned, across providers.
 - **Employees:** the directory and reporting hierarchy (Postgres `ltree`).
 - **Access:** just-in-time access requests to an asset, approved by someone else, time-limited, and fully audited.
+- **Timesheets:** daily work logs from the web page or the TimeBot Telegram bot (see [context/timebot.md](context/timebot.md)).
+- **Monitoring:** whether deployed services are up (PulseOps).
 
 The question it answers: *who can access which asset, why, and until when?*
 
@@ -46,6 +48,9 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 | Revoke grants | any | any | own |
 | Edit / delete grant records | ✓ | | |
 | Create, edit, offboard employees | ✓ | | |
+| View monitoring | ✓ | ✓ | ✓ |
+| Add / edit monitored servers and services, settings, check now | ✓ | ✓ | |
+| Delete monitored servers and services | ✓ | | |
 
 Nobody can approve their own request.
 
@@ -64,6 +69,21 @@ Every transition is written to `access_audit_logs` with the acting user.
 - **Scheduled scans:** each credential has a scan interval (15 min–24 h, or off). A scan updates matching assets whose specs or IP changed, records the change in `inventory_history`, and reports assets that have disappeared from the project. It does not delete them.
 - **Local gcloud sync (development):** if the backend host has an authenticated `gcloud` CLI, it can sync VMs, buckets and GKE clusters from the projects that account can see. The Docker image does not include `gcloud`.
 - Only GCP is supported for live discovery. Other providers can be added to the inventory manually.
+
+## Monitoring (PulseOps)
+
+Register a server by IP address or hostname, then add its services by port. The backend checks them on a fixed interval (default every 30 seconds, 5 second timeout), so the servers must be reachable from the backend host.
+
+| Service | Check | Healthy when |
+|---|---|---|
+| No health path | Opens a TCP connection | The port accepts it |
+| Health path, e.g. `/health` | HTTP GET | 2xx or 3xx (redirects are not followed) |
+| HTTPS | HTTPS GET | Same, and the certificate has not expired |
+
+- A service is checked before it is saved, so start it first. Renaming a service that is down still works.
+- Certificates are flagged 14 days before they expire. Their name and issuer are not verified, because internal certificates are often self-signed.
+- Only the latest result is kept; there is no history.
+- **Alerts** go to the TimeBot admins on Telegram (`TIMEBOT_TELEGRAM_TOKEN`, `TIMEBOT_ADMIN_CHAT_IDS`). They are off until enabled in Monitoring > Settings, which sends a test message. A service is announced after 2 failed checks in a row and again when it recovers. After a backend restart, services that are still down are announced again.
 
 ## Getting started
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutDashboard, Building2, FolderGit2, Server, KeyRound, Users, Clock, Settings, Moon, Sun, Layers, X } from 'lucide-react';
+import { LayoutDashboard, Building2, FolderGit2, Server, KeyRound, Users, Clock, Activity, Settings, Moon, Sun, Layers, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { SettingsModal } from '@/components/common/SettingsModal';
@@ -16,6 +16,7 @@ export const NAV_ITEMS: { id: NavTab; label: string; icon: React.ElementType }[]
   { id: 'access', label: 'Access', icon: KeyRound },
   { id: 'employees', label: 'Employees', icon: Users },
   { id: 'timesheets', label: 'Timesheets', icon: Clock },
+  { id: 'monitoring', label: 'Monitoring', icon: Activity },
 ];
 
 interface SidebarProps {
@@ -53,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, open,
         aria-hidden
         onClick={onClose}
         className={cn(
-          'fixed inset-0 z-40 bg-overlay/60 lg:hidden transition-opacity duration-200',
+          'fixed inset-0 z-40 bg-overlay/30 dark:bg-overlay/60 lg:hidden transition-opacity duration-200',
           open ? 'opacity-100' : 'opacity-0 pointer-events-none',
         )}
       />
@@ -64,8 +65,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, open,
         // Off-screen drawer must not be reachable by keyboard or screen readers.
         inert={!open && !isDesktop}
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-64 flex flex-col bg-surface border-r border-line',
-          'transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:z-auto',
+          'glass fixed inset-y-0 left-0 z-50 w-64 flex flex-col',
+          'transition-transform duration-200 ease-out lg:sticky lg:top-3 lg:my-3 lg:ml-3 lg:h-[calc(100dvh-1.5rem)] lg:shrink-0 lg:rounded-2xl lg:translate-x-0 lg:z-auto',
           open ? 'translate-x-0' : '-translate-x-full',
         )}
       >

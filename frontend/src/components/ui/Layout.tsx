@@ -102,7 +102,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
 
 /** Table wrapper: bordered card that scrolls horizontally instead of breaking the page. */
 export const TableContainer: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
-  <div className={cn('rounded-xl border border-line bg-surface overflow-hidden', className)}>
+  <div className={cn('glass rounded-2xl overflow-hidden', className)}>
     <div className="overflow-x-auto">{children}</div>
   </div>
 );

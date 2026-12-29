@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { cn } from './cn';
 
 const control =
-  'w-full rounded-lg border border-line-strong bg-surface text-fg text-sm placeholder:text-fg-subtle ' +
+  'w-full rounded-lg border border-line-strong bg-surface/60 text-fg text-sm placeholder:text-fg-subtle ' +
   'transition-colors duration-150 hover:border-fg-subtle focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30 ' +
   'disabled:opacity-60 disabled:cursor-not-allowed aria-[invalid=true]:border-danger';
 

@@ -25,22 +25,22 @@ pub struct Inventory {
     pub specs: Value,
     #[sqlx(json)]
     pub connection_info: Value,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub tags: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub client: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub project: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub access_grants: Option<Vec<Value>>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub history: Option<Vec<Value>>,
     pub created_at: DateTime<Utc>,
@@ -56,17 +56,17 @@ pub struct CloudCredential {
     #[sqlx(json)]
     pub key_blob: Value,
     pub client_id: Option<Uuid>,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
     pub auto_scan_interval: String,
     pub is_active: bool,
     pub last_scanned_at: Option<DateTime<Utc>>,
     pub scan_status: String,
     pub last_scan_error: Option<String>,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub last_scan_summary: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub client: Option<Value>,
     pub created_at: DateTime<Utc>,
@@ -81,18 +81,18 @@ pub struct InventoryHistory {
     pub service_account_id: Option<Uuid>,
     pub change_type: String,
     pub change_summary: String,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub previous_state: Option<Value>,
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     pub new_state: Option<Value>,
     pub source: String,
     pub created_at: DateTime<Utc>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventory: Option<Value>,
     #[serde(default)]
-    #[sqlx(json)]
+    #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub service_account: Option<Value>,
 }

@@ -8,6 +8,7 @@ import { EmployeeDetailsModal } from '@/components/employees/EmployeeDetailsModa
 import { EditEmployeeModal } from '@/components/employees/EditEmployeeModal';
 import { EmployeeAvatar } from '@/components/employees/EmployeeAvatar';
 import { useOrgData } from '@/hooks/useOrgData';
+import { normalizeRole } from '@/utils/permissions';
 import {
   Alert,
   Badge,
@@ -38,13 +39,14 @@ import {
 } from 'lucide-react';
 
 function roleTierForEmployee(emp: Employee): { label: string; tone: 'accent' | 'info' | 'primary' } {
-  if (emp.hierarchyPath?.includes('EMP') || emp.employeeNumber?.includes('EMP')) {
-    return { label: 'Employee (L3)', tone: 'accent' };
+  switch (normalizeRole(emp.metadata?.role)) {
+    case 'Admin':
+      return { label: 'Admin (L1)', tone: 'primary' };
+    case 'Manager':
+      return { label: 'Manager (L2)', tone: 'info' };
+    default:
+      return { label: 'Employee (L3)', tone: 'accent' };
   }
-  if (emp.hierarchyPath?.includes('MGR') || emp.employeeNumber?.includes('MGR')) {
-    return { label: 'Manager (L2)', tone: 'info' };
-  }
-  return { label: 'Admin (L1)', tone: 'primary' };
 }
 
 export const OrgHierarchyPage: React.FC = () => {
@@ -252,8 +254,8 @@ export const OrgHierarchyPage: React.FC = () => {
                 aria-pressed={active}
                 onClick={() => setDepartmentFilter(active ? 'ALL' : dept.id)}
                 className={cn(
-                  'rounded-xl border p-3.5 text-left transition-colors cursor-pointer bg-surface shadow-card',
-                  active ? 'border-primary bg-brand-500/10' : 'border-line hover:border-line-strong hover:bg-surface-2/40',
+                  'glass rounded-2xl p-3.5 text-left transition-colors cursor-pointer',
+                  active ? 'border-primary glass-selected' : 'hover:border-line-strong',
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -350,7 +352,7 @@ export const OrgHierarchyPage: React.FC = () => {
           </Card>
         ) : (
           <TableContainer>
-            <table className={table.table}>
+            <table className={cn(table.table, 'hidden md:table')}>
               <thead className={table.thead}>
                 <tr>
                   {canManage && (
@@ -414,7 +416,7 @@ export const OrgHierarchyPage: React.FC = () => {
                               >
                                 {displayName}
                               </button>
-                              <Badge mono className="h-5 px-1.5 text-[11px]">
+                              <Badge mono className="h-5 px-1.5">
                                 {emp.employeeNumber}
                               </Badge>
                             </div>
@@ -428,7 +430,7 @@ export const OrgHierarchyPage: React.FC = () => {
                           <span className="text-sm text-fg truncate max-w-[160px]" title={emp.jobTitle}>
                             {emp.jobTitle}
                           </span>
-                          <Badge tone={tier.tone} className="h-5 px-1.5 text-[11px]">
+                          <Badge tone={tier.tone} className="h-5 px-1.5">
                             {tier.label}
                           </Badge>
                         </div>
@@ -451,8 +453,8 @@ export const OrgHierarchyPage: React.FC = () => {
                         </span>
                       </td>
 
-                      <td className={cn(table.td, 'hidden md:table-cell max-w-[12rem]')}>
-                        <span className="inline-flex items-center gap-1.5 text-sm text-fg-muted truncate">
+                      <td className={cn(table.td, 'hidden md:table-cell max-w-[10rem]')}>
+                        <span className="flex items-center gap-1.5 text-sm text-fg-muted" title={dept?.name}>
                           <Building className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden />
                           <span className="truncate">{dept?.name || 'Unassigned'}</span>
                         </span>
@@ -488,6 +490,63 @@ export const OrgHierarchyPage: React.FC = () => {
               </tbody>
             </table>
 
+            {/* Stacked rows below md */}
+            <ul className="md:hidden divide-y divide-line">
+              {paginatedEmployees.map((emp) => {
+                const dept = departments.find((d) => d.id === emp.departmentId);
+                const fullName = `${emp.firstName} ${emp.lastName}`.trim();
+                const isSelected = activeSelectedIds.includes(emp.id);
+                const tier = roleTierForEmployee(emp);
+                return (
+                  <li key={emp.id} className={cn('p-4', isSelected && 'bg-brand-500/5')}>
+                    <div className="flex items-start gap-3">
+                      {canManage && (
+                        <Checkbox
+                          aria-label={`Select ${fullName}`}
+                          checked={isSelected}
+                          onChange={() => handleToggleSelect(emp.id)}
+                          className="mt-1"
+                        />
+                      )}
+                      <EmployeeAvatar employee={emp} size="sm" />
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEmployeeDetails(emp)}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <span className="block text-sm font-medium text-fg break-words">{fullName}</span>
+                        <span className="block text-xs text-fg-muted break-words">
+                          {emp.jobTitle} · {dept?.name || 'Unassigned'}
+                        </span>
+                        <span className="block text-xs font-mono text-fg-subtle break-all mt-0.5">{emp.email}</span>
+                      </button>
+                    </div>
+                    <div className="mt-2 flex items-center gap-1">
+                      <Badge tone={tier.tone} className="mr-auto">
+                        {tier.label}
+                      </Badge>
+                      {canManage && (
+                        <>
+                          {emp.employmentStatus === 'ACTIVE' && (
+                            <Button icon={UserX} onClick={(e) => handleOffboardClick(emp, e)}>
+                              Offboard
+                            </Button>
+                          )}
+                          <IconButton
+                            icon={Trash2}
+                            label={`Delete ${fullName}`}
+                            variant="danger-ghost"
+                            onClick={(e) => handleDeleteClick(emp, e)}
+                            className="-mr-2"
+                          />
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+
             {/* Pagination Footer */}
             <div className="px-4 py-3 bg-surface-2/50 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-fg-subtle">
               <div className="tabular-nums">
@@ -520,7 +579,7 @@ export const OrgHierarchyPage: React.FC = () => {
                         aria-current={safePage === pageNum ? 'page' : undefined}
                         onClick={() => setCurrentPage(pageNum)}
                         className={cn(
-                          'min-w-[2rem] h-8 px-2 rounded-lg text-xs font-medium transition-colors cursor-pointer tabular-nums',
+                          'min-w-10 h-10 sm:min-w-8 sm:h-8 px-2 rounded-lg text-xs font-medium transition-colors cursor-pointer tabular-nums',
                           safePage === pageNum
                             ? 'bg-primary text-primary-on'
                             : 'bg-surface border border-line-strong text-fg-muted hover:bg-surface-2 hover:text-fg',
@@ -608,7 +667,7 @@ export const OrgHierarchyPage: React.FC = () => {
         cancelLabel="Keep active"
         isLoading={isOffboarding}
         errorMessage={offboardError}
-        variant="warning"
+        isDestructive={false}
       />
 
       {/* Single Delete Confirmation Modal */}

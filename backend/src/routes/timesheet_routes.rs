@@ -38,7 +38,7 @@ struct SummaryQuery {
 
 async fn get_summary(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    user: CurrentUser,
     Query(q): Query<SummaryQuery>,
 ) -> Result<Json<TimesheetSummary>, AppError> {
     let date = match q.date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -53,19 +53,29 @@ async fn get_summary(
         &TimesheetFilter {
             from_date: Some(date_str.clone()),
             to_date: Some(date_str.clone()),
+            employee_id: if user.is_privileged() {
+                None
+            } else {
+                Some(user.id)
+            },
             ..Default::default()
         },
     )
     .await?;
 
-    let active = timebot::list_active_telegram_profiles(&state.pool).await?;
-    let missing = timebot::missing_profiles_for_date(&state.pool, date).await?;
+    let (active_profiles, submitted_profiles, missing_profiles) = if user.is_privileged() {
+        let active = timebot::list_active_telegram_profiles(&state.pool).await?;
+        let missing = timebot::missing_profiles_for_date(&state.pool, date).await?;
+        let submitted = active.len().saturating_sub(missing.len());
+        (active.len(), submitted, missing)
+    } else {
+        (0, 0, Vec::new())
+    };
 
     let total_minutes: i64 = entries
         .iter()
         .filter_map(|e| e.duration_minutes.map(i64::from))
         .sum();
-    let submitted_profiles = active.len().saturating_sub(missing.len());
 
     Ok(Json(TimesheetSummary {
         date: date_str,
@@ -73,9 +83,9 @@ async fn get_summary(
         bot_enabled: state.config.timebot_telegram_token.is_some(),
         total_entries: entries.len(),
         total_minutes,
-        active_profiles: active.len(),
+        active_profiles,
         submitted_profiles,
-        missing_profiles: missing,
+        missing_profiles,
     }))
 }
 
@@ -181,26 +191,47 @@ async fn export_excel(
         filter.employee_id = Some(user.id);
     }
 
+    let parsed_from = filter
+        .from_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .map_err(|_| AppError::BadRequest("Invalid fromDate, expected YYYY-MM-DD".into()))
+        })
+        .transpose()?;
+    let parsed_to = filter
+        .to_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .map_err(|_| AppError::BadRequest("Invalid toDate, expected YYYY-MM-DD".into()))
+        })
+        .transpose()?;
+
     let entries = timebot::query_entries(&state.pool, &filter).await?;
 
-    let (label, missing) = match (&filter.from_date, &filter.to_date) {
-        (Some(f), Some(t)) if f == t && !f.is_empty() => {
+    let (label, missing) = match (parsed_from, parsed_to) {
+        (Some(f), Some(t)) if f == t => {
             let missing = if user.is_privileged() {
-                match NaiveDate::parse_from_str(f, "%Y-%m-%d") {
-                    Ok(d) => timebot::missing_profiles_for_date(&state.pool, d)
-                        .await
-                        .unwrap_or_default(),
-                    Err(_) => Vec::new(),
-                }
+                timebot::missing_profiles_for_date(&state.pool, f)
+                    .await
+                    .unwrap_or_default()
             } else {
                 Vec::new()
             };
-            (f.clone(), missing)
+            (f.format("%Y-%m-%d").to_string(), missing)
         }
-        (Some(f), Some(t)) if !f.is_empty() && !t.is_empty() => {
-            (format!("{f}_to_{t}"), Vec::new())
-        }
-        _ => (
+        (Some(f), Some(t)) => (
+            format!("{}_to_{}", f.format("%Y-%m-%d"), t.format("%Y-%m-%d")),
+            Vec::new(),
+        ),
+        (Some(f), None) => (format!("from_{}", f.format("%Y-%m-%d")), Vec::new()),
+        (None, Some(t)) => (format!("until_{}", t.format("%Y-%m-%d")), Vec::new()),
+        (None, None) => (
             state.config.timebot_today().format("%Y-%m-%d").to_string(),
             Vec::new(),
         ),
@@ -270,12 +301,14 @@ async fn trigger_recap(
     })?;
     let bot = Bot::new(token);
 
-    let path = timebot::send_eod_recap(&bot, &state.pool, &state.config)
+    let report = timebot::send_eod_recap(&bot, &state.pool, &state.config)
         .await
         .map_err(AppError::Internal)?;
 
     Ok(Json(json!({
         "status": "ok",
-        "file": path.display().to_string()
+        "file": report.path.display().to_string(),
+        "sent": report.sent,
+        "failed": report.failed
     })))
 }

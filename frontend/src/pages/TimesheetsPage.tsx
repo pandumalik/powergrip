@@ -26,6 +26,7 @@ import {
   Badge,
   Button,
   Card,
+  cn,
   EmptyState,
   Field,
   IconButton,
@@ -84,19 +85,17 @@ export const TimesheetsPage: React.FC = () => {
   const [newStatus, setNewStatus] = useState('Done');
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<TimesheetEntry | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const loadData = useCallback(
-    async (overrideRange?: { from: string; to: string }, signal?: AbortSignal) => {
+    async (signal?: AbortSignal) => {
       try {
         const sum = await api.getTimesheetSummary(undefined, signal);
         setSummary(sum);
 
-        const effectiveFrom = overrideRange?.from ?? (fromDate || sum.date);
-        const effectiveTo = overrideRange?.to ?? (toDate || sum.date);
-        if (!fromDate && !overrideRange) {
-          setFromDate(sum.date);
-          setToDate(sum.date);
-        }
+        const effectiveFrom = fromDate || sum.date;
+        const effectiveTo = toDate || sum.date;
 
         const [entryRows, profileRows, empRows] = await Promise.all([
           api.getTimesheetEntries(
@@ -128,23 +127,29 @@ export const TimesheetsPage: React.FC = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadData(undefined, controller.signal);
+    loadData(controller.signal);
     return () => controller.abort();
   }, [loadData]);
 
   const setQuickRange = (mode: 'today' | 'week') => {
     const base = summary?.date || new Date().toISOString().slice(0, 10);
     if (mode === 'today') {
-      setFromDate(base);
-      setToDate(base);
-      loadData({ from: base, to: base });
+      if (fromDate === base && toDate === base) {
+        loadData();
+      } else {
+        setFromDate(base);
+        setToDate(base);
+      }
     } else {
-      const d = new Date(`${base}T00:00:00`);
-      d.setDate(d.getDate() - 6);
+      const d = new Date(`${base}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() - 6);
       const start = d.toISOString().slice(0, 10);
-      setFromDate(start);
-      setToDate(base);
-      loadData({ from: start, to: base });
+      if (fromDate === start && toDate === base) {
+        loadData();
+      } else {
+        setFromDate(start);
+        setToDate(base);
+      }
     }
   };
 
@@ -174,14 +179,23 @@ export const TimesheetsPage: React.FC = () => {
     }
   };
 
-  const handleDeleteEntry = async (id: number) => {
-    const res = await api.deleteTimesheetEntry(id);
-    if (!res.success) {
-      setNotice({ tone: 'danger', text: res.error || 'Failed to delete entry' });
-      return;
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    setIsDeleting(true);
+    try {
+      const res = await api.deleteTimesheetEntry(pendingDelete.id);
+      if (!res.success) {
+        setNotice({ tone: 'danger', text: res.error || 'Failed to delete entry' });
+        return;
+      }
+      setNotice({ tone: 'success', text: `Deleted timesheet entry #${pendingDelete.id}.` });
+      setPendingDelete(null);
+      await loadData();
+    } catch (err) {
+      setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to delete entry') });
+    } finally {
+      setIsDeleting(false);
     }
-    setNotice({ tone: 'success', text: `Deleted timesheet entry #${id}.` });
-    await loadData();
   };
 
   const handleToggleProfile = async (p: TelegramProfile) => {
@@ -213,8 +227,8 @@ export const TimesheetsPage: React.FC = () => {
     setBusyAction('export');
     try {
       await api.downloadTimesheetExcel({
-        fromDate: fromDate || undefined,
-        toDate: toDate || undefined,
+        fromDate: (fromDate || summary?.date) || undefined,
+        toDate: (toDate || summary?.date) || undefined,
         client: clientFilter || undefined,
         status: statusFilter || undefined,
       });
@@ -244,7 +258,17 @@ export const TimesheetsPage: React.FC = () => {
     setBusyAction('recap');
     try {
       const res = await api.triggerTimesheetRecap();
-      setNotice({ tone: 'success', text: `EOD Excel recap sent to Telegram (${res.file}).` });
+      if (res.sent === 0 && res.failed === 0) {
+        setNotice({
+          tone: 'info',
+          text: `Generated EOD Excel recap (${res.file}), but no Telegram recap targets are configured.`,
+        });
+      } else {
+        setNotice({
+          tone: 'success',
+          text: `EOD Excel recap sent: ${res.sent} delivered, ${res.failed} failed (${res.file}).`,
+        });
+      }
     } catch (err) {
       setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to send EOD recap') });
     } finally {
@@ -256,6 +280,22 @@ export const TimesheetsPage: React.FC = () => {
     return <LoadingState label="Loading timesheets…" />;
   }
 
+  const employeeSelect = (p: TelegramProfile, className: string) => (
+    <Select
+      aria-label={`Link employee for ${p.fullName}`}
+      value={p.employeeId || ''}
+      onChange={(e) => handleLinkEmployee(p.telegramId, e.target.value)}
+      className={className}
+    >
+      <option value="">Unlinked</option>
+      {employees.map((emp) => (
+        <option key={emp.id} value={emp.id}>
+          {emp.firstName} {emp.lastName} ({emp.email})
+        </option>
+      ))}
+    </Select>
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -265,7 +305,7 @@ export const TimesheetsPage: React.FC = () => {
           <div className="flex items-center gap-2">
             {summary && <Badge tone="info">{summary.timezone}</Badge>}
             <Badge tone={summary?.botEnabled ? 'success' : 'neutral'}>
-              {summary?.botEnabled ? 'Telegram Bot Active' : 'Telegram Bot Offline'}
+              {summary?.botEnabled ? 'Telegram bot active' : 'Telegram bot offline'}
             </Badge>
           </div>
         }
@@ -280,7 +320,7 @@ export const TimesheetsPage: React.FC = () => {
                   loading={busyAction === 'morning'}
                   onClick={() => handleBlast('morning')}
                 >
-                  Blast 09:00
+                  Morning reminder
                 </Button>
                 <Button
                   variant="secondary"
@@ -289,7 +329,7 @@ export const TimesheetsPage: React.FC = () => {
                   loading={busyAction === 'afternoon'}
                   onClick={() => handleBlast('afternoon')}
                 >
-                  Blast 16:30
+                  Afternoon reminder
                 </Button>
                 <Button
                   variant="secondary"
@@ -298,7 +338,7 @@ export const TimesheetsPage: React.FC = () => {
                   loading={busyAction === 'recap'}
                   onClick={handleRecap}
                 >
-                  Send EOD Recap
+                  Send recap
                 </Button>
               </>
             )}
@@ -313,13 +353,14 @@ export const TimesheetsPage: React.FC = () => {
             </Button>
             <Button
               size="sm"
+              variant="primary"
               icon={Plus}
               onClick={() => {
                 setNewWorkDate(summary?.date || '');
                 setIsCreateOpen(true);
               }}
             >
-              Log Entry
+              Log entry
             </Button>
           </>
         }
@@ -332,31 +373,35 @@ export const TimesheetsPage: React.FC = () => {
       )}
 
       {summary && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className={isPrivileged ? 'grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4' : 'grid grid-cols-2 gap-3 sm:gap-4'}>
           <StatCard
-            label="Entries Today"
+            label={isPrivileged ? 'Entries today' : 'My entries today'}
             value={summary.totalEntries}
             detail={summary.date}
             icon={Clock}
           />
           <StatCard
-            label="Hours Logged Today"
+            label={isPrivileged ? 'Hours logged today' : 'My hours today'}
             value={formatHours(summary.totalMinutes)}
             detail="Normalized from durations"
             icon={FileSpreadsheet}
           />
-          <StatCard
-            label="Submitted Today"
-            value={`${summary.submittedProfiles} / ${summary.activeProfiles}`}
-            detail="Active Telegram profiles"
-            icon={UserCheck}
-          />
-          <StatCard
-            label="Missing Today"
-            value={summary.missingProfiles.length}
-            detail="Active profiles pending"
-            icon={AlertTriangle}
-          />
+          {isPrivileged && (
+            <>
+              <StatCard
+                label="Submitted today"
+                value={`${summary.submittedProfiles} / ${summary.activeProfiles}`}
+                detail="Active Telegram profiles"
+                icon={UserCheck}
+              />
+              <StatCard
+                label="Missing today"
+                value={summary.missingProfiles.length}
+                detail="Active profiles pending"
+                icon={AlertTriangle}
+              />
+            </>
+          )}
         </div>
       )}
 
@@ -373,38 +418,39 @@ export const TimesheetsPage: React.FC = () => {
         value={activeTab}
         onChange={setActiveTab}
         items={[
-          { id: 'entries', label: 'Timesheet Entries', icon: Clock, count: entries.length },
+          { id: 'entries', label: 'Entries', icon: Clock, count: entries.length },
           ...(isPrivileged
-            ? [{ id: 'profiles' as const, label: 'Telegram Profiles', icon: Users, count: profiles.length }]
+            ? [{ id: 'profiles' as const, label: 'Telegram profiles', icon: Users, count: profiles.length }]
             : []),
         ]}
       />
 
       {activeTab === 'entries' && (
-        <Card>
-          <div className="p-4 border-b border-line">
-            <Toolbar>
+        <div className="space-y-3">
+            <Toolbar className="max-md:grid max-md:grid-cols-2">
               <Input
                 type="date"
                 aria-label="From date"
-                value={fromDate}
+                value={fromDate || summary?.date || ''}
                 onChange={(e) => setFromDate(e.target.value)}
                 className="w-full md:w-40"
               />
               <Input
                 type="date"
                 aria-label="To date"
-                value={toDate}
+                value={toDate || summary?.date || ''}
                 onChange={(e) => setToDate(e.target.value)}
                 className="w-full md:w-40"
               />
               <Input
+                aria-label="Filter by client"
                 placeholder="Filter client…"
                 value={clientFilter}
                 onChange={(e) => setClientFilter(e.target.value)}
                 className="w-full md:w-44"
               />
               <Input
+                aria-label="Filter by status"
                 placeholder="Filter status…"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -414,20 +460,21 @@ export const TimesheetsPage: React.FC = () => {
                 Today
               </Button>
               <Button size="sm" variant="secondary" onClick={() => setQuickRange('week')}>
-                7 Days
+                7 days
               </Button>
             </Toolbar>
-          </div>
 
           {entries.length === 0 ? (
-            <EmptyState
+            <Card>
+              <EmptyState
               icon={Clock}
               title="No timesheet entries found"
               description="Employees can reply to TimeBot on Telegram or log an entry directly here."
             />
+            </Card>
           ) : (
             <TableContainer>
-              <table className={table.table}>
+              <table className={cn(table.table, 'hidden md:table')}>
                 <thead className={table.thead}>
                   <tr>
                     <th className={table.th}>Date</th>
@@ -463,34 +510,60 @@ export const TimesheetsPage: React.FC = () => {
                         <IconButton
                           icon={Trash2}
                           label={`Delete entry ${entry.id}`}
-                          onClick={() => handleDeleteEntry(entry.id)}
+                          onClick={() => setPendingDelete(entry)}
                         />
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+
+              {/* Stacked rows below md */}
+              <ul className="md:hidden divide-y divide-line">
+                {entries.map((entry) => (
+                  <li key={entry.id} className="p-4 flex items-start gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-fg break-words">{entry.clientName}</p>
+                      <p className="text-sm text-fg-muted whitespace-pre-wrap break-words mt-0.5">{entry.activity}</p>
+                      <p className="text-xs text-fg-subtle mt-1">
+                        {entry.employeeName} · {entry.workDate} · {entry.durationRaw}
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <Badge tone={statusTone(entry.status)}>{entry.status}</Badge>
+                      <IconButton
+                        icon={Trash2}
+                        label={`Delete entry ${entry.id}`}
+                        onClick={() => setPendingDelete(entry)}
+                        className="-mr-2"
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </TableContainer>
           )}
-        </Card>
+        </div>
       )}
 
       {activeTab === 'profiles' && isPrivileged && (
-        <Card>
+        <>
           {profiles.length === 0 ? (
+            <Card>
             <EmptyState
               icon={Users}
               title="No Telegram profiles registered yet"
               description="Ask employees to message /start to your Telegram bot to register."
             />
+            </Card>
           ) : (
             <TableContainer>
-              <table className={table.table}>
+              <table className={cn(table.table, 'hidden md:table')}>
                 <thead className={table.thead}>
                   <tr>
-                    <th className={table.th}>Telegram Name</th>
+                    <th className={table.th}>Telegram name</th>
                     <th className={table.th}>Telegram ID</th>
-                    <th className={table.th}>Linked PowerGrip Employee</th>
+                    <th className={table.th}>Linked employee</th>
                     <th className={table.th}>Status</th>
                     <th className={table.th}>Action</th>
                   </tr>
@@ -502,24 +575,12 @@ export const TimesheetsPage: React.FC = () => {
                         <div className="font-medium text-fg">{p.fullName}</div>
                         <div className="text-xs text-fg-subtle">
                           {p.username ? `@${p.username}` : 'No username'}
-                          {p.isAdmin ? ' · Bot Admin' : ''}
+                          {p.isAdmin ? ' · Bot admin' : ''}
                         </div>
                       </td>
                       <td className={table.td}>{p.telegramId}</td>
                       <td className={table.td}>
-                        <Select
-                          aria-label={`Link employee for ${p.fullName}`}
-                          value={p.employeeId || ''}
-                          onChange={(e) => handleLinkEmployee(p.telegramId, e.target.value)}
-                          className="w-56"
-                        >
-                          <option value="">Unlinked</option>
-                          {employees.map((emp) => (
-                            <option key={emp.id} value={emp.id}>
-                              {emp.firstName} {emp.lastName} ({emp.email})
-                            </option>
-                          ))}
-                        </Select>
+                        {employeeSelect(p, 'w-56')}
                       </td>
                       <td className={table.td}>
                         <Badge tone={p.isActive ? 'success' : 'danger'}>
@@ -540,15 +601,37 @@ export const TimesheetsPage: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+
+              {/* Stacked rows below md */}
+              <ul className="md:hidden divide-y divide-line">
+                {profiles.map((p) => (
+                  <li key={p.telegramId} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-fg break-words">{p.fullName}</p>
+                        <p className="text-xs text-fg-subtle break-words">
+                          {p.username ? `@${p.username}` : 'No username'} · {p.telegramId}
+                          {p.isAdmin ? ' · Bot admin' : ''}
+                        </p>
+                      </div>
+                      <Badge tone={p.isActive ? 'success' : 'danger'}>{p.isActive ? 'Active' : 'Inactive'}</Badge>
+                    </div>
+                    {employeeSelect(p, 'w-full')}
+                    <Button fullWidth icon={p.isActive ? UserX : UserCheck} onClick={() => handleToggleProfile(p)}>
+                      {p.isActive ? 'Deactivate' : 'Approve'}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
             </TableContainer>
           )}
-        </Card>
+        </>
       )}
 
       <Modal
         open={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
-        title="Log Timesheet Entry"
+        title="Log timesheet entry"
         description="Record a work entry directly in PowerGrip."
         icon={Clock}
         busy={isSaving}
@@ -557,14 +640,14 @@ export const TimesheetsPage: React.FC = () => {
             <Button variant="secondary" onClick={() => setIsCreateOpen(false)} disabled={isSaving}>
               Cancel
             </Button>
-            <Button type="submit" form="create-timesheet-form" loading={isSaving}>
-              Save Entry
+            <Button type="submit" variant="primary" form="create-timesheet-form" loading={isSaving}>
+              Save entry
             </Button>
           </>
         }
       >
         <form id="create-timesheet-form" onSubmit={handleCreateEntry} className="space-y-4">
-          <Field label="Work Date" required>
+          <Field label="Work date" required>
             {({ id }) => (
               <Input
                 id={id}
@@ -624,6 +707,36 @@ export const TimesheetsPage: React.FC = () => {
             </Field>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        title="Delete timesheet entry"
+        description="This action permanently removes the logged entry."
+        icon={Trash2}
+        size="sm"
+        busy={isDeleting}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPendingDelete(null)} disabled={isDeleting}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={handleConfirmDelete} loading={isDeleting}>
+              Delete entry
+            </Button>
+          </>
+        }
+      >
+        {pendingDelete && (
+          <div className="space-y-2 text-sm text-fg-muted">
+            <p>
+              Delete entry <span className="font-medium text-fg">#{pendingDelete.id}</span> for{' '}
+              <span className="font-medium text-fg">{pendingDelete.clientName}</span> ({pendingDelete.workDate})?
+            </p>
+            <p className="text-xs text-fg-subtle whitespace-pre-wrap">{pendingDelete.activity}</p>
+          </div>
+        )}
       </Modal>
     </div>
   );

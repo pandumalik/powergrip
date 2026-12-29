@@ -35,16 +35,25 @@
     --line-strong: 214 204 180;
     --fg: 28 25 23;
     --fg-muted: 68 64 60;
-    --fg-subtle: 107 100 92;
-    --success: 21 128 61;
-    --warning: 180 83 9;
+    --fg-subtle: 92 86 79;
+    --success: 22 101 52;
+    --warning: 146 64 14;
     --danger: 190 18 60;
-    --info: 29 78 216;
+    --info: 30 64 175;
     --accent: 109 40 217;
-    --primary-fg: 21 128 61;
+    --primary-fg: 22 101 52;
     --on-primary: 5 22 12;
     --ring: 22 163 74;
     --overlay: 28 25 23;
+
+    /* Frosted glass + the colored mesh behind it (brand blob follows the tenant color) */
+    --glass-fill: 255 255 255;
+    --glass-alpha: 0.72;
+    --glass-line: rgb(255 255 255 / 0.5);
+    --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.08);
+    --mesh-brand: 0.2;
+    --mesh-info: 96 165 250 / 0.22;
+    --mesh-accent: 167 139 250 / 0.2;
     color-scheme: light;
   }
 
@@ -58,7 +67,7 @@
     --line-strong: 58 70 92;
     --fg: 241 245 249;
     --fg-muted: 176 188 204;
-    --fg-subtle: 134 148 168;
+    --fg-subtle: 156 168 186;
     --success: 74 222 128;
     --warning: 251 191 36;
     --danger: 248 113 113;
@@ -68,6 +77,13 @@
     --on-primary: 5 22 12;
     --ring: 74 222 128;
     --overlay: 2 6 12;
+
+    --glass-fill: 24 24 27;
+    --glass-line: rgb(255 255 255 / 0.12);
+    --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.36);
+    --mesh-brand: 0.16;
+    --mesh-info: 59 130 246 / 0.2;
+    --mesh-accent: 139 92 246 / 0.18;
     color-scheme: dark;
   }
 
@@ -80,6 +96,19 @@
     font-size: 14px;
     line-height: 1.5;
     overflow-x: hidden;
+  }
+
+  /* Fixed backdrop: glass is invisible over a flat color. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(50rem 40rem at 0% 0%, rgb(var(--color-brand-500) / var(--mesh-brand)), transparent 70%),
+      radial-gradient(55rem 45rem at 100% 15%, rgb(var(--mesh-info)), transparent 70%),
+      radial-gradient(50rem 40rem at 45% 100%, rgb(var(--mesh-accent)), transparent 70%);
   }
 
   /* Visible keyboard focus everywhere; mouse clicks don't show it. */
@@ -114,5 +143,45 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+@layer components {
+  /* Frosted pane: fill + blur + hairline + soft shadow. Top-level surfaces only. */
+  .glass {
+    background-color: rgb(var(--glass-fill) / var(--glass-alpha));
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid var(--glass-line);
+    box-shadow: var(--glass-shadow);
+  }
+
+  /* Brand tint for a selected pane, painted over the glass fill. */
+  .glass-selected {
+    background-image: linear-gradient(rgb(var(--color-brand-500) / 0.1), rgb(var(--color-brand-500) / 0.1));
+  }
+}
+
+/* Browsers break nested blur, so an inner pane keeps only its fill. */
+.glass .glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Room for the fixed selection bar on phones. */
+@media (max-width: 767px) {
+  main:has([data-bulk-bar]) {
+    padding-bottom: 9rem;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-alpha: 0.95;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-alpha: 0.95;
   }
 }

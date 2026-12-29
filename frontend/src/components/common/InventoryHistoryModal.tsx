@@ -122,7 +122,7 @@ export const InventoryHistoryModal: React.FC<InventoryHistoryModalProps> = ({
                   aria-pressed={active}
                   onClick={() => setFilterType(type)}
                   className={cn(
-                    'h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap border transition-colors duration-150 cursor-pointer',
+                    'h-10 sm:h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap border transition-colors duration-150 cursor-pointer',
                     active
                       ? 'bg-brand-500/10 text-primary-fg border-brand-500/25'
                       : 'bg-surface text-fg-muted border-line hover:bg-surface-2',

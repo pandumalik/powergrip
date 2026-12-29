@@ -23,12 +23,12 @@ export const StatCard: React.FC<StatCardProps> = ({ label, value, detail, icon: 
       {detail && <p className="mt-1 text-xs text-fg-subtle truncate">{detail}</p>}
     </>
   );
-  const base = 'block w-full text-left rounded-xl border border-line bg-surface shadow-card p-4';
+  const base = 'block w-full text-left glass rounded-2xl p-4';
   return onClick ? (
     <button
       type="button"
       onClick={onClick}
-      className={cn(base, 'transition-colors duration-150 hover:border-line-strong hover:bg-surface-2/40 cursor-pointer', className)}
+      className={cn(base, 'transition-colors duration-150 hover:border-line-strong cursor-pointer', className)}
     >
       {body}
     </button>

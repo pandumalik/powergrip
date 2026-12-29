@@ -276,7 +276,7 @@ export const ProjectsPage: React.FC = () => {
             const isSelected = selectedIds.includes(project.id);
             return (
               <li key={project.id}>
-                <Card className={cn('p-4', isSelected && 'border-brand-500/50 bg-brand-500/5')}>
+                <Card className={cn('p-4', isSelected && 'border-brand-500/50 glass-selected')}>
                   <div className="flex items-start gap-3">
                     {canSelect && (
                       <Checkbox
@@ -289,7 +289,7 @@ export const ProjectsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setEditingProject(project)}
-                      className="flex-1 min-w-0 text-left cursor-pointer"
+                      className="flex-1 min-w-0 min-h-10 text-left cursor-pointer"
                     >
                       <span className="block text-sm font-medium text-fg truncate">{project.name}</span>
                       <span className="block text-xs text-fg-subtle truncate">

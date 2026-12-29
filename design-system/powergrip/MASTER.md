@@ -3,7 +3,7 @@
 Source of truth for the PowerGrip web UI. Page-specific overrides go in `pages/<page>.md`; none exist yet.
 
 Derived from the `ui-ux-pro-max` design-system search ("enterprise privileged access governance admin dashboard", density 8, variance 3, motion 2):
-**Minimalism & Swiss style**, dark slate with a green accent for actions and status, data-dense but scannable. Two deliberate deviations from the raw output:
+**Frosted glass over a soft color mesh**, dark slate with a green accent for actions and status, data-dense but scannable. Two deliberate deviations from the raw output:
 - **Headings use Fira Sans, not Fira Code.** Monospace is only for machine values: IPs, asset tags, IDs, JSON.
 - **The brand green comes from the tenant config** and is not hardcoded. The warm "bone" light theme is kept from the existing brand.
 
@@ -22,7 +22,9 @@ Never use raw hex, `slate-*`, `gray-*`, `zinc-*` or `stone-*` classes, and never
 | Purpose | Class |
 |---|---|
 | Page background | `bg-canvas` |
-| Card / panel | `bg-surface` |
+| Card, panel, table, modal, navbar, sidebar | `glass` (fill, blur, hairline and shadow in one class); selected: add `glass-selected` |
+| Buttons and inputs inside a pane | `bg-surface/60` |
+| Popovers inside a pane | `bg-surface` (opaque; never a second blur) |
 | Inset, input wells, table header, hover rows | `bg-surface-2` (hover rows `bg-surface-2/50`) |
 | Pressed / avatar fill | `bg-surface-3` |
 | Borders and dividers | `border-line` (default `border`); stronger `border-line-strong` |
@@ -46,8 +48,9 @@ Status meaning: **success** for active/approved/healthy, **warning** for pending
 - Page: the header comes from `<PageHeader>`; sections are separated by `space-y-6`.
 - Cards: `<Card>` with `p-4 sm:p-5` (CardBody). Grid gaps `gap-4` (dense lists `gap-3`).
 - Stat rows: `grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4`.
-- Radius: `rounded-xl` cards/modals, `rounded-lg` controls/buttons, `rounded-md` badges, `rounded-full` avatars.
-- Shadows: `shadow-card` only. No glows, gradients, glassmorphism or `backdrop-blur` decorations.
+- Radius: `rounded-2xl` glass panes, `rounded-lg` controls/buttons, `rounded-md` badges, `rounded-full` avatars.
+- Glass: use the `glass` class, never raw `backdrop-blur-*`. Do not nest panes, and never animate blur. The mesh lives on `body::before`, so page roots must not set `bg-canvas`.
+- Transparency falls back to 95% opaque for `prefers-reduced-transparency` and browsers without `backdrop-filter`. No glows or other gradients.
 
 ## Responsive rules (mobile-first; test at 375, 768, 1024, 1440)
 

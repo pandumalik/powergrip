@@ -14,6 +14,7 @@ import { InventoriesPage } from '@/pages/InventoriesPage';
 import { AccessManagementPage } from '@/pages/AccessManagementPage';
 import { OrgHierarchyPage } from '@/pages/OrgHierarchyPage';
 import { TimesheetsPage } from '@/pages/TimesheetsPage';
+import { MonitoringPage } from '@/pages/MonitoringPage';
 import { formatTabHash, parseTabFromHash } from '@/utils/nav';
 
 /** Only the active page is mounted, so each tab fetches fresh data when opened. */
@@ -33,6 +34,8 @@ const ActivePage: React.FC<{ tab: NavTab; setActiveTab: (t: NavTab) => void }> =
       return <OrgHierarchyPage />;
     case 'timesheets':
       return <TimesheetsPage />;
+    case 'monitoring':
+      return <MonitoringPage />;
   }
 };
 

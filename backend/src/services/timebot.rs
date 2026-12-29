@@ -24,6 +24,13 @@ pub struct BlastReport {
     pub failed: usize,
 }
 
+#[derive(Debug)]
+pub struct RecapReport {
+    pub path: PathBuf,
+    pub sent: usize,
+    pub failed: usize,
+}
+
 // ============================================================================
 // PostgreSQL Repository Functions
 // ============================================================================
@@ -396,16 +403,42 @@ pub async fn list_entries_for_telegram_on_date(
     telegram_id: i64,
     work_date: NaiveDate,
 ) -> Result<Vec<TimesheetEntry>, sqlx::Error> {
-    let date_str = work_date.format("%Y-%m-%d").to_string();
-    query_entries(
-        pool,
-        &TimesheetFilter {
-            from_date: Some(date_str.clone()),
-            to_date: Some(date_str),
-            telegram_id: Some(telegram_id),
-            ..Default::default()
-        },
+    sqlx::query_as::<_, TimesheetEntry>(
+        r#"
+        SELECT
+            t.id,
+            t.telegram_id,
+            COALESCE(t.employee_id, tp.employee_id) AS employee_id,
+            COALESCE(
+                NULLIF(TRIM(e.first_name || ' ' || e.last_name), ''),
+                tp.full_name,
+                'Unknown'
+            ) AS employee_name,
+            tp.username AS employee_username,
+            t.work_date,
+            t.client_name,
+            t.activity,
+            t.duration_raw,
+            t.duration_minutes,
+            t.status,
+            t.created_at
+        FROM timesheet_entries t
+        LEFT JOIN telegram_profiles tp ON tp.telegram_id = t.telegram_id
+        LEFT JOIN employees e ON e.id = COALESCE(t.employee_id, tp.employee_id)
+        WHERE t.work_date = $1
+          AND (
+              t.telegram_id = $2
+              OR t.employee_id = (
+                  SELECT employee_id FROM telegram_profiles
+                  WHERE telegram_id = $2 AND employee_id IS NOT NULL
+              )
+          )
+        ORDER BY t.id ASC
+        "#,
     )
+    .bind(work_date)
+    .bind(telegram_id)
+    .fetch_all(pool)
     .await
 }
 
@@ -587,7 +620,7 @@ pub async fn send_eod_recap(
     bot: &Bot,
     pool: &PgPool,
     config: &AppConfig,
-) -> Result<PathBuf, String> {
+) -> Result<RecapReport, String> {
     let today = config.timebot_today();
     let targets = config.timebot_recap_targets();
     send_eod_recap_to_targets(bot, pool, config, today, &targets).await
@@ -599,7 +632,7 @@ pub async fn send_eod_recap_to_targets(
     config: &AppConfig,
     date: NaiveDate,
     targets: &[i64],
-) -> Result<PathBuf, String> {
+) -> Result<RecapReport, String> {
     let date_str = date.format("%Y-%m-%d").to_string();
     let entries = query_entries(
         pool,
@@ -643,18 +676,29 @@ pub async fn send_eod_recap_to_targets(
         summary.push_str(&format!("\nNot submitted: {names}"));
     }
 
+    let mut sent = 0usize;
+    let mut failed = 0usize;
+
     for &target_id in targets {
         let doc = InputFile::file(&xlsx_path);
-        if let Err(err) = bot
+        match bot
             .send_document(ChatId(target_id), doc)
             .caption(summary.clone())
             .await
         {
-            tracing::warn!(target_id, error = %err, "Failed to send EOD Excel recap");
+            Ok(_) => sent += 1,
+            Err(err) => {
+                tracing::warn!(target_id, error = %err, "Failed to send EOD Excel recap");
+                failed += 1;
+            }
         }
     }
 
-    Ok(xlsx_path)
+    Ok(RecapReport {
+        path: xlsx_path,
+        sent,
+        failed,
+    })
 }
 
 // ============================================================================
@@ -765,7 +809,12 @@ async fn start_scheduler(bot: Bot, state: AppState) -> Result<JobScheduler, Stri
             Box::pin(async move {
                 tracing::info!("Running scheduled TimeBot EOD Excel recap");
                 match send_eod_recap(&b, &st.pool, &st.config).await {
-                    Ok(path) => tracing::info!(path = %path.display(), "Scheduled EOD recap sent"),
+                    Ok(report) => tracing::info!(
+                        path = %report.path.display(),
+                        sent = report.sent,
+                        failed = report.failed,
+                        "Scheduled EOD recap finished"
+                    ),
                     Err(err) => tracing::error!("Scheduled EOD recap failed: {}", err),
                 }
             })
@@ -1098,10 +1147,16 @@ async fn handle_command(
                 None => state.config.timebot_today(),
             };
 
-            let path =
+            let report =
                 send_eod_recap_to_targets(bot, &state.pool, &state.config, date, &[chat_id])
                     .await?;
-            tracing::info!(path = %path.display(), date = %date, "Manual TimeBot recap sent");
+            tracing::info!(
+                path = %report.path.display(),
+                date = %date,
+                sent = report.sent,
+                failed = report.failed,
+                "Manual TimeBot recap sent"
+            );
         }
 
         "/blast" => {
