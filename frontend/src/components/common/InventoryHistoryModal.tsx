@@ -111,7 +111,7 @@ export const InventoryHistoryModal: React.FC<InventoryHistoryModalProps> = ({
           <div
             role="group"
             aria-label="Filter events"
-            className="flex gap-1.5 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap"
+            className="flex gap-1.5 scroll-strip -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap"
           >
             {FILTERS.map((type) => {
               const active = filterType === type;

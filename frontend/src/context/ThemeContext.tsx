@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { usePreferences } from '@/context/PreferencesContext';
 
 export type Theme = 'dark' | 'light' | 'system';
 
@@ -11,16 +12,6 @@ interface ThemeContextType {
 
 const VALID_THEMES = new Set<Theme>(['dark', 'light', 'system']);
 
-function readSavedTheme(): Theme {
-  try {
-    const saved = localStorage.getItem('powergrip_theme') || localStorage.getItem('vcams_theme');
-    if (saved && VALID_THEMES.has(saved as Theme)) return saved as Theme;
-  } catch {
-    /* storage unavailable */
-  }
-  return 'dark';
-}
-
 function resolveDark(theme: Theme): boolean {
   if (theme === 'system') {
     return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -31,7 +22,8 @@ function resolveDark(theme: Theme): boolean {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<Theme>(readSavedTheme);
+  const { preferences, updatePreferences } = usePreferences();
+  const theme = VALID_THEMES.has(preferences.theme as Theme) ? (preferences.theme as Theme) : 'dark';
   const [isDark, setIsDark] = useState<boolean>(() => resolveDark(theme));
 
   useEffect(() => {
@@ -61,14 +53,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return undefined;
   }, [theme]);
 
-  const setTheme = useCallback((newTheme: Theme) => {
-    setThemeState(newTheme);
-    try {
-      localStorage.setItem('powergrip_theme', newTheme);
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
+  const setTheme = useCallback((next: Theme) => updatePreferences({ theme: next }), [updatePreferences]);
 
   const toggleTheme = useCallback(() => {
     setTheme(isDark ? 'light' : 'dark');

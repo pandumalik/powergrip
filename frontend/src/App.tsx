@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { PreferencesProvider, usePreferences } from '@/context/PreferencesContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { TenantConfigProvider, useTenantConfig } from '@/context/TenantConfigContext';
-import { Sidebar, NavTab, NAV_ITEMS } from '@/components/layout/Sidebar';
+import { Sidebar, NavTab, NAV_ITEMS, SETTINGS_ITEM } from '@/components/layout/Sidebar';
+import { BottomNav } from '@/components/layout/BottomNav';
 import { Navbar } from '@/components/layout/Navbar';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { LoginPage } from '@/pages/LoginPage';
@@ -15,10 +17,16 @@ import { AccessManagementPage } from '@/pages/AccessManagementPage';
 import { OrgHierarchyPage } from '@/pages/OrgHierarchyPage';
 import { TimesheetsPage } from '@/pages/TimesheetsPage';
 import { MonitoringPage } from '@/pages/MonitoringPage';
-import { formatTabHash, parseTabFromHash } from '@/utils/nav';
+import { SettingsPage } from '@/pages/SettingsPage';
+import { formatTabHash, normalizeNavOrder, parseTabFromHash, type PageTab } from '@/utils/nav';
 
 /** Only the active page is mounted, so each tab fetches fresh data when opened. */
-const ActivePage: React.FC<{ tab: NavTab; setActiveTab: (t: NavTab) => void }> = ({ tab, setActiveTab }) => {
+const ActivePage: React.FC<{
+  tab: NavTab;
+  setActiveTab: (t: NavTab) => void;
+  navOrder: PageTab[];
+  setNavOrder: (order: PageTab[]) => void;
+}> = ({ tab, setActiveTab, navOrder, setNavOrder }) => {
   switch (tab) {
     case 'dashboard':
       return <DashboardPage setActiveTab={setActiveTab} />;
@@ -36,15 +44,18 @@ const ActivePage: React.FC<{ tab: NavTab; setActiveTab: (t: NavTab) => void }> =
       return <TimesheetsPage />;
     case 'monitoring':
       return <MonitoringPage />;
+    case 'settings':
+      return <SettingsPage navOrder={navOrder} setNavOrder={setNavOrder} />;
   }
 };
 
 const MainLayout: React.FC = () => {
   const { status, isAuthenticated, sessionKey } = useAuth();
+  const { preferences, updatePreferences } = usePreferences();
+  const navOrder = useMemo(() => normalizeNavOrder(preferences.navOrder), [preferences.navOrder]);
+  const setNavOrder = useCallback((order: PageTab[]) => updatePreferences({ navOrder: order }), [updatePreferences]);
   const { config } = useTenantConfig();
   const [activeTab, setActiveTabState] = useState<NavTab>(() => parseTabFromHash(window.location.hash));
-  const [navOpen, setNavOpen] = useState(false);
-  const closeNav = useCallback(() => setNavOpen(false), []);
   const wasAuthenticatedRef = useRef(isAuthenticated);
 
   const setActiveTab = useCallback((tab: NavTab) => {
@@ -75,7 +86,7 @@ const MainLayout: React.FC = () => {
     wasAuthenticatedRef.current = isAuthenticated;
   }, [isAuthenticated]);
 
-  const title = NAV_ITEMS.find((item) => item.id === activeTab)?.label ?? '';
+  const title = [...NAV_ITEMS, SETTINGS_ITEM].find((item) => item.id === activeTab)?.label ?? '';
 
   useEffect(() => {
     const appName = config.appName || 'PowerGrip';
@@ -86,7 +97,8 @@ const MainLayout: React.FC = () => {
     }
   }, [title, config.appName, isAuthenticated]);
 
-  useEffect(() => {
+  // Before paint, so the new page never flashes at the old scroll position.
+  useLayoutEffect(() => {
     if (isAuthenticated) {
       window.scrollTo(0, 0);
     }
@@ -114,32 +126,36 @@ const MainLayout: React.FC = () => {
         Skip to main content
       </a>
 
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} open={navOpen} onClose={closeNav} />
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <Navbar title={title} navOpen={navOpen} onOpenNav={() => setNavOpen(true)} />
+        <Navbar title={title} />
 
         {/* Keyed by session so no page state survives a logout */}
-        <main id="main-content" key={sessionKey} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <main id="main-content" key={sessionKey} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 lg:pb-8">
           <ErrorBoundary resetKey={`${sessionKey}:${activeTab}`}>
-            <ActivePage tab={activeTab} setActiveTab={setActiveTab} />
+            <ActivePage tab={activeTab} setActiveTab={setActiveTab} navOrder={navOrder} setNavOrder={setNavOrder} />
           </ErrorBoundary>
         </main>
       </div>
+
+      <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} order={navOrder} />
     </div>
   );
 };
 
 export const App: React.FC = () => {
   return (
-    <TenantConfigProvider>
-      <ThemeProvider>
-        <AuthProvider>
-          <ErrorBoundary>
-            <MainLayout />
-          </ErrorBoundary>
-        </AuthProvider>
-      </ThemeProvider>
-    </TenantConfigProvider>
+    <AuthProvider>
+      <PreferencesProvider>
+        <TenantConfigProvider>
+          <ThemeProvider>
+            <ErrorBoundary>
+              <MainLayout />
+            </ErrorBoundary>
+          </ThemeProvider>
+        </TenantConfigProvider>
+      </PreferencesProvider>
+    </AuthProvider>
   );
 };

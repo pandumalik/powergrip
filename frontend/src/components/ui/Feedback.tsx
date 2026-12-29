@@ -68,7 +68,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ icon: Icon, title, descr
 );
 
 export const LoadingState: React.FC<{ label?: string; className?: string }> = ({ label = 'Loading…', className }) => (
-  <div role="status" className={cn('flex items-center justify-center gap-2 py-12 text-sm text-fg-subtle', className)}>
+  <div role="status" className={cn('fade-in-late flex items-center justify-center gap-2 py-12 text-sm text-fg-subtle', className)}>
     <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
     {label}
   </div>

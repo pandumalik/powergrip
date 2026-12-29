@@ -60,7 +60,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
   };
 
   return (
-    <div role="tablist" aria-label={label} className="flex gap-1 border-b border-line overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+    <div role="tablist" aria-label={label} className="flex gap-1 border-b border-line scroll-strip -mx-4 px-4 sm:mx-0 sm:px-0">
       {items.map(({ id, label: text, icon: Icon, count }, index) => {
         const active = id === value;
         return (
@@ -77,7 +77,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
             onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
               'relative inline-flex items-center gap-2 h-10 px-3 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors',
-              'after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full',
+              'after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full',
               active ? 'text-fg after:bg-primary' : 'text-fg-subtle hover:text-fg-muted after:bg-transparent',
             )}
           >

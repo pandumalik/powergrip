@@ -104,7 +104,7 @@ export function FilterChips<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex gap-1.5 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
+    <div role="group" aria-label={label} className="flex gap-1.5 scroll-strip -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
       {options.map(({ value: v, label: text }) => {
         const active = v === value;
         return (

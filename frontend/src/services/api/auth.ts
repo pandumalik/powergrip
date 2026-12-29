@@ -1,5 +1,6 @@
 import { request } from '../http';
 import type { AuthResponse, AuthUser } from '@/types';
+import type { Preferences } from '@/utils/preferences';
 
 export interface AuthConfig {
   googleClientId: string | null;
@@ -30,5 +31,10 @@ export const authApi = {
 
   me(signal?: AbortSignal): Promise<AuthUser> {
     return request<AuthUser>('/auth/me', { signal });
+  },
+
+  /** Saves only the given settings. `keepalive` lets it finish while the page closes. */
+  savePreferences(changes: Preferences): Promise<Preferences> {
+    return request<Preferences>('/auth/me/preferences', { method: 'PATCH', json: changes, keepalive: true });
   },
 };

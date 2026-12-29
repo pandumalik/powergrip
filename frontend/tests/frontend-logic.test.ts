@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { getRolePermissions, normalizeRole } from '../src/utils/permissions.ts';
-import { formatTabHash, parseTabFromHash } from '../src/utils/nav.ts';
+import { DEFAULT_NAV_ORDER, formatTabHash, moveItem, normalizeNavOrder, parseTabFromHash } from '../src/utils/nav.ts';
 import { splitCommaTags, withPendingTag } from '../src/components/projects/tags.ts';
 import {
   accessLevelTone,
@@ -12,6 +12,8 @@ import {
   isAccessLevel,
 } from '../src/components/access/grantUtils.ts';
 import { needsAttention, serverHealth, serviceAddress } from '../src/utils/monitoring.ts';
+import { brandPalette, contrast } from '../src/utils/palette.ts';
+import { applyOverrides, mergeOverrides } from '../src/utils/preferences.ts';
 import type { AccessGrant } from '../src/types/index.ts';
 
 describe('permissions', () => {
@@ -51,6 +53,7 @@ describe('nav hash parsing', () => {
     assert.equal(parseTabFromHash('#access'), 'access');
     assert.equal(parseTabFromHash('#/EMPLOYEES?foo=bar'), 'employees');
     assert.equal(parseTabFromHash('#/timesheets'), 'timesheets');
+    assert.equal(parseTabFromHash('#/settings'), 'settings');
     assert.equal(parseTabFromHash(''), 'dashboard');
     assert.equal(parseTabFromHash('#/unknown-route'), 'dashboard');
   });
@@ -164,5 +167,62 @@ describe('monitoring helpers', () => {
     assert.equal(serviceAddress('10.0.0.5', { port: 5432, path: '', https: false }), '10.0.0.5:5432');
     assert.equal(serviceAddress('10.0.0.5', { port: 80, path: '/health', https: false }), 'http://10.0.0.5:80/health');
     assert.equal(serviceAddress('::1', { port: 443, path: '/', https: true }), 'https://[::1]:443/');
+  });
+});
+
+describe('brand palette', () => {
+  const presets = ['#22c55e', '#2563eb', '#06b6d4', '#8b5cf6', '#f59e0b', '#f43f5e'];
+
+  it('keeps labels and brand text readable for any primary color', () => {
+    for (const hex of [...presets, '#000000', '#ffffff', '#ffff00', '#0000ff', '#777777']) {
+      const p = brandPalette(hex);
+      assert.ok(contrast(p.primary, p.onPrimary) >= 4.5, `${hex} label`);
+      assert.ok(contrast(p.hover, p.onPrimary) >= 4.5, `${hex} hover label`);
+      assert.ok(contrast(p.textOnLight, '249 246 238') >= 4.5, `${hex} on light`);
+      assert.ok(contrast(p.textOnDark, '11 15 23') >= 4.5, `${hex} on dark`);
+    }
+  });
+
+  it('falls back to the default green on an incomplete hex value', () => {
+    assert.deepEqual(brandPalette('#22c'), brandPalette('#2222cc'));
+    assert.deepEqual(brandPalette('#22c5'), brandPalette('#22c55e'));
+  });
+});
+
+describe('menu order', () => {
+  it('repairs a stored order', () => {
+    assert.deepEqual(normalizeNavOrder(null), DEFAULT_NAV_ORDER);
+    const fixed = normalizeNavOrder(['monitoring', 'gone', 'monitoring', 'settings', 3, 'clients']);
+    assert.deepEqual(fixed.slice(0, 3), ['monitoring', 'clients', 'dashboard']);
+    assert.deepEqual([...fixed].sort(), [...DEFAULT_NAV_ORDER].sort());
+  });
+
+  it('moves an item and ignores moves past the ends', () => {
+    const list = ['a', 'b', 'c'];
+    assert.deepEqual(moveItem(list, 2, 0), ['c', 'a', 'b']);
+    assert.deepEqual(moveItem(list, 0, 1), ['b', 'a', 'c']);
+    assert.equal(moveItem(list, 0, -1), list);
+    assert.equal(moveItem(list, 2, 3), list);
+  });
+});
+
+describe('saved preferences', () => {
+  const defaults = { appName: 'PowerGrip', branding: { primaryColor: '#22c55e', logoText: 'P' } };
+
+  it('lays valid saved values over the defaults and ignores the rest', () => {
+    assert.deepEqual(applyOverrides(defaults, { branding: { primaryColor: '#000000' } }), {
+      appName: 'PowerGrip',
+      branding: { primaryColor: '#000000', logoText: 'P' },
+    });
+    for (const bad of [null, 'x', [], { appName: 5, branding: 'red', extra: 1 }, { branding: { primaryColor: null } }]) {
+      assert.deepEqual(applyOverrides(defaults, bad), defaults);
+    }
+  });
+
+  it('merges changes without touching other groups', () => {
+    assert.deepEqual(mergeOverrides({ appName: 'A', branding: { x: 1 } }, { branding: { y: 2 } }), {
+      appName: 'A',
+      branding: { x: 1, y: 2 },
+    });
   });
 });

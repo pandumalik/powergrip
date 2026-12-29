@@ -5,7 +5,7 @@ Source of truth for the PowerGrip web UI. Page-specific overrides go in `pages/<
 Derived from the `ui-ux-pro-max` design-system search ("enterprise privileged access governance admin dashboard", density 8, variance 3, motion 2):
 **Frosted glass over a soft color mesh**, dark slate with a green accent for actions and status, data-dense but scannable. Two deliberate deviations from the raw output:
 - **Headings use Fira Sans, not Fira Code.** Monospace is only for machine values: IPs, asset tags, IDs, JSON.
-- **The brand green comes from the tenant config** and is not hardcoded. The warm "bone" light theme is kept from the existing brand.
+- **The brand green comes from the tenant config** and is not hardcoded. `utils/palette.ts` derives the rest from it: two analogous colors (±30° in OKLCH) for the background mesh, plus hover, label and text shades with at least 4.5:1 contrast. The warm "bone" light theme is kept from the existing brand.
 
 ## Implementation
 
@@ -56,6 +56,7 @@ Status meaning: **success** for active/approved/healthy, **warning** for pending
 
 - **No horizontal page scroll at 375px.** Use `min-w-0` on flex children that hold text, and `truncate` or `break-words` on long values.
 - **Tables:** wrap them in `<TableContainer>`; it scrolls horizontally inside the card, never the page. Below `md`, show a stacked card list instead (`md:hidden` list plus `hidden md:block` table) for primary data pages. Keep secondary columns out of the mobile card.
+- **Navigation:** the sidebar shows from `lg` up. Below that, `BottomNav` floats at the bottom: four pages plus More, icons only, with the label on the active item and a constant width. Each user picks the order in Settings > Menu. More opens a popover above the bar, as wide as the bar. The selection bar replaces it on phones.
 - Page actions wrap; on phones give the primary action priority and move secondary actions to icon buttons where sensible.
 - Filters: `<Toolbar>` stacks on phones; the search input is full width.
 - Modals: use `<Modal>`. It is a bottom sheet on phones and centered from `sm` up, with a sticky footer. Form grids are `grid-cols-1 sm:grid-cols-2`.
@@ -70,7 +71,7 @@ Status meaning: **success** for active/approved/healthy, **warning** for pending
 - Form controls use `<Field>` with a visible label; errors go next to the field via the `error` prop; page/modal-level errors use `<Alert tone="danger">`.
 - Loading uses `<LoadingState>` or `Button loading`. Empty uses `<EmptyState>` with a useful next action.
 - Decorative icons get `aria-hidden`. Checkboxes in tables need an `aria-label`.
-- Motion: 150–200ms color/opacity transitions only. No transform hover-lifts and no bouncing.
+- Motion: colors change in 150ms. Pages rise in and loaded panes fade in within 280ms (`index.css`, automatic for anything in `main`); the bottom navigation pill takes 300ms. Same ease-out curve everywhere, opacity and small moves only. No hover-lifts and no bouncing. Reduced-motion is respected.
 
 ## Content
 

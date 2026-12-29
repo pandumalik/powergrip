@@ -3,6 +3,8 @@ const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 
 export default {
   darkMode: 'class',
+  // Touch screens keep :hover on the last tapped element, which looked like a stuck selection.
+  future: { hoverOnlyWhenSupported: true },
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
@@ -12,16 +14,7 @@ export default {
       },
       colors: {
         brand: {
-          50: token('color-brand-50'),
-          100: token('color-brand-100'),
-          200: token('color-brand-200'),
-          300: token('color-brand-300'),
-          400: token('color-brand-400'),
           500: token('color-brand-500'),
-          600: token('color-brand-600'),
-          700: token('color-brand-700'),
-          800: token('color-brand-800'),
-          900: token('color-brand-900'),
         },
         // Semantic tokens (see src/index.css). Use these instead of slate-*/hex.
         canvas: token('canvas'),
@@ -43,7 +36,7 @@ export default {
         // fails WCAG AA contrast).
         primary: {
           DEFAULT: token('color-brand-500'),
-          hover: token('color-brand-600'),
+          hover: token('primary-hover'),
           fg: token('primary-fg'),
           on: token('on-primary'),
         },
@@ -57,6 +50,9 @@ export default {
       },
       borderColor: {
         DEFAULT: token('line'),
+      },
+      transitionTimingFunction: {
+        nav: 'cubic-bezier(0.2, 0, 0, 1)',
       },
       boxShadow: {
         card: '0 1px 2px 0 rgb(0 0 0 / 0.04)',

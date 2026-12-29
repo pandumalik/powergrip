@@ -1,14 +1,14 @@
 use axum::{
     extract::State,
     response::IntoResponse,
-    routing::{get, post},
+    routing::{get, patch, post},
     Json, Router,
 };
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::Row;
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::auth::{is_active_employment_status, issue_token, load_user, CurrentUser, Role};
@@ -41,11 +41,17 @@ pub struct AuthUser {
     pub avatar: String,
     pub hierarchy_path: Option<String>,
     pub auth_provider: String,
+    pub preferences: Value,
 }
 
-impl From<&CurrentUser> for AuthUser {
-    fn from(u: &CurrentUser) -> Self {
-        AuthUser {
+impl AuthUser {
+    async fn load(pool: &PgPool, u: &CurrentUser) -> Result<Self, AppError> {
+        let preferences = sqlx::query_scalar("SELECT preferences FROM user_preferences WHERE employee_id = $1")
+            .bind(u.id)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or_else(|| json!({}));
+        Ok(AuthUser {
             id: u.id.to_string(),
             name: u.name.clone(),
             email: u.email.clone(),
@@ -54,7 +60,8 @@ impl From<&CurrentUser> for AuthUser {
             avatar: u.avatar.clone().unwrap_or_default(),
             hierarchy_path: u.hierarchy_path.clone(),
             auth_provider: u.auth_provider.clone(),
-        }
+            preferences,
+        })
     }
 }
 
@@ -73,15 +80,66 @@ pub fn public_router() -> Router<AppState> {
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/auth/me", get(get_current_user))
+    Router::new()
+        .route("/auth/me", get(get_current_user))
+        .route("/auth/me/preferences", patch(update_preferences))
 }
 
 async fn auth_config(State(state): State<AppState>) -> impl IntoResponse {
     Json(json!({ "googleClientId": state.config.google_client_id }))
 }
 
-async fn get_current_user(user: CurrentUser) -> impl IntoResponse {
-    Json(AuthUser::from(&user))
+async fn get_current_user(State(pool): State<PgPool>, user: CurrentUser) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(AuthUser::load(&pool, &user).await?))
+}
+
+const MAX_PREFERENCES_BYTES: usize = 16 * 1024;
+
+/// Checks a partial update; `null` resets a setting.
+fn validate_preferences(changes: &Value) -> Result<(), AppError> {
+    let bad = |msg: &str| Err(AppError::BadRequest(msg.to_string()));
+    let Some(entries) = changes.as_object() else {
+        return bad("Preferences must be a JSON object.");
+    };
+    for (key, value) in entries {
+        let valid = value.is_null()
+            || match key.as_str() {
+                "theme" => matches!(value.as_str(), Some("dark" | "light" | "system")),
+                "navOrder" => value.as_array().is_some_and(|ids| ids.iter().all(Value::is_string)),
+                "config" => value.is_object(),
+                _ => return bad(&format!("Unknown preference: {key}.")),
+            };
+        if !valid {
+            return bad(&format!("Invalid value for preference: {key}."));
+        }
+    }
+    if changes.to_string().len() > MAX_PREFERENCES_BYTES {
+        return bad("Preferences are too large.");
+    }
+    Ok(())
+}
+
+/// Saves only the settings that were sent, so two devices changing different ones do not clash.
+async fn update_preferences(
+    State(pool): State<PgPool>,
+    user: CurrentUser,
+    Json(changes): Json<Value>,
+) -> Result<impl IntoResponse, AppError> {
+    validate_preferences(&changes)?;
+    let saved: Value = sqlx::query_scalar(
+        r#"
+        INSERT INTO user_preferences (employee_id, preferences) VALUES ($1, jsonb_strip_nulls($2))
+        ON CONFLICT (employee_id) DO UPDATE SET
+            preferences = jsonb_strip_nulls(user_preferences.preferences || $2),
+            updated_at = CURRENT_TIMESTAMP
+        RETURNING preferences
+        "#,
+    )
+    .bind(user.id)
+    .bind(&changes)
+    .fetch_one(&pool)
+    .await?;
+    Ok(Json(saved))
 }
 
 async fn find_employee_by_email(state: &AppState, email: &str) -> Result<Option<(Uuid, String)>, AppError> {
@@ -108,7 +166,8 @@ async fn finish_login(state: &AppState, employee_id: Uuid, provider: &str) -> Re
     let user = load_user(&state.pool, employee_id, provider).await?;
     let token = issue_token(state, employee_id, provider)?;
     tracing::info!("{} signed in via {} as {}", user.email, provider, user.role.as_str());
-    Ok(Json(AuthResponse { token, user: AuthUser::from(&user) }))
+    let user = AuthUser::load(&state.pool, &user).await?;
+    Ok(Json(AuthResponse { token, user }))
 }
 
 /// Decodes the payload of a JWT that was received directly from the issuer over a
@@ -402,6 +461,27 @@ async fn register_google_employee(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_preferences() {
+        for ok in [
+            json!({}),
+            json!({ "theme": "light", "navOrder": ["clients"], "config": { "appName": "X" } }),
+            json!({ "theme": null, "config": null }),
+        ] {
+            assert!(validate_preferences(&ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            json!([]),
+            json!({ "role": "Admin" }),
+            json!({ "theme": "pink" }),
+            json!({ "navOrder": [1] }),
+            json!({ "config": "x" }),
+            json!({ "config": { "appName": "x".repeat(MAX_PREFERENCES_BYTES) } }),
+        ] {
+            assert!(validate_preferences(&bad).is_err());
+        }
+    }
 
     #[test]
     fn extracts_highest_keycloak_role() {

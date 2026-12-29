@@ -1,3 +1,5 @@
+import type { Preferences } from '../utils/preferences';
+
 export type UserRole = 'Admin' | 'Manager' | 'Employee';
 
 /** Authenticated principal as returned by /auth/login, /auth/google and /auth/me. */
@@ -10,6 +12,7 @@ export interface AuthUser {
   avatar: string;
   hierarchyPath: string | null;
   authProvider: 'keycloak' | 'google';
+  preferences: Preferences;
 }
 
 export interface AuthResponse {

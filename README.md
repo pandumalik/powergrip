@@ -9,6 +9,7 @@ PowerGrip is an internal tool for a managed service provider (MSP) that runs inf
 - **Access:** just-in-time access requests to an asset, approved by someone else, time-limited, and fully audited.
 - **Timesheets:** daily work logs from the web page or the TimeBot Telegram bot (see [context/timebot.md](context/timebot.md)).
 - **Monitoring:** whether deployed services are up (PulseOps).
+- **Personal settings:** theme, menu order, colors and company details are saved per user in `user_preferences`, on top of the defaults in `frontend/public/app.config.json`.
 
 The question it answers: *who can access which asset, why, and until when?*
 
