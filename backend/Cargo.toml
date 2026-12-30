@@ -47,7 +47,7 @@ dotenvy = "0.15"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 aes-gcm = "0.10"
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.8"
 regex = "1"
 jsonwebtoken = "9"
