@@ -10,7 +10,7 @@ PowerGrip is an internal tool for a managed service provider (MSP) that runs inf
 - **Timesheets:** daily work logs from the web page or the TimeBot Telegram bot (see [context/timebot.md](context/timebot.md)).
 - **Monitoring:** whether deployed services are up (PulseOps).
 - **Telegram:** an Admin adds bots in Settings > Telegram and picks one for timesheets and one for monitoring (or the same); each user then enables their own private messages there.
-- **Personal settings:** theme, menu order and brand color are saved per user in `user_preferences`.
+- **Personal settings:** menu order and brand color are saved per user in `user_preferences`. The theme is kept per browser and follows the system until someone picks one.
 - **Company details:** the application name, tagline, company name and default color are shared by everyone. An Admin changes them in Settings (`tenant_config` table), on top of the defaults in `frontend/public/app.config.json`.
 
 The question it answers: *who can access which asset, why, and until when?*

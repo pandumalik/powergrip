@@ -2,10 +2,10 @@ export type NavTab = 'dashboard' | 'clients' | 'projects' | 'inventories' | 'acc
 
 const VALID_TABS = new Set<NavTab>(['dashboard', 'clients', 'projects', 'inventories', 'access', 'employees', 'timesheets', 'monitoring', 'settings']);
 
-/** Parses a location.hash such as "#/clients" or "#clients" into a valid NavTab. */
-export function parseTabFromHash(hash: string): NavTab {
+/** Parses a location.hash such as "#/clients" or "#clients" into a valid NavTab, or null when it names no page. */
+export function parseTabFromHash(hash: string): NavTab | null {
   const cleaned = hash.replace(/^#\/?/, '').split(/[?#]/)[0].trim().toLowerCase();
-  return VALID_TABS.has(cleaned as NavTab) ? (cleaned as NavTab) : 'dashboard';
+  return VALID_TABS.has(cleaned as NavTab) ? (cleaned as NavTab) : null;
 }
 
 export function formatTabHash(tab: NavTab): string {

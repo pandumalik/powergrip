@@ -200,7 +200,6 @@ fn validate_preferences(changes: &Value) -> Result<(), AppError> {
     for (key, value) in entries {
         let valid = value.is_null()
             || match key.as_str() {
-                "theme" => matches!(value.as_str(), Some("dark" | "light" | "system")),
                 "navOrder" => value
                     .as_array()
                     .is_some_and(|ids| ids.iter().all(Value::is_string)),
@@ -672,15 +671,15 @@ mod tests {
     fn validates_preferences() {
         for ok in [
             json!({}),
-            json!({ "theme": "light", "navOrder": ["clients"], "config": { "appName": "X" } }),
-            json!({ "theme": null, "config": null }),
+            json!({ "navOrder": ["clients"], "config": { "appName": "X" } }),
+            json!({ "config": null }),
         ] {
             assert!(validate_preferences(&ok).is_ok(), "{ok}");
         }
         for bad in [
             json!([]),
             json!({ "role": "Admin" }),
-            json!({ "theme": "pink" }),
+            json!({ "theme": "dark" }),
             json!({ "navOrder": [1] }),
             json!({ "config": "x" }),
             json!({ "config": { "appName": "x".repeat(MAX_PREFERENCES_BYTES) } }),

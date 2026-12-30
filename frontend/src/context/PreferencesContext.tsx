@@ -16,17 +16,11 @@ function readJson(key: string): unknown {
 
 /** Settings from before they were saved to the account, when each browser kept its own. */
 function takeBrowserSettings(userId: string): { found: Preferences; clear: () => void } {
-  const keys = ['powergrip_theme', 'powergrip_tenant_config', `powergrip_nav_order:${userId}`];
+  const keys = ['powergrip_tenant_config', `powergrip_nav_order:${userId}`];
   const found: Preferences = {};
-  try {
-    const theme = localStorage.getItem(keys[0]);
-    if (theme === 'dark' || theme === 'light' || theme === 'system') found.theme = theme;
-  } catch {
-    /* storage unavailable */
-  }
-  const config = readJson(keys[1]);
+  const config = readJson(keys[0]);
   if (config && typeof config === 'object' && !Array.isArray(config)) found.config = config as Record<string, unknown>;
-  const navOrder = readJson(keys[2]);
+  const navOrder = readJson(keys[1]);
   if (Array.isArray(navOrder)) found.navOrder = navOrder;
   return {
     found,

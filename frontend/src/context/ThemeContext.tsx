@@ -1,5 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { usePreferences } from '@/context/PreferencesContext';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 export type Theme = 'dark' | 'light' | 'system';
 
@@ -10,50 +9,46 @@ interface ThemeContextType {
   toggleTheme: () => void;
 }
 
-const VALID_THEMES = new Set<Theme>(['dark', 'light', 'system']);
+/** Kept per browser, not per account, so it works before sign-in. index.html reads it too, for the first paint. */
+const STORAGE_KEY = 'powergrip_theme';
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 
-function resolveDark(theme: Theme): boolean {
-  if (theme === 'system') {
-    return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+function readTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    /* storage unavailable */
   }
-  return theme === 'dark';
+  return 'system';
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { preferences, updatePreferences } = usePreferences();
-  const theme = VALID_THEMES.has(preferences.theme as Theme) ? (preferences.theme as Theme) : 'dark';
-  const [isDark, setIsDark] = useState<boolean>(() => resolveDark(theme));
+  const [theme, setThemeState] = useState(readTheme);
+  const [isSystemDark, setIsSystemDark] = useState(systemDark.matches);
+  const isDark = theme === 'system' ? isSystemDark : theme === 'dark';
 
   useEffect(() => {
-    const root = document.documentElement;
+    const onChange = () => setIsSystemDark(systemDark.matches);
+    systemDark.addEventListener('change', onChange);
+    return () => systemDark.removeEventListener('change', onChange);
+  }, []);
 
-    const applyTheme = () => {
-      const resolvedDark = resolveDark(theme);
-      setIsDark(resolvedDark);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('light', !isDark);
+  }, [isDark]);
 
-      if (resolvedDark) {
-        root.classList.add('dark');
-        root.classList.remove('light');
-      } else {
-        root.classList.remove('dark');
-        root.classList.add('light');
-      }
-    };
-
-    applyTheme();
-
-    if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      const listener = () => applyTheme();
-      mediaQuery.addEventListener('change', listener);
-      return () => mediaQuery.removeEventListener('change', listener);
+  const setTheme = useCallback((next: Theme) => {
+    setThemeState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      /* storage unavailable: applies until reload */
     }
-    return undefined;
-  }, [theme]);
-
-  const setTheme = useCallback((next: Theme) => updatePreferences({ theme: next }), [updatePreferences]);
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme(isDark ? 'light' : 'dark');

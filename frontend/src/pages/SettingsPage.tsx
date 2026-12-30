@@ -72,9 +72,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
   }, [sharedConfig]);
 
   const themeOptions: { id: Theme; label: string; icon: LucideIcon; description: string }[] = [
+    { id: 'system', label: 'System', icon: Laptop, description: 'Follow your operating system setting.' },
     { id: 'dark', label: 'Dark', icon: Moon, description: 'Dark surfaces with high contrast.' },
     { id: 'light', label: 'Light', icon: Sun, description: 'Warm bone-white surfaces.' },
-    { id: 'system', label: 'System', icon: Laptop, description: 'Follow your operating system setting.' },
   ];
 
   const presetBrandColors = [
@@ -157,7 +157,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <PageHeader title="Settings" description="Appearance, menu and Telegram are personal and follow your account. Company details are shared by everyone." />
+      <PageHeader title="Settings" description="Brand color, menu and Telegram are personal and follow your account. The theme is kept in this browser. Company details are shared by everyone." />
 
       <Tabs label="Settings sections" items={canEditCompany ? TAB_ITEMS : TAB_ITEMS.filter((tab) => tab.id !== 'json')} value={activeTab} onChange={setActiveTab} />
 

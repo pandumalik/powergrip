@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/context/ThemeContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { api, errorMessage, isAbortError } from '@/services/api';
-import { Eye, EyeOff, Layers } from 'lucide-react';
+import { Eye, EyeOff, Layers, Moon, Sun } from 'lucide-react';
 import { LoginIllustration } from '@/components/layout/LoginIllustration';
 import { Alert, Avatar, Button, Field, IconButton, Input, cn } from '@/components/ui';
 
@@ -18,6 +19,7 @@ const DEMO_ACCOUNTS = import.meta.env.DEV
 export const LoginPage: React.FC = () => {
   const { loginWithGoogle, loginWithCredentials } = useAuth();
   const { config } = useTenantConfig();
+  const { isDark, toggleTheme } = useTheme();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -121,12 +123,13 @@ export const LoginPage: React.FC = () => {
   return (
     <div
       className={cn(
-        'min-h-dvh flex flex-col text-fg',
+        'relative min-h-dvh flex flex-col text-fg',
         'lg:grid lg:grid-cols-[minmax(0,1fr)_30rem] xl:grid-cols-[minmax(0,1fr)_34rem] lg:grid-rows-[minmax(27rem,54dvh)_1fr]',
       )}
     >
       {/* Brand band. The card overlaps its lower edge. */}
       <header
+        data-login-band
         className={cn(
           'bg-primary text-primary-on px-5 pt-5 pb-24',
           'lg:col-span-full lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:px-14 lg:py-8',
@@ -135,6 +138,13 @@ export const LoginPage: React.FC = () => {
         <div className="flex items-center gap-2.5 w-full max-w-md sm:px-4 lg:px-0 lg:max-w-none mx-auto">
           <Layers className="w-6 h-6 shrink-0" aria-hidden />
           <p className="text-lg font-semibold truncate">{config.appName}</p>
+          <IconButton
+            icon={isDark ? Sun : Moon}
+            label={isDark ? 'Light theme' : 'Dark theme'}
+            variant="secondary"
+            onClick={toggleTheme}
+            className="ml-auto lg:absolute lg:top-4 lg:right-14 lg:z-10"
+          />
         </div>
 
         <div className="flex flex-1 items-center gap-4 lg:gap-8 w-full max-w-md sm:px-4 lg:px-0 lg:max-w-none mx-auto mt-5 lg:mt-0 lg:pr-[32rem] xl:pr-[38rem]">
@@ -153,7 +163,7 @@ export const LoginPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="w-full max-w-md lg:max-w-none mx-auto -mt-16 px-4 pb-8 lg:mt-0 lg:py-12 lg:px-0 lg:pr-14 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:self-center">
+      <main className="w-full max-w-md lg:max-w-none mx-auto -mt-16 px-4 pb-8 lg:mt-0 lg:py-16 lg:px-0 lg:pr-14 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:self-center">
         {/* Extra fill on desktop: more of the band lies behind the card there, and small text needs the contrast. */}
         <div className="glass lg:bg-[linear-gradient(rgb(var(--glass-fill)/0.6),rgb(var(--glass-fill)/0.6))] rounded-[2rem] p-6 sm:p-8 lg:p-10">
           <p className="text-sm lg:text-base text-fg-muted">

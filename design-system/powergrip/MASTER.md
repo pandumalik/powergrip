@@ -61,7 +61,7 @@ Status meaning: **success** for active/approved/healthy, **warning** for pending
 - Page actions wrap; on phones give the primary action priority and move secondary actions to icon buttons where sensible.
 - Filters: `<Toolbar>` stacks on phones; the search input is full width.
 - Modals: use `<Modal>`. It is a bottom sheet on phones and centered from `sm` up, with a sticky footer. Form grids are `grid-cols-1 sm:grid-cols-2`.
-- Sign-in: a brand-colored band (header on phones, top half from `lg` up) with the `glass` form card overlapping its lower edge. "Login as" exists only under `npm run dev`.
+- Sign-in: a brand-colored band (header on phones, top half from `lg` up) with the `glass` form card overlapping its lower edge, and the theme button top right. The theme belongs to the browser (`localStorage`, default: system), not the account. "Login as" exists only under `npm run dev`. After a successful sign-in the brand color fills the screen with the logo until the first page has its data, then slides up (`LoginLayer`). Sign-out plays the same in reverse, in under a second.
 - Tabs: `<Tabs>` scrolls horizontally rather than wrapping.
 
 ## Interaction and accessibility (ui-ux-pro-max priorities 1–2)

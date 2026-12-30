@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { api } from '@/services/api';
 import { applyOverrides } from '@/utils/preferences';
@@ -74,8 +74,8 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => controller.abort();
   }, []);
 
-  // Inject dynamic CSS variables for brand colors into document root
-  useEffect(() => {
+  // Inject dynamic CSS variables for brand colors into document root, before paint
+  useLayoutEffect(() => {
     const root = document.documentElement;
     const palette = brandPalette(config.branding.primaryColor);
     root.style.setProperty('--color-brand-500', palette.primary);

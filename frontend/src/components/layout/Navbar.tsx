@@ -8,10 +8,11 @@ const ROLE_TONE: Record<string, Tone> = { Admin: 'primary', Manager: 'info', Emp
 
 interface NavbarProps {
   title: string;
+  onSignOut: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ title }) => {
-  const { currentUser, logout, permissions } = useAuth();
+export const Navbar: React.FC<NavbarProps> = ({ title, onSignOut }) => {
+  const { currentUser, permissions } = useAuth();
   const [profileOpen, setProfileOpen] = useState(false);
 
   return (
@@ -35,7 +36,7 @@ export const Navbar: React.FC<NavbarProps> = ({ title }) => {
             <Badge tone={ROLE_TONE[permissions.role] ?? 'neutral'}>{permissions.role}</Badge>
             <Avatar name={currentUser.name || currentUser.email} src={currentUser.avatar || null} size="sm" />
           </button>
-          <IconButton icon={LogOut} label="Sign out" onClick={logout} />
+          <IconButton icon={LogOut} label="Sign out" onClick={onSignOut} />
           {profileOpen && <ProfileModal user={currentUser} onClose={() => setProfileOpen(false)} />}
         </div>
       )}

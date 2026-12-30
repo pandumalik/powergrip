@@ -1,6 +1,5 @@
 /** Settings a user saves to their account. Every key is optional; `null` resets it. */
 export interface Preferences {
-  theme?: string | null;
   navOrder?: string[] | null;
   /** Only `branding.primaryColor` is used; company details are shared (see TenantConfigContext). */
   config?: Record<string, unknown> | null;

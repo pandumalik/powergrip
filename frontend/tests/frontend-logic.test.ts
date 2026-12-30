@@ -49,14 +49,14 @@ describe('permissions', () => {
 });
 
 describe('nav hash parsing', () => {
-  it('parses valid hashes and falls back to dashboard', () => {
+  it('parses valid hashes and returns null when no page is named', () => {
     assert.equal(parseTabFromHash('#/clients'), 'clients');
     assert.equal(parseTabFromHash('#access'), 'access');
     assert.equal(parseTabFromHash('#/EMPLOYEES?foo=bar'), 'employees');
     assert.equal(parseTabFromHash('#/timesheets'), 'timesheets');
     assert.equal(parseTabFromHash('#/settings'), 'settings');
-    assert.equal(parseTabFromHash(''), 'dashboard');
-    assert.equal(parseTabFromHash('#/unknown-route'), 'dashboard');
+    assert.equal(parseTabFromHash(''), null);
+    assert.equal(parseTabFromHash('#/unknown-route'), null);
   });
 
   it('formats tab hashes consistently', () => {

@@ -6,10 +6,19 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { TenantConfigProvider, useTenantConfig } from '@/context/TenantConfigContext';
 import { Sidebar, NavTab, NAV_ITEMS, SETTINGS_ITEM } from '@/components/layout/Sidebar';
 import { BottomNav } from '@/components/layout/BottomNav';
+import {
+  COVER_MS,
+  LoginLayer,
+  SignOutCurtain,
+  UNCOVER_MS,
+  captureLoginLook,
+  type LoginLook,
+} from '@/components/layout/LoginLayer';
 import { Navbar } from '@/components/layout/Navbar';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { LoadingState } from '@/components/ui';
 import { LoginPage } from '@/pages/LoginPage';
+import { clearToken } from '@/services/http';
 import { formatTabHash, normalizeNavOrder, parseTabFromHash, type PageTab } from '@/utils/nav';
 
 // Each page's code is downloaded the first time it is opened.
@@ -53,16 +62,46 @@ const ActivePage: React.FC<{
 };
 
 const MainLayout: React.FC = () => {
-  const { status, isAuthenticated, sessionKey } = useAuth();
+  const { status, isAuthenticated, sessionKey, logout } = useAuth();
   const { preferences, updatePreferences } = usePreferences();
   const navOrder = useMemo(() => normalizeNavOrder(preferences.navOrder), [preferences.navOrder]);
   const setNavOrder = useCallback((order: PageTab[]) => updatePreferences({ navOrder: order }), [updatePreferences]);
   const { config } = useTenantConfig();
-  const [activeTab, setActiveTabState] = useState<NavTab>(() => parseTabFromHash(window.location.hash));
+  // null: the URL names no page, so the first one in the user's menu opens.
+  const [chosenTab, setChosenTab] = useState<NavTab | null>(() => parseTabFromHash(window.location.hash));
+  const activeTab = chosenTab ?? navOrder[0];
   const wasAuthenticatedRef = useRef(isAuthenticated);
 
+  // During render, so the sign-in page stays mounted and its look is read before the account's own applies.
+  const [loginLeaving, setLoginLeaving] = useState<LoginLook | null>(null);
+  const [seenStatus, setSeenStatus] = useState(status);
+  if (seenStatus !== status) {
+    setSeenStatus(status);
+    setLoginLeaving(seenStatus === 'anonymous' && status === 'authenticated' ? captureLoginLook() : null);
+  }
+  const finishLogin = useCallback(() => setLoginLeaving(null), []);
+
+  // Sign-out button only. A session that expires goes straight to the sign-in page.
+  const [signOutStep, setSignOutStep] = useState<'cover' | 'uncover' | null>(null);
+  const signOut = useCallback(() => {
+    // At once, not after the animation: closing the tab meanwhile must not leave the session behind.
+    clearToken();
+    setSignOutStep('cover');
+  }, []);
+  useEffect(() => {
+    if (!signOutStep) return;
+    const timer = window.setTimeout(
+      () => {
+        if (signOutStep === 'cover') logout();
+        setSignOutStep(signOutStep === 'cover' ? 'uncover' : null);
+      },
+      signOutStep === 'cover' ? COVER_MS : UNCOVER_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [signOutStep, logout]);
+
   const setActiveTab = useCallback((tab: NavTab) => {
-    setActiveTabState(tab);
+    setChosenTab(tab);
     const nextHash = formatTabHash(tab);
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
@@ -72,16 +111,16 @@ const MainLayout: React.FC = () => {
   // Keep active tab synced with browser back/forward navigation.
   useEffect(() => {
     const onHashChange = () => {
-      setActiveTabState(parseTabFromHash(window.location.hash));
+      setChosenTab(parseTabFromHash(window.location.hash));
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Reset to dashboard on logout so the next user doesn't inherit the previous tab.
+  // Forget the page on logout so the next user doesn't inherit the previous tab.
   useEffect(() => {
     if (wasAuthenticatedRef.current && !isAuthenticated) {
-      setActiveTabState('dashboard');
+      setChosenTab(null);
       if (window.location.hash) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
@@ -116,36 +155,42 @@ const MainLayout: React.FC = () => {
     );
   }
 
-  if (!isAuthenticated) {
-    return <LoginPage />;
-  }
-
   return (
-    <div className="flex min-h-screen">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-primary-on focus:text-sm focus:font-medium"
-      >
-        Skip to main content
-      </a>
+    <>
+      {isAuthenticated && (
+        <div className="flex min-h-screen">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-primary-on focus:text-sm focus:font-medium"
+          >
+            Skip to main content
+          </a>
 
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} order={navOrder} />
+          <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} order={navOrder} />
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <Navbar title={title} />
+          <div className="flex-1 flex flex-col min-w-0">
+            <Navbar title={title} onSignOut={signOut} />
 
-        {/* Keyed by session so no page state survives a logout */}
-        <main id="main-content" key={sessionKey} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 lg:pb-8">
-          <ErrorBoundary resetKey={`${sessionKey}:${activeTab}`}>
-            <Suspense fallback={<LoadingState />}>
-              <ActivePage tab={activeTab} setActiveTab={setActiveTab} navOrder={navOrder} setNavOrder={setNavOrder} />
-            </Suspense>
-          </ErrorBoundary>
-        </main>
-      </div>
+            {/* Keyed by session so no page state survives a logout */}
+            <main id="main-content" key={sessionKey} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 lg:pb-8">
+              <ErrorBoundary resetKey={`${sessionKey}:${activeTab}`}>
+                <Suspense fallback={<LoadingState />}>
+                  <ActivePage tab={activeTab} setActiveTab={setActiveTab} navOrder={navOrder} setNavOrder={setNavOrder} />
+                </Suspense>
+              </ErrorBoundary>
+            </main>
+          </div>
 
-      <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} order={navOrder} />
-    </div>
+          <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} order={navOrder} />
+        </div>
+      )}
+      {(!isAuthenticated || loginLeaving) && (
+        <LoginLayer leaving={loginLeaving} onDone={finishLogin} entering={signOutStep === 'uncover' && !loginLeaving}>
+          <LoginPage />
+        </LoginLayer>
+      )}
+      {signOutStep === 'cover' && <SignOutCurtain />}
+    </>
   );
 };
 
