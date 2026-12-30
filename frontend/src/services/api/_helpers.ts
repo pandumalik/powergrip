@@ -1,7 +1,6 @@
 import { errorMessage } from '../http';
 import type { BulkDeleteResult, DeleteResult } from './types';
 
-/** Runs a delete call and converts a thrown ApiError into a DeleteResult. */
 export async function toDeleteResult(call: () => Promise<unknown>): Promise<DeleteResult> {
   try {
     await call();
@@ -11,7 +10,6 @@ export async function toDeleteResult(call: () => Promise<unknown>): Promise<Dele
   }
 }
 
-/** Deletes each id sequentially and aggregates server-reported failures. */
 export async function deleteMany(
   ids: string[],
   deleteOne: (id: string) => Promise<DeleteResult>,

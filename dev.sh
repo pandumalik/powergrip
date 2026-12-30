@@ -33,10 +33,6 @@ die()  { printf '%s ✗ %s%s\n' "$C_RED" "$*" "$C_OFF" >&2; exit 1; }
 
 is_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac; }
 
-# ----------------------------------------------------------------------------
-# Ports and processes
-# ----------------------------------------------------------------------------
-
 # Prints the PID(s) listening on a TCP port (native Windows PIDs under Git Bash).
 port_pids() {
   local port="$1"
@@ -74,10 +70,6 @@ stop_service() {
   rm -f "$pidfile"
   ok "stopped $name"
 }
-
-# ----------------------------------------------------------------------------
-# Helpers
-# ----------------------------------------------------------------------------
 
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is required but not installed. $2"; }
 
@@ -149,10 +141,6 @@ ensure_env() {
   [ "$created" -eq 1 ] && warn "Created backend/.env and additional/.env (gitignored). Keep CREDENTIALS_ENCRYPTION_KEY: changing it makes stored cloud keys unreadable."
   return 0
 }
-
-# ----------------------------------------------------------------------------
-# Commands
-# ----------------------------------------------------------------------------
 
 start_service() {
   # start_service <name> <port> <workdir> <command...>

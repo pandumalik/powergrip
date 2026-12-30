@@ -6,35 +6,30 @@ export interface RolePermissions {
   roleBadgeClass: string;
   hierarchyLevel: number; // 1 = Admin, 2 = Manager, 3 = Employee
 
-  // Client Management
   canCreateClient: boolean;
   canEditClient: boolean;
   canDeleteClient: boolean;
 
-  // Project Management
   canCreateProject: boolean;
   canEditProject: boolean;
   canDeleteProject: boolean;
   canAssignSquadMembers: boolean;
 
-  // Inventory Management
   canCreateInventory: boolean;
   canEditInventory: boolean;
   canDeleteInventory: boolean;
   canSyncCloudCredentials: boolean;
 
-  // Privileged Access Management (PAM)
   canRequestAccess: boolean;
-  canViewAllAccessRequests: boolean; // Admin & Manager see all, Employee only sees their own
+  canViewAllAccessRequests: boolean;
   canApproveStandardGrant: boolean; // OPERATOR, READ_WRITE
   canApproveElevatedGrant: boolean; // ADMIN, ROOT_SUPERADMIN
   canRevokeAnyGrant: boolean;
   canRevokeOwnGrant: boolean;
-  canDeleteGrant: boolean; // Admin: true, others: false
-  canCancelOwnRequest: boolean; // Can withdraw pending access request
+  canDeleteGrant: boolean;
+  canCancelOwnRequest: boolean;
   canBulkManageGrants: boolean;
 
-  // Employee Directory & Hierarchy
   canCreateEmployee: boolean;
   canEditEmployee: boolean;
   canOffboardEmployee: boolean;
@@ -106,13 +101,13 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         hierarchyLevel: 2,
 
 
-        canCreateClient: false, // Managers view accounts & SLAs, cannot delete or register legal entities
+        canCreateClient: false,
         canEditClient: true,
         canDeleteClient: false,
 
         canCreateProject: true,
         canEditProject: true,
-        canDeleteProject: false, // Cannot permanently delete company project history
+        canDeleteProject: false,
         canAssignSquadMembers: true,
 
         canCreateInventory: true,
@@ -121,18 +116,18 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canSyncCloudCredentials: true,
 
         canRequestAccess: true,
-        canViewAllAccessRequests: true, // Managers see all requests to oversee squad approvals
-        canApproveStandardGrant: true, // Can approve OPERATOR & READ_WRITE for squads
-        canApproveElevatedGrant: false, // Cannot approve ROOT or ADMIN (escalates to Admin)
+        canViewAllAccessRequests: true,
+        canApproveStandardGrant: true,
+        canApproveElevatedGrant: false,
         canRevokeAnyGrant: true,
         canRevokeOwnGrant: true,
-        canDeleteGrant: false, // Cannot delete grant records
+        canDeleteGrant: false,
         canCancelOwnRequest: true,
         canBulkManageGrants: false,
 
         canCreateEmployee: false,
         canEditEmployee: false,
-        canOffboardEmployee: false, // Only Admin can execute offboarding & key revoking
+        canOffboardEmployee: false,
 
         canEditCompany: false,
       };
@@ -160,14 +155,14 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canDeleteInventory: false,
         canSyncCloudCredentials: false,
 
-        canRequestAccess: true, // Can submit Just-In-Time (JIT) access requests
-        canViewAllAccessRequests: false, // Employee ONLY sees their own requests
-        canApproveStandardGrant: false, // Cannot approve others
+        canRequestAccess: true,
+        canViewAllAccessRequests: false,
+        canApproveStandardGrant: false,
         canApproveElevatedGrant: false,
         canRevokeAnyGrant: false,
-        canRevokeOwnGrant: true, // Can terminate their own active sessions
-        canDeleteGrant: false, // CANNOT delete grant records
-        canCancelOwnRequest: true, // Can cancel/withdraw their own pending request
+        canRevokeOwnGrant: true,
+        canDeleteGrant: false,
+        canCancelOwnRequest: true,
         canBulkManageGrants: false,
 
         canCreateEmployee: false,

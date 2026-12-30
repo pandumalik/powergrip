@@ -1,9 +1,7 @@
--- =============================================================================
 -- RBAC demo users: Admin -> Manager -> Employee
 -- These match the Keycloak users in additional/keycloak/realm-powergrip.json;
 -- passwords live in Keycloak only. hierarchy_path labels are the employee
 -- numbers with non [A-Za-z0-9_] characters replaced by '_'.
--- =============================================================================
 
 INSERT INTO departments (id, code, name)
 VALUES ('d1111111-1111-1111-1111-111111111111', 'CLOUD_OPS', 'Cloud Platform & Infrastructure Engineering')

@@ -64,10 +64,6 @@ impl Purpose {
     }
 }
 
-// ============================================================================
-// Which bot serves which purpose
-// ============================================================================
-
 pub struct RegisteredBot {
     pub id: Uuid,
     pub nickname: String,
@@ -361,10 +357,6 @@ async fn disconnect_everyone(tx: &mut PgConnection, purpose: Purpose) -> Result<
     Ok(())
 }
 
-// ============================================================================
-// Who is connected
-// ============================================================================
-
 /// The Telegram account an employee has connected for a purpose.
 pub async fn connected_account(
     pool: &PgPool,
@@ -566,10 +558,6 @@ pub async fn deliver(
     }
     Err(error.to_string())
 }
-
-// ============================================================================
-// Running bots
-// ============================================================================
 
 /// Runs one polling task per distinct bot and the reminder schedule, and restarts them when an
 /// Admin changes a bot.

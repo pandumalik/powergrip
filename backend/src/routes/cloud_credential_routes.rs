@@ -687,10 +687,8 @@ async fn scan_all_credentials(
     Ok(Json(results))
 }
 
-// ---------------------------------------------------------------------------
 // Local gcloud CLI integration. These shell out on the *server*, so they only work
 // where the backend runs next to an authenticated gcloud CLI (local development).
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, serde::Deserialize)]
 pub struct GcpSyncRequest {
@@ -794,7 +792,6 @@ async fn get_gcp_local_projects(user: CurrentUser) -> Result<impl IntoResponse, 
         .map_err(|e| AppError::ServiceUnavailable(format!("Failed to list GCP projects: {}", e)))
 }
 
-/// Maps a GCE instance status onto the inventory status enum.
 fn asset_status_for_vm(gce_status: &str) -> &'static str {
     match gce_status.to_ascii_uppercase().as_str() {
         "RUNNING" => "ACTIVE",

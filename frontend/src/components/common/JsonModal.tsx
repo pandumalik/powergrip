@@ -7,7 +7,6 @@ interface JsonModalProps {
   onClose: () => void;
   title: string;
   data: unknown;
-  /** Optional line under the title. */
   description?: React.ReactNode;
 }
 

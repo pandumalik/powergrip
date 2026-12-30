@@ -174,7 +174,6 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-            {/* Pending approvals / my requests */}
             <Card className="flex flex-col min-w-0">
               <CardHeader
                 icon={ShieldCheck}
@@ -271,7 +270,6 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
               </CardFooter>
             </Card>
 
-            {/* Recent assets */}
             <Card className="flex flex-col min-w-0">
               <CardHeader icon={Server} title="Recent assets" />
 

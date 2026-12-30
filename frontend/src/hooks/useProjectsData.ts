@@ -11,7 +11,6 @@ export interface ProjectsData {
   reload: () => Promise<void>;
 }
 
-/** Loads projects plus the employees shown as their team members. */
 export function useProjectsData(): ProjectsData {
   const [projects, setProjects] = useCachedState<Project[]>('projects', []);
   const [employees, setEmployees] = useCachedState<Employee[]>('employees', []);

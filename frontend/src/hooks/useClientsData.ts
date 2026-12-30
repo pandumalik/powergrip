@@ -3,7 +3,6 @@ import { useCachedState } from '@/hooks/useCachedState';
 import { api, errorMessage, isAbortError } from '@/services/api';
 import type { Client } from '@/types';
 
-/** Loads clients and the INDUSTRIES catalog from the backend on mount. */
 export function useClientsData() {
   const [clients, setClients] = useCachedState<Client[]>('clients', []);
   const [industries, setIndustries] = useCachedState<string[]>('industries', []);

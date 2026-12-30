@@ -25,7 +25,6 @@ import { providerLabel } from '@/components/inventory/labels';
 import { FileDropZone, SelectableRow, WarningList } from '@/components/inventory/importParts';
 import { CredentialRow, SCAN_INTERVALS } from '@/components/inventory/CredentialRow';
 
-/** Flattens per-credential scan warnings, prefixed with the credential name. */
 const collectScanWarnings = (results: ReScanSummaryResult[]): string[] =>
   results.flatMap((r) => (r.warnings || []).map((w) => `${r.credentialName}: ${w}`));
 
@@ -48,7 +47,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'list' | 'add' | 'gcp-local'>('list');
 
-  // GCP Local Session State
   const [gcpProjects, setGcpProjects] = useState<GcpLocalProject[]>([]);
   const [selectedGcpProjects, setSelectedGcpProjects] = useState<string[]>([]);
   const [isLoadingGcp, setIsLoadingGcp] = useState(false);
@@ -57,7 +55,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   const [gcpAccount, setGcpAccount] = useState<string | null>(null);
   const [gcpSearchQuery, setGcpSearchQuery] = useState('');
 
-  // Staged files for batch import
   const [stagedFiles, setStagedFiles] = useState<
     Array<{
       fileName: string;
@@ -72,7 +69,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   const [defaultInterval, setDefaultInterval] = useState<string>('1h');
   const [isImporting, setIsImporting] = useState(false);
 
-  // Scanning & delete confirmation state
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [isScanningAll, setIsScanningAll] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
@@ -162,7 +158,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
 
   if (!isOpen) return null;
 
-  // Handle Multi-file upload
   const handleMultipleFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
@@ -227,7 +222,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     });
   };
 
-  // Add parsed raw JSON paste
   const handleAddRawJson = () => {
     if (!rawJsonPaste.trim()) return;
     try {
@@ -263,7 +257,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     }
   };
 
-  // Submit Staged Keys
   const handleSaveStagedKeys = async () => {
     if (stagedFiles.length === 0) return;
     setIsImporting(true);
@@ -292,7 +285,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     }
   };
 
-  // Trigger Scan for Single Key
   const handleScanOne = async (cred: CloudCredential) => {
     setScanningId(cred.id);
     setErrorMsg(null);
@@ -319,7 +311,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     }
   };
 
-  // Trigger Fleet Re-Scan All
   const handleScanAll = async () => {
     setIsScanningAll(true);
     setErrorMsg(null);
@@ -345,7 +336,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     }
   };
 
-  // Toggle Active State
   const handleToggleActive = async (cred: CloudCredential) => {
     try {
       const updated = await api.updateCloudCredential(cred.id, {
@@ -358,7 +348,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     }
   };
 
-  // Change Interval
   const handleIntervalChange = async (cred: CloudCredential, newInterval: string) => {
     try {
       const updated = await api.updateCloudCredential(cred.id, {
@@ -371,7 +360,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     }
   };
 
-  // Delete Credential
   const handleRequestDelete = (cred: CloudCredential) => {
     setDeleteTarget(cred);
     setDeleteError(null);
@@ -392,7 +380,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     onUpdated();
   };
 
-  // Format relative elapsed time
   const formatTimeAgo = (isoDate?: string) => {
     if (!isoDate) return 'Never';
     const seconds = Math.floor((Date.now() - new Date(isoDate).getTime()) / 1000);
@@ -456,7 +443,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
       }
     >
       <div className="space-y-4">
-        {/* Summary + fleet action */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <p className="text-sm text-fg-muted">
             <span className="font-medium text-fg tabular-nums">{credentials.length}</span> saved{' '}
@@ -502,7 +488,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
           ]}
         />
 
-        {/* TAB 1: Saved keys */}
         {activeTab === 'list' &&
           (isLoading ? (
             <LoadingState label="Loading cloud keys…" />
@@ -535,7 +520,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
             </ul>
           ))}
 
-        {/* TAB 2: Add keys */}
         {activeTab === 'add' && (
           <div className="space-y-4">
             <FileDropZone
@@ -628,7 +612,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
           </div>
         )}
 
-        {/* TAB 3: Server-side gcloud session */}
         {activeTab === 'gcp-local' && (
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface-2/40 p-3 sm:p-4">

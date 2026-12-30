@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# ==============================================================================
 # PowerGrip — Instant Run Script (includes TimeBot / Timesheets)
 #
 # Usage:
@@ -11,7 +10,6 @@
 #   ./run.sh --logs       Tail backend & frontend logs
 #
 # Works in Git Bash (Windows), WSL, Linux, and macOS.
-# ==============================================================================
 
 set -euo pipefail
 

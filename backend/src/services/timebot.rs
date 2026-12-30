@@ -30,10 +30,6 @@ pub struct RecapReport {
     pub failed: usize,
 }
 
-// ============================================================================
-// PostgreSQL Repository Functions
-// ============================================================================
-
 /// Reads profiles with `is_active` meaning "connected by a current employee"; append `WHERE`.
 fn select_profiles(rest: &str) -> String {
     format!(
@@ -319,10 +315,6 @@ pub async fn missing_profiles_for_date(
     .await
 }
 
-// ============================================================================
-// Blasts & EOD Recaps
-// ============================================================================
-
 pub async fn send_morning_blast(
     bot: &Bot,
     pool: &PgPool,
@@ -511,10 +503,6 @@ pub async fn send_eod_recap_to_targets(
         failed,
     })
 }
-
-// ============================================================================
-// Scheduler & Message Handlers
-// ============================================================================
 
 pub async fn start_scheduler(bot: Bot, state: AppState) -> Result<JobScheduler, String> {
     let sched = JobScheduler::new().await.map_err(|e| e.to_string())?;

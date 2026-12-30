@@ -17,6 +17,5 @@ const TYPE_LABELS: Record<string, string> = {
   VPN_GATEWAY: 'VPN gateway',
 };
 
-/** Display name for an asset type enum. */
 export const assetTypeLabel = (type: string | null | undefined): string =>
   (type && TYPE_LABELS[type]) || humanize(type);

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { IconButton, cn } from '@/components/ui';
 
-/** Email address that opens the mail app when clicked, with a copy button. */
 export const EmailLink: React.FC<{ email: string; className?: string }> = ({ email, className }) => {
   const [result, setResult] = useState<'copied' | 'failed' | null>(null);
 

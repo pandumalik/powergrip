@@ -106,7 +106,6 @@ export const InventoryHistoryModal: React.FC<InventoryHistoryModalProps> = ({
       }
     >
       <div className="space-y-4">
-        {/* Filters */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div
             role="group"
@@ -138,7 +137,6 @@ export const InventoryHistoryModal: React.FC<InventoryHistoryModalProps> = ({
           </span>
         </div>
 
-        {/* Timeline */}
         {isLoading ? (
           <LoadingState label="Loading history…" />
         ) : loadError ? (

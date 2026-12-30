@@ -33,17 +33,14 @@ export const ProjectsPage: React.FC = () => {
   const { projects, employees, isLoading, loadError, reload } = useProjectsData();
   const [search, setSearch] = useState('');
 
-  // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
-  // Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
 
-  // Custom Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -181,7 +178,6 @@ export const ProjectsPage: React.FC = () => {
 
     return (
       <>
-        {/* Table from md up */}
         <TableContainer className="hidden md:block">
           <table className={table.table}>
             <thead className={table.thead}>
@@ -270,7 +266,6 @@ export const ProjectsPage: React.FC = () => {
           </table>
         </TableContainer>
 
-        {/* Stacked cards below md */}
         <ul className="md:hidden space-y-3">
           {filtered.map((project) => {
             const isSelected = selectedIds.includes(project.id);

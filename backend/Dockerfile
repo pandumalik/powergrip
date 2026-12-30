@@ -1,8 +1,3 @@
-# ==============================================================================
-# Multi-stage Dockerfile for PowerGrip Enterprise Rust Backend
-# ==============================================================================
-
-# Stage 1: Build release binary in pinned Linux Rust environment
 FROM rust:1.99-slim-bookworm AS builder
 
 WORKDIR /app
@@ -18,12 +13,10 @@ RUN mkdir -p src \
 COPY migrations ./migrations
 COPY src ./src
 
-# Build the final production release binary with locked dependencies
 RUN touch src/main.rs \
     && cargo build --release --locked \
     && strip /app/target/release/powergrip-backend
 
-# Stage 2: Minimal hardened Debian Slim runtime
 FROM debian:bookworm-slim AS runtime
 
 LABEL org.opencontainers.image.title="powergrip-backend" \
@@ -41,7 +34,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy compiled Linux binary owned by non-root user
 COPY --from=builder --chown=10001:10001 --chmod=0555 /app/target/release/powergrip-backend /app/powergrip-backend
 
 USER 10001:10001
@@ -52,7 +44,6 @@ ENV PORT=4000 \
     HOST=0.0.0.0 \
     RUST_LOG=powergrip_backend=info,tower_http=info,sqlx=warn
 
-# Container healthcheck targeting the Axum liveness/DB health route
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${PORT:-4000}/health" > /dev/null || exit 1
 

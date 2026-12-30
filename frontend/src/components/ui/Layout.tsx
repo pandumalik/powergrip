@@ -4,9 +4,7 @@ import { cn } from './cn';
 export interface PageHeaderProps {
   title: React.ReactNode;
   description?: React.ReactNode;
-  /** Small inline metadata next to the title, e.g. a count badge. */
   meta?: React.ReactNode;
-  /** Page-level actions. Wrap onto their own row on small screens. */
   actions?: React.ReactNode;
 }
 
@@ -23,7 +21,6 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, meta
   </div>
 );
 
-/** Search + filters row. Controls stack on phones and flow inline from `md`. */
 export const Toolbar: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
   <div className={cn('flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center', className)}>{children}</div>
 );
@@ -100,14 +97,12 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
   );
 }
 
-/** Table wrapper: bordered card that scrolls horizontally instead of breaking the page. */
 export const TableContainer: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
   <div className={cn('glass rounded-2xl overflow-hidden', className)}>
     <div className="overflow-x-auto">{children}</div>
   </div>
 );
 
-/** Shared table cell classes so every table looks the same. */
 export const table = {
   table: 'w-full text-sm text-left',
   thead: 'bg-surface-2/60 border-b border-line',

@@ -62,7 +62,6 @@ export const TimesheetsPage: React.FC = () => {
   const isPrivileged = permissions.role === 'Admin' || permissions.role === 'Manager';
 
   const [activeTab, setActiveTab] = useState<PageTab>('entries');
-  // Filters
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [clientFilter, setClientFilter] = useState('');
@@ -77,7 +76,6 @@ export const TimesheetsPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(() => !isCached('timesheetSummary', 'timesheetEntries'));
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger' | 'info'; text: string } | null>(null);
 
-  // Create Entry Modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [newWorkDate, setNewWorkDate] = useState('');
@@ -484,7 +482,6 @@ export const TimesheetsPage: React.FC = () => {
                 </tbody>
               </table>
 
-              {/* Stacked rows below md */}
               <ul className="md:hidden divide-y divide-line">
                 {entries.map((entry) => (
                   <li key={entry.id} className="p-4 flex items-start gap-3">
@@ -567,7 +564,6 @@ export const TimesheetsPage: React.FC = () => {
                 </tbody>
               </table>
 
-              {/* Stacked rows below md */}
               <ul className="md:hidden divide-y divide-line">
                 {profiles.map((p) => (
                   <li key={p.telegramId} className="p-4 space-y-3">

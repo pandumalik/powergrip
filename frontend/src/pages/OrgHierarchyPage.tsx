@@ -43,31 +43,25 @@ export const OrgHierarchyPage: React.FC = () => {
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
-  // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
-  // Modals
   const [selectedEmployeeDetails, setSelectedEmployeeDetails] = useState<Employee | null>(null);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
 
-  // Offboarding Confirmation Modal State
   const [offboardTarget, setOffboardTarget] = useState<Employee | null>(null);
   const [isOffboarding, setIsOffboarding] = useState(false);
   const [offboardError, setOffboardError] = useState<string | null>(null);
 
-  // Single Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Filter employees based on search, department, and status
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
       if (departmentFilter !== 'ALL' && emp.departmentId !== departmentFilter) return false;
@@ -88,7 +82,6 @@ export const OrgHierarchyPage: React.FC = () => {
     });
   }, [employees, departments, search, departmentFilter, statusFilter]);
 
-  // Reset to page 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
   }, [search, departmentFilter, statusFilter]);
@@ -386,7 +379,6 @@ export const OrgHierarchyPage: React.FC = () => {
               </tbody>
             </table>
 
-            {/* Stacked rows below md */}
             <ul className="md:hidden divide-y divide-line">
               {paginatedEmployees.map((emp) => {
                 const dept = departments.find((d) => d.id === emp.departmentId);
@@ -433,7 +425,6 @@ export const OrgHierarchyPage: React.FC = () => {
               })}
             </ul>
 
-            {/* Pagination Footer */}
             <div className="px-4 py-3 bg-surface-2/50 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-fg-subtle">
               <div className="tabular-nums">
                 Showing <span className="font-medium text-fg">{totalItems === 0 ? 0 : startIndex + 1}</span> to{' '}
@@ -490,7 +481,6 @@ export const OrgHierarchyPage: React.FC = () => {
         )}
       </div>
 
-      {/* Employee Details Modal */}
       {selectedEmployeeDetails && (
         <EmployeeDetailsModal
           employee={selectedEmployeeDetails}
@@ -514,7 +504,6 @@ export const OrgHierarchyPage: React.FC = () => {
         />
       )}
 
-      {/* Edit Employee Modal */}
       {editingEmployee && (
         <EditEmployeeModal
           key={editingEmployee.id}
@@ -526,7 +515,6 @@ export const OrgHierarchyPage: React.FC = () => {
         />
       )}
 
-      {/* Offboarding Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!offboardTarget}
         onClose={() => {
@@ -557,7 +545,6 @@ export const OrgHierarchyPage: React.FC = () => {
         isDestructive={false}
       />
 
-      {/* Single Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!deleteTarget}
         onClose={() => {
@@ -586,7 +573,6 @@ export const OrgHierarchyPage: React.FC = () => {
         variant="danger"
       />
 
-      {/* Bulk Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={isBulkDeleteModalOpen}
         onClose={() => {

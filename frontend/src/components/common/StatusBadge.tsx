@@ -10,7 +10,6 @@ interface StatusBadgeProps {
   className?: string;
 }
 
-/** Status → tone. Covers every enum rendered through StatusBadge across the app. */
 const TONES: Record<string, Tone> = {
   // Healthy / approved / running
   ACTIVE: 'success',

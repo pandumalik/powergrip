@@ -48,25 +48,21 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
   const [step, setStep] = useState<1 | 2>(1);
   const [sourceMode, setSourceMode] = useState<'saved' | 'upload'>('saved');
 
-  // Saved credentials selection
   const [savedCredentials, setSavedCredentials] = useState<CloudCredential[]>([]);
   const [selectedCredIds, setSelectedCredIds] = useState<string[]>([]);
   const [isLoadingCreds, setIsLoadingCreds] = useState(false);
 
-  // Manual upload state
   const [provider, setProvider] = useState<CloudProvider>('GCP');
   const [saKeyJson, setSaKeyJson] = useState('');
   const [fileNames, setFileNames] = useState<string[]>([]);
   const [uploadedBlobs, setUploadedBlobs] = useState<UploadedKey[]>([]);
   const [saveUploadedKeysToVault, setSaveUploadedKeysToVault] = useState(true);
 
-  // Discovery progress
   const [isScanning, setIsScanning] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   // Non-fatal notes from discovery (backend warnings, per-account failures, empty results)
   const [warnings, setWarnings] = useState<string[]>([]);
 
-  // Discovery Results
   const [discoveryResult, setDiscoveryResult] = useState<{
     projectIds: string[];
     discoveredCount: number;
@@ -74,7 +70,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
     resources: DiscoveredAsset[];
   } | null>(null);
 
-  // Selection & Assignment
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [assetScope, setAssetScope] = useState<AssetScope>('CLIENT');
   const [selectedClientId, setSelectedClientId] = useState<string>('');
@@ -138,7 +133,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
     onClose();
   };
 
-  // Handle Multi-file Upload
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
@@ -195,14 +189,12 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
     });
   };
 
-  // Toggle selection for saved credentials
   const toggleCredSelection = (id: string) => {
     setSelectedCredIds((prev) =>
       prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
     );
   };
 
-  // Run Multi-Account Discovery
   const handleDiscover = async () => {
     setIsScanning(true);
     setErrorMsg('');
@@ -246,7 +238,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
         }
         collectedWarnings.push(...scanErrors);
       } else {
-        // Upload Mode
         let blobsToScan = uploadedBlobs;
         if (blobsToScan.length === 0 && saKeyJson.trim()) {
           try {
@@ -266,7 +257,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
           return;
         }
 
-        // Optionally save the keys
         if (saveUploadedKeysToVault) {
           try {
             await api.batchImportCloudCredentials(
@@ -323,7 +313,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
         resources: allDiscoveredResources,
       });
 
-      // Default select non-duplicates
       const nonDuplicates = allDiscoveredResources.filter((r) => !r.isDuplicate).map((r) => r.candidateId);
       setSelectedIds(nonDuplicates);
 
@@ -336,7 +325,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
     }
   };
 
-  // Toggle selection for an item
   const toggleSelect = (id: string, isDuplicate: boolean) => {
     if (isDuplicate) return;
     setSelectedIds((prev) =>
@@ -344,7 +332,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
     );
   };
 
-  // Toggle all available non-duplicates
   const toggleSelectAll = () => {
     if (!discoveryResult) return;
     const nonDuplicates = discoveryResult.resources
@@ -359,7 +346,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
     }
   };
 
-  // Submit Bulk Import
   const needsClient = assetScope === 'CLIENT' && !selectedClientId;
 
   const handleImportSubmit = async () => {
@@ -483,7 +469,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
       }
     >
       <div className="space-y-4">
-        {/* Step indicator */}
         <ol className="flex items-center gap-2 text-xs" aria-label="Import steps">
           {steps.map((label, i) => {
             const n = i + 1;
@@ -509,7 +494,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
         {errorMsg && <Alert tone="danger">{errorMsg}</Alert>}
         <WarningList warnings={warnings} />
 
-        {/* STEP 1: Select saved keys or upload */}
         {step === 1 && (
           <div className="space-y-4">
             <SegmentedControl
@@ -612,7 +596,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
           </div>
         )}
 
-        {/* STEP 2: Review, duplicate validation and assignment */}
         {step === 2 && discoveryResult && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2 text-xs">

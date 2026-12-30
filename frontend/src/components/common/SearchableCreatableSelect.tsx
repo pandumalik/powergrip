@@ -15,9 +15,7 @@ interface SearchableCreatableSelectProps {
   id?: string;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
-  /** Placeholder for the search box inside the popover. */
   searchPlaceholder?: string;
-  /** Text shown when nothing matches. */
   emptyLabel?: string;
 }
 
@@ -58,7 +56,6 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
     };
   }, []);
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -135,7 +132,6 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
 
   return (
     <div ref={containerRef} className={cn('relative', className)}>
-      {/* Trigger */}
       <button
         ref={triggerRef}
         type="button"
@@ -170,7 +166,6 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
         />
       </button>
 
-      {/* Popover */}
       {isOpen && !disabled && (
         <div className="absolute z-50 left-0 right-0 mt-1 bg-surface border border-line rounded-lg shadow-overlay overflow-hidden">
           <div className="px-3 border-b border-line flex items-center gap-2">

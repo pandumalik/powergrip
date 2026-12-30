@@ -15,7 +15,6 @@ export class ApiError extends Error {
   }
 }
 
-/** Returns true when an error came from an AbortController cancellation. */
 export function isAbortError(err: unknown): boolean {
   return (
     (err instanceof DOMException && err.name === 'AbortError') ||
@@ -23,16 +22,12 @@ export function isAbortError(err: unknown): boolean {
   );
 }
 
-/** Extracts a user-facing message from anything thrown by an API call. */
 export function errorMessage(err: unknown, fallback = 'Request failed'): string {
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err) return err;
   return fallback;
 }
 
-// ---------------------------------------------------------------------------
-// Token storage
-// ---------------------------------------------------------------------------
 export function getToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_KEY);
@@ -57,9 +52,6 @@ export function clearToken(): void {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 401 handling
-// ---------------------------------------------------------------------------
 let unauthorizedHandler: (() => void) | null = null;
 
 /** Registers the callback fired whenever an authenticated request returns 401. */
@@ -67,9 +59,6 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-// ---------------------------------------------------------------------------
-// Request
-// ---------------------------------------------------------------------------
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   /** JSON-serialisable request body. `undefined` keys are dropped by JSON.stringify. */
   json?: unknown;

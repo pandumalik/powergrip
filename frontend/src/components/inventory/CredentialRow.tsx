@@ -29,7 +29,6 @@ interface CredentialRowProps {
 const scanTone = (scanning: boolean, status: CloudCredential['scanStatus']): Tone =>
   scanning ? 'info' : status === 'SUCCESS' ? 'success' : status === 'FAILED' ? 'danger' : 'neutral';
 
-/** One saved cloud credential with its re-scan settings and actions. */
 export const CredentialRow: React.FC<CredentialRowProps> = ({
   cred,
   isScanning,
@@ -48,7 +47,6 @@ export const CredentialRow: React.FC<CredentialRowProps> = ({
         cred.isActive ? 'bg-surface' : 'bg-surface-2/50',
       )}
     >
-      {/* Identity */}
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <span className={cn('text-sm font-medium truncate max-w-full', cred.isActive ? 'text-fg' : 'text-fg-muted')}>
@@ -86,7 +84,6 @@ export const CredentialRow: React.FC<CredentialRowProps> = ({
         )}
       </div>
 
-      {/* Controls */}
       <div className="flex items-center gap-2 shrink-0 flex-wrap">
         <div className="w-40">
           <Select

@@ -11,7 +11,6 @@ interface IndustryCatalogModalProps {
   onClose: () => void;
 }
 
-/** Industry Catalog Manager Modal (MISC table, key INDUSTRIES). */
 export const IndustryCatalogModal: React.FC<IndustryCatalogModalProps> = ({
   industries,
   error,

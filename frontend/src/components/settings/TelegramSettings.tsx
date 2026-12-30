@@ -344,7 +344,6 @@ const BotRegistration: React.FC<{ onChanged: () => void }> = ({ onChanged }) => 
   );
 };
 
-/** Adds a bot, or edits the given one. */
 const BotForm: React.FC<{ bot?: TelegramBot; onSaved: (bots: TelegramBots) => void }> = ({ bot, onSaved }) => {
   const [nickname, setNickname] = useState(bot?.nickname ?? '');
   const [token, setToken] = useState('');

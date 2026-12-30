@@ -13,7 +13,6 @@ export interface AvatarProps {
   name: string;
   src?: string | null;
   size?: 'sm' | 'md' | 'lg';
-  /** Optional status ring color (e.g. employment status). */
   ring?: 'success' | 'warning' | 'danger' | 'neutral';
   className?: string;
 }

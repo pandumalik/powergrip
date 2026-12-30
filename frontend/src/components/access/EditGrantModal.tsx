@@ -19,7 +19,6 @@ interface EditGrantModalProps {
   onDelete: (grant: AccessGrant) => void;
 }
 
-/** Builds a PUT payload containing only the fields the user actually changed. */
 function buildGrantUpdate(original: AccessGrant, draft: AccessGrant): AccessGrantUpdate {
   const update: AccessGrantUpdate = {};
   if (draft.accessLevel !== original.accessLevel) update.accessLevel = draft.accessLevel;

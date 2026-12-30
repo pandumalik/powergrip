@@ -22,7 +22,6 @@ interface EmployeeDetailsModalProps {
   onDelete: (employee: Employee) => void;
 }
 
-/** Employee profile with assigned projects and privileged access grants. */
 export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
   employee,
   employees,

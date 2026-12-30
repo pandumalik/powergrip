@@ -10,10 +10,6 @@ export interface AccessData {
   reload: () => Promise<void>;
 }
 
-/**
- * Loads the grants shown on the Access Management page.
- * Cancels superseded or unmounted fetches via AbortController.
- */
 export function useAccessData(): AccessData {
   const [grants, setGrants] = useCachedState<AccessGrant[]>('grants', []);
   const [isLoading, setIsLoading] = useState(true);

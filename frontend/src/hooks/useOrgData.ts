@@ -11,7 +11,6 @@ export interface OrgData {
   reload: () => Promise<void>;
 }
 
-/** Loads the employee directory and the departments shown on the Org Hierarchy page. */
 export function useOrgData(): OrgData {
   const [employees, setEmployees] = useCachedState<Employee[]>('employees', []);
   const [departments, setDepartments] = useCachedState<Department[]>('departments', []);

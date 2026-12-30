@@ -14,9 +14,7 @@ pub struct AppConfig {
     pub port: u16,
     pub host: String,
     pub database_url: String,
-    /// Origins allowed by CORS (comma-separated `CORS_ORIGINS`).
     pub cors_origins: Vec<String>,
-    /// HMAC secret used to sign PowerGrip session tokens.
     pub jwt_secret: String,
     pub session_ttl_hours: i64,
     /// 32-byte AES-256-GCM key used to encrypt stored cloud credentials.

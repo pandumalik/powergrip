@@ -172,7 +172,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
 
       <Card key={activeTab}>
         <CardBody>
-          {/* Appearance */}
           {activeTab === 'theme' && (
             <div className="space-y-6">
               <fieldset>
@@ -282,13 +281,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
             </div>
           )}
 
-          {/* Menu */}
           {activeTab === 'menu' && <NavOrderEditor order={navOrder} onChange={setNavOrder} />}
 
-          {/* Telegram */}
           {activeTab === 'telegram' && <TelegramSettings />}
 
-          {/* Company */}
           {activeTab === 'company' && (
             <form onSubmit={handleSaveCompany} className="space-y-4">
               <p className="text-sm text-fg-muted">
@@ -350,7 +346,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
             </form>
           )}
 
-          {/* app.config.json */}
           {activeTab === 'json' && canEditCompany && (
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -385,7 +380,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
             </div>
           )}
 
-          {/* Services */}
           {activeTab === 'stack' && (
             <div className="space-y-3">
               <p className="text-sm text-fg-muted">

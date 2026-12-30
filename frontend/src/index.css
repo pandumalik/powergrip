@@ -28,7 +28,6 @@
   /* .light too, so one element can keep this theme inside a dark page (LoginLayer). */
   :root,
   .light {
-    /* Light theme (warm "bone" neutrals) */
     --canvas: 249 246 238;
     --surface: 255 255 255;
     --surface-2: 243 239 230;
@@ -57,7 +56,6 @@
   }
 
   .dark {
-    /* Dark theme (slate, minimal / Swiss) */
     --canvas: 11 15 23;
     --surface: 17 23 34;
     --surface-2: 24 31 45;

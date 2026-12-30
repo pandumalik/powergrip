@@ -51,19 +51,16 @@ export const InventoriesPage: React.FC = () => {
   );
   const [search, setSearch] = useState('');
 
-  // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
-  // Filters
   const [scopeFilter, setScopeFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [providerFilter, setProviderFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
-  // Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCloudImportOpen, setIsCloudImportOpen] = useState(false);
   const [isSaManagerOpen, setIsSaManagerOpen] = useState(false);
@@ -71,12 +68,10 @@ export const InventoriesPage: React.FC = () => {
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [selectedJson, setSelectedJson] = useState<{ title: string; data: unknown } | null>(null);
 
-  // Custom Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Fleet Scan State
   const [isFleetScanning, setIsFleetScanning] = useState(false);
   const [fleetNotice, setFleetNotice] = useState<string | null>(null);
   const [fleetError, setFleetError] = useState<string | null>(null);
@@ -118,7 +113,6 @@ export const InventoriesPage: React.FC = () => {
     setSelectedIds([]);
   };
 
-  // Fleet Quick Re-Scan
   const handleFleetReScan = async () => {
     setIsFleetScanning(true);
     setFleetNotice(null);
@@ -511,7 +505,6 @@ export const InventoriesPage: React.FC = () => {
               </tbody>
             </table>
 
-            {/* Stacked rows below md */}
             <ul className="md:hidden divide-y divide-line">
               {filtered.map((item) => {
                 const isSelected = activeSelectedIds.includes(item.id);
@@ -567,28 +560,24 @@ export const InventoriesPage: React.FC = () => {
         )}
       </div>
 
-      {/* Service Accounts & Cloud Keys Modal */}
       <ServiceAccountManagerModal
         isOpen={isSaManagerOpen}
         onClose={() => setIsSaManagerOpen(false)}
         onUpdated={() => void reload()}
       />
 
-      {/* Historical Change Audit & Drift Timeline Modal */}
       <InventoryHistoryModal
         isOpen={!!historyTargetItem}
         onClose={() => setHistoryTargetItem(null)}
         inventoryItem={historyTargetItem}
       />
 
-      {/* Cloud Provider Import Wizard Dialog */}
       <CloudImportModal
         isOpen={isCloudImportOpen}
         onClose={() => setIsCloudImportOpen(false)}
         onImportComplete={() => void reload()}
       />
 
-      {/* Edit Inventory Modal */}
       {editingItem && (
         <EditInventoryModal
           key={editingItem.id}
@@ -603,7 +592,6 @@ export const InventoriesPage: React.FC = () => {
         />
       )}
 
-      {/* JSON Specs Viewer Modal */}
       {selectedJson && (
         <JsonModal
           isOpen={true}
@@ -613,7 +601,6 @@ export const InventoriesPage: React.FC = () => {
         />
       )}
 
-      {/* Create Asset Modal */}
       {isCreateOpen && (
         <CreateInventoryModal
           onClose={() => setIsCreateOpen(false)}
@@ -624,7 +611,6 @@ export const InventoriesPage: React.FC = () => {
         />
       )}
 
-      {/* Single Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!deleteTarget}
         onClose={() => {
@@ -654,7 +640,6 @@ export const InventoriesPage: React.FC = () => {
         variant="danger"
       />
 
-      {/* Bulk Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={isBulkDeleteModalOpen}
         onClose={() => {

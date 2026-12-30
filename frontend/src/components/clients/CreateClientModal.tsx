@@ -23,7 +23,6 @@ interface CreateClientModalProps {
 
 const FORM_ID = 'create-client-form';
 
-/** Onboard Client Modal. Form state lives here and resets when the modal unmounts. */
 export const CreateClientModal: React.FC<CreateClientModalProps> = ({
   industries,
   error,

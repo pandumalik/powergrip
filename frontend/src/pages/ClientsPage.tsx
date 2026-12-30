@@ -56,13 +56,11 @@ export const ClientsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [industryFilter, setIndustryFilter] = useState('ALL');
 
-  // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
-  // Modals
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [isIndustryModalOpen, setIsIndustryModalOpen] = useState(false);
@@ -70,7 +68,6 @@ export const ClientsPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [industryError, setIndustryError] = useState<string | null>(null);
 
-  // Custom Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -274,7 +271,6 @@ export const ClientsPage: React.FC = () => {
 
     return (
       <>
-        {/* Table from md up */}
         <TableContainer className="hidden md:block">
           <table className={table.table}>
             <thead className={table.thead}>
@@ -357,7 +353,6 @@ export const ClientsPage: React.FC = () => {
           </table>
         </TableContainer>
 
-        {/* Stacked cards below md */}
         <ul className="md:hidden space-y-3">
           {filtered.map((client) => {
             const isSelected = selectedIds.includes(client.id);

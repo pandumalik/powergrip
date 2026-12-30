@@ -393,7 +393,6 @@ async fn gke_clusters(
     Ok(out)
 }
 
-/// Runs live discovery for the given provider and credential.
 pub async fn discover_assets(
     http: &reqwest::Client,
     provider: &str,

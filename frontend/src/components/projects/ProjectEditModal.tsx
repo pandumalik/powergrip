@@ -67,7 +67,6 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Comma-separated tag auto-handler for Edit Modal
   const handleEditTagInputChange = (val: string) => {
     const { tags, remainder } = splitCommaTags(val, editingProject.tags || []);
     if (tags !== (editingProject.tags || [])) setEditingProject({ ...editingProject, tags });

@@ -52,7 +52,6 @@ pub fn build_workbook_bytes(
 
     let title_fmt = Format::new().set_bold().set_font_size(13);
 
-    // --- Sheet 1: Timesheet ---
     let sheet = workbook.add_worksheet();
     sheet.set_name("Timesheet").map_err(|e| e.to_string())?;
     sheet.set_freeze_panes(1, 0).map_err(|e| e.to_string())?;
@@ -149,7 +148,6 @@ pub fn build_workbook_bytes(
             .map_err(|e| e.to_string())?;
     }
 
-    // --- Sheet 2: Summary ---
     let summary = workbook.add_worksheet();
     summary.set_name("Summary").map_err(|e| e.to_string())?;
 

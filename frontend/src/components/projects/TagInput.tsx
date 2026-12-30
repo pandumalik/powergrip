@@ -39,7 +39,6 @@ interface TagInputProps {
   disabled?: boolean;
 }
 
-/** Text input that turns comma/Enter separated values into removable chips. */
 export const TagInput: React.FC<TagInputProps> = ({
   label,
   tags,

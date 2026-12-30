@@ -20,7 +20,6 @@ export interface ModalProps {
   description?: React.ReactNode;
   icon?: React.ElementType;
   size?: ModalSize;
-  /** Sticky footer, typically Cancel + primary action. */
   footer?: React.ReactNode;
   /** Prevent closing via Escape / backdrop while a request is in flight. */
   busy?: boolean;

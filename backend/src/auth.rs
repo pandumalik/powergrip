@@ -283,7 +283,6 @@ mod tests {
         assert_eq!(parsed_id, emp_id);
         assert_eq!(prov, "google");
 
-        // Wrong secret must fail
         assert!(verify_token(&token, "different_secret_of_at_least_32_bytes!!").is_err());
 
         // Expired token must fail (beyond leeway)

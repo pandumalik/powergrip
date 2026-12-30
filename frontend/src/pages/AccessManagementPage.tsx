@@ -60,27 +60,22 @@ export const AccessManagementPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGrant, setEditingGrant] = useState<AccessGrant | null>(null);
 
-  // Approve / reject state & failures (403 self-approval or escalation, 409 invalid state)
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
-  // Revocation / Delete Modal State
   const [revokeTarget, setRevokeTarget] = useState<AccessGrant | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
-  // Cancel Request Modal State (for Employees withdrawing their own pending request)
   const [cancelTarget, setCancelTarget] = useState<AccessGrant | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
-  // Delete Target Modal State (Admin Only)
   const [deleteTarget, setDeleteTarget] = useState<AccessGrant | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -371,7 +366,6 @@ export const AccessManagementPage: React.FC = () => {
         </Card>
       ) : (
         <>
-          {/* Active grants */}
           {activeTab === 'matrix' &&
             (activeGrants.length === 0 ? (
               <Card>
@@ -507,7 +501,6 @@ export const AccessManagementPage: React.FC = () => {
               </>
             ))}
 
-          {/* Pending approvals */}
           {activeTab === 'pending' &&
             (pendingGrants.length === 0 ? (
               <Card>
@@ -659,7 +652,6 @@ export const AccessManagementPage: React.FC = () => {
               </ul>
             ))}
 
-          {/* Audit log */}
           {activeTab === 'audit' &&
             (displayAuditLogs.length === 0 ? (
               <Card>
@@ -747,7 +739,6 @@ export const AccessManagementPage: React.FC = () => {
         </>
       )}
 
-      {/* Edit / Inspect Access Grant Modal */}
       {editingGrant && (
         <EditGrantModal
           key={editingGrant.id}
@@ -762,7 +753,6 @@ export const AccessManagementPage: React.FC = () => {
         />
       )}
 
-      {/* Request Access Modal */}
       {isModalOpen && (
         <RequestAccessModal
           currentUser={currentUser}
@@ -775,7 +765,6 @@ export const AccessManagementPage: React.FC = () => {
         />
       )}
 
-      {/* Cancel Request Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!cancelTarget}
         onClose={() => {
@@ -806,7 +795,6 @@ export const AccessManagementPage: React.FC = () => {
         variant="danger"
       />
 
-      {/* Revocation Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!revokeTarget}
         onClose={() => {
@@ -837,7 +825,6 @@ export const AccessManagementPage: React.FC = () => {
         variant="danger"
       />
 
-      {/* Single Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!deleteTarget}
         onClose={() => {
@@ -866,7 +853,6 @@ export const AccessManagementPage: React.FC = () => {
         variant="danger"
       />
 
-      {/* Bulk Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={isBulkDeleteModalOpen}
         onClose={() => {

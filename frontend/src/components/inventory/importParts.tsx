@@ -2,7 +2,6 @@ import React from 'react';
 import { Upload } from 'lucide-react';
 import { Alert, Checkbox, cn } from '@/components/ui';
 
-/** Warning list shown inside an `Alert tone="warning"`. Renders nothing when empty. */
 export const WarningList: React.FC<{ warnings: string[]; title?: string; className?: string }> = ({
   warnings,
   title,
@@ -49,7 +48,6 @@ export const FileDropZone: React.FC<{
   </label>
 );
 
-/** Two-or-more option toggle (radio semantics). Full width on phones. */
 export function SegmentedControl<T extends string>({
   value,
   onChange,
@@ -91,7 +89,6 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-/** Small pill filter row (aria-pressed buttons), scrolls horizontally on phones. */
 export function FilterChips<T extends string>({
   value,
   onChange,

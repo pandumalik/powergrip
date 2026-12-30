@@ -108,7 +108,6 @@ const MainLayout: React.FC = () => {
     }
   }, []);
 
-  // Keep active tab synced with browser back/forward navigation.
   useEffect(() => {
     const onHashChange = () => {
       setChosenTab(parseTabFromHash(window.location.hash));

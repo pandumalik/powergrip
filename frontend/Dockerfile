@@ -1,8 +1,3 @@
-# ==============================================================================
-# Multi-stage Dockerfile for PowerGrip React/Vite Frontend
-# ==============================================================================
-
-# Stage 1: Build static bundle with pinned Node Alpine
 FROM node:22-alpine AS builder
 
 WORKDIR /app

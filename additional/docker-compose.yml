@@ -5,9 +5,6 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
-  # ============================================================================
-  # 1. PostgreSQL 17 Primary Database
-  # ============================================================================
   postgres:
     image: postgres:17-alpine
     container_name: powergrip-postgres
@@ -37,10 +34,7 @@ services:
     networks:
       - powergrip-net
 
-  # ============================================================================
-  # 2. Keycloak 26 Identity & Access Management (Local Dev Mode)
-  #    For production, layer additional/docker-compose.prod.yml.
-  # ============================================================================
+  # Local dev mode. For production, layer additional/docker-compose.prod.yml.
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.0
     container_name: powergrip-keycloak
@@ -85,9 +79,6 @@ services:
     networks:
       - powergrip-net
 
-  # ============================================================================
-  # 3. PowerGrip Rust Backend Web API
-  # ============================================================================
   backend:
     build:
       context: ../backend
@@ -138,9 +129,6 @@ services:
     networks:
       - powergrip-net
 
-  # ============================================================================
-  # 4. PowerGrip React/Nginx Frontend (Unprivileged Container)
-  # ============================================================================
   frontend:
     build:
       context: ../frontend
