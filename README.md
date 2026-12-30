@@ -1,19 +1,167 @@
+<div align="center">
+
 # PowerGrip
 
-PowerGrip is an internal tool for a managed service provider (MSP) that runs infrastructure for itself and for its clients. It keeps one record of:
+**Who can access which asset, why, and until when?**
 
-- **Clients and contracts:** client accounts, contracts and SLA levels.
-- **Projects:** engagements linked to a client, with a team roster.
-- **Inventory:** VMs, databases, Kubernetes clusters, buckets and other assets, internal or client-owned, across providers.
-- **Employees:** the directory and reporting hierarchy (Postgres `ltree`).
-- **Access:** just-in-time access requests to an asset, approved by someone else, time-limited, and fully audited.
-- **Timesheets:** daily work logs from the web page or the TimeBot Telegram bot (see [context/timebot.md](context/timebot.md)).
-- **Monitoring:** whether deployed services are up (PulseOps).
-- **Telegram:** an Admin adds bots in Settings > Telegram and picks one for timesheets and one for monitoring (or the same); each user then enables their own private messages there.
-- **Personal settings:** menu order and brand color are saved per user in `user_preferences`. The theme is kept per browser and follows the system until someone picks one.
-- **Company details:** the application name, tagline, company name and default color are shared by everyone. An Admin changes them in Settings (`tenant_config` table), on top of the defaults in `frontend/public/app.config.json`.
+PowerGrip is one home for a managed service provider's clients, projects, infrastructure and people,<br>
+with time-limited access requests, live service monitoring and timesheets you can log from Telegram.
 
-The question it answers: *who can access which asset, why, and until when?*
+[![CI](https://github.com/pandumalik/powergrip/actions/workflows/ci.yml/badge.svg)](https://github.com/pandumalik/powergrip/actions/workflows/ci.yml)
+![Rust](https://img.shields.io/badge/Rust-Axum%200.7-b7410e?logo=rust&logoColor=white)
+![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169e1?logo=postgresql&logoColor=white)
+![Keycloak](https://img.shields.io/badge/Keycloak-26-4d4d4d?logo=keycloak&logoColor=white)
+
+[Tour](#tour) · [Get started](#getting-started) · [Roles](#authentication-and-roles) · [Architecture](#architecture) · [Configuration](#configuration)
+
+<img src="docs/screenshots/overview.webp" alt="Overview page with totals, access requests waiting for approval and recent assets" width="100%">
+
+</div>
+
+## Why PowerGrip
+
+- **Access that ends by itself.** People ask for access to one asset, with a reason and a duration. Someone else approves it, and it expires on time.
+- **Every decision on record.** Each request, approval, rejection and revocation is saved with the person who made it.
+- **One list of everything you run.** Internal and client assets across Google Cloud, AWS, Azure, Alibaba Cloud, DigitalOcean and on-premise.
+- **You hear about problems.** Services are checked every 30 seconds, and alerts arrive in Telegram.
+- **Timesheets without the chore.** Reply to a Telegram message, and the day's work is logged.
+
+## Tour
+
+### Time-limited access, approved by a second person
+
+Request, review, expire. Nobody can approve their own request, only Admins can approve admin-level access, and offboarding someone revokes everything they hold in one step.
+
+<img src="docs/screenshots/access.webp" alt="Access management page listing active grants with the time left on each" width="100%">
+
+### Your whole infrastructure in one inventory
+
+Virtual machines, databases, Kubernetes clusters, buckets and VPNs, each linked to its client and project. Import from Google Cloud with a service-account key, then let scheduled scans record what changed.
+
+<img src="docs/screenshots/inventory.webp" alt="Inventory page with assets from several cloud providers" width="100%">
+
+### Know what is down before your client does
+
+PulseOps checks ports, health endpoints and certificate expiry. A service that fails twice in a row is announced on Telegram, and so is its recovery.
+
+<img src="docs/screenshots/monitoring.webp" alt="Monitoring page showing one service down and one certificate about to expire" width="100%">
+
+### Timesheets from a chat message
+
+The bot sends a private reminder every weekday. People reply with what they did, in one message:
+
+```text
+Client: Northwind Bank
+Activity: Upgrade GKE node pool to 1.33
+Duration: 2h 30m
+Status: Done
+```
+
+Managers see who is still missing, and get the day as an Excel file.
+
+<img src="docs/screenshots/timesheets.webp" alt="Timesheets page with today's entries, hours and missing people" width="100%">
+
+### Made to feel like yours
+
+Pick a brand color and the order of the menu; both follow your account. Light or dark follows your device until you choose, even before you sign in.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/appearance.webp" alt="Appearance settings with theme and brand color"></td>
+    <td width="50%"><img src="docs/screenshots/sign-in.webp" alt="Animation: signing in fills the screen with the brand color, then reveals the app"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Theme and brand color</sub></td>
+    <td align="center"><sub>Signing in</sub></td>
+  </tr>
+</table>
+
+### On your phone too
+
+<img src="docs/screenshots/mobile.webp" alt="Sign-in, overview, access and timesheets on a phone" width="100%">
+
+<details>
+<summary><b>More screens:</b> clients, projects, employees and Telegram settings</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/clients.webp" alt="Clients page"></td>
+    <td width="50%"><img src="docs/screenshots/projects.webp" alt="Projects page"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/employees.webp" alt="Employees page"></td>
+    <td width="50%"><img src="docs/screenshots/telegram.webp" alt="Telegram settings"></td>
+  </tr>
+</table>
+</details>
+
+<sub>The people, companies and servers in these screenshots are made up.</sub>
+
+## What is inside
+
+| Area | What it does |
+|---|---|
+| **Overview** | Totals, requests waiting for a decision, and recent assets |
+| **Clients** | Client accounts with industry, contacts and contracts |
+| **Projects** | Work for a client, with a timeline and a team roster |
+| **Inventory** | Assets, Google Cloud import, scheduled scans and change history |
+| **Access** | Requests, approvals, active grants and the audit log |
+| **Employees** | Directory, reporting lines and offboarding |
+| **Timesheets** | Entries from the web or Telegram, reminders and Excel export |
+| **Monitoring** | Servers and services with their latest check |
+| **Settings** | Appearance, menu order, Telegram, and company details shared by everyone |
+
+## Getting started
+
+Prerequisites: Docker, Rust (stable), Node.js 22.18+.
+
+```bash
+git clone https://github.com/pandumalik/powergrip.git
+cd powergrip
+./dev.sh
+```
+
+Then open <http://localhost:5173> and sign in with a [demo account](#demo-accounts-local-keycloak-only).
+
+`./dev.sh` starts Postgres and Keycloak in Docker, then the backend and the frontend, creates the `.env` files with generated secrets on first run, and waits until everything is healthy. Ctrl+C stops the backend and frontend. Other commands: `./dev.sh stop [--down]`, `restart`, `status`, `logs [backend|frontend]`. Logs are in `.run/`.
+
+<details>
+<summary>Manual steps</summary>
+
+
+```bash
+# 1. Secrets for the local stack
+cp additional/.env.example additional/.env   # then fill JWT_SECRET and CREDENTIALS_ENCRYPTION_KEY
+cp backend/.env.example backend/.env         # same two values
+
+# 2. Database and Keycloak
+docker compose -f additional/docker-compose.yml up -d postgres keycloak
+
+# 3. Backend (runs migrations on start)
+cd backend && cargo run          # http://localhost:4000/api/v1/health
+
+# 4. Frontend
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+</details>
+
+Or run everything in Docker, once `additional/.env` is filled in (step 1): `docker compose -f additional/docker-compose.yml up -d --build`, then open <http://localhost:3000>.
+
+For production, add [docker-compose.prod.yml](additional/docker-compose.prod.yml): it requires your own secrets, hides the database and Keycloak ports, and does not import the demo Keycloak realm, so you create your own.
+
+### Demo accounts (local Keycloak only)
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | admin@powergrip.internal | AdminPass2026! |
+| Manager | manager@powergrip.internal | ManagerPass2026! |
+| Employee | employee@powergrip.internal | EmployeePass2026! |
+
+They are defined in [realm-powergrip.json](additional/keycloak/realm-powergrip.json) and seeded as employees by [02-hierarchy.sql](additional/init-db/02-hierarchy.sql). They are for local development only. Keycloak imports the realm only on its first start.
+
+A new employee created in the directory can sign in with a password only after a Keycloak user with the same email is created (Keycloak admin console: `http://localhost:8080`, `admin` / `admin_secure_password_2026`).
 
 ## Architecture
 
@@ -51,6 +199,9 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 | Revoke grants | any | any | own |
 | Edit / delete grant records | ✓ | | |
 | Create, edit, offboard employees | ✓ | | |
+| Log work, export own timesheets | ✓ | ✓ | ✓ |
+| See everyone's timesheets, send reminders and recaps | ✓ | ✓ | |
+| Add Telegram bots and choose what they do | ✓ | | |
 | View company details | ✓ | ✓ | ✓ |
 | Edit company details, import the config file | ✓ | | |
 | View monitoring | ✓ | ✓ | ✓ |
@@ -90,42 +241,15 @@ Register a server by IP address or hostname, then add its services by port. The 
 - Only the latest result is kept; there is no history.
 - **Alerts** go privately to the Admins and Managers who enabled them in Settings > Telegram, plus `TIMEBOT_ADMIN_CHAT_IDS`. They are off until enabled in Monitoring > Settings, which sends a test message. A service is announced after 2 failed checks in a row and again when it recovers. After a backend restart, services that are still down are announced again.
 
-## Getting started
+## Timesheets and Telegram
 
-Prerequisites: Docker, Rust (stable), Node.js 20+.
+- An Admin adds one or more bots in Settings > Telegram and chooses which one handles timesheets and which one sends monitoring alerts. It can be the same bot. Tokens are encrypted and never shown again.
+- Each person turns on their own messages there. A one-time link connects their Telegram account to their employee record.
+- On weekdays the bot reminds people at 11:30 and 16:30 and sends Admins and Managers an Excel recap at 18:00 (Asia/Jakarta by default).
+- One message can hold several entries, separated by an empty line. The labels (`Client:` and so on) are optional if the order stays the same. `/today` lists the day, `/delete <id>` removes an entry and `/template` shows the format.
+- Run only one backend per bot, because Telegram allows a single reader per token.
 
-**One command:** `./dev.sh` starts Postgres and Keycloak in Docker, then the backend and the frontend, creates the `.env` files with generated secrets on first run, and waits until everything is healthy. Ctrl+C stops the backend and frontend. Other commands: `./dev.sh stop [--down]`, `restart`, `status`, `logs [backend|frontend]`. Logs are in `.run/`.
-
-The manual steps, if you prefer them:
-
-```bash
-# 1. Secrets for the local stack
-cp additional/.env.example additional/.env   # then fill JWT_SECRET and CREDENTIALS_ENCRYPTION_KEY
-cp backend/.env.example backend/.env         # same two values
-
-# 2. Database and Keycloak
-docker compose -f additional/docker-compose.yml up -d postgres keycloak
-
-# 3. Backend (runs migrations on start)
-cd backend && cargo run          # http://localhost:4000/api/v1/health
-
-# 4. Frontend
-cd frontend && npm install && npm run dev   # http://localhost:5173
-```
-
-Or run the backend in Docker: `docker compose -f additional/docker-compose.yml up -d --build backend`.
-
-### Demo accounts (local Keycloak only)
-
-| Role | Email | Password |
-|---|---|---|
-| Admin | admin@powergrip.internal | AdminPass2026! |
-| Manager | manager@powergrip.internal | ManagerPass2026! |
-| Employee | employee@powergrip.internal | EmployeePass2026! |
-
-They are defined in [realm-powergrip.json](additional/keycloak/realm-powergrip.json) and seeded as employees by [02-hierarchy.sql](additional/init-db/02-hierarchy.sql). They are for local development only. Keycloak imports the realm only on its first start.
-
-A new employee created in the directory can sign in with a password only after a Keycloak user with the same email is created (Keycloak admin console: `http://localhost:8080`, `admin` / `admin_secure_password_2026`).
+More detail: [context/timebot.md](context/timebot.md).
 
 ## Database
 
@@ -146,21 +270,40 @@ A new employee created in the directory can sign in with a password only after a
 | `GOOGLE_CLIENT_ID` | | | Enables Google sign-in |
 | `GOOGLE_ALLOWED_DOMAINS` | | | Domains auto-registered as Employee |
 | `BOOTSTRAP_ADMIN_EMAILS` | | | Emails registered as Admin on first Google sign-in |
+| `TIMEBOT_TELEGRAM_TOKEN` | | | Bot used when none is chosen in Settings > Telegram |
+| `TIMEBOT_ADMIN_CHAT_IDS` | | | Extra Telegram user IDs that act as bot admins and get recaps and alerts |
+| `TIMEBOT_RECAP_CHAT_ID` | | | Send the daily recap to this chat instead |
+| `TIMEBOT_TIMEZONE` | | `Asia/Jakarta` | Time zone for reminders and for what counts as "today" |
+| `TIMEBOT_MORNING_CRON` / `TIMEBOT_AFTERNOON_CRON` / `TIMEBOT_EOD_RECAP_CRON` | | 11:30 / 16:30 / 18:00, Mon–Fri | Reminder and recap times |
+| `TIMEBOT_EXPORT_DIR` | | `exports` | Where recap files are written |
+
+The application name, tagline, company name and default color are not environment variables. An Admin changes them in Settings, on top of the defaults in [app.config.json](frontend/public/app.config.json).
+
+## Development
+
+```bash
+cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd frontend && npm run typecheck && npm test && npm run build
+```
+
+[GitHub Actions](.github/workflows/ci.yml) runs these on every pull request, builds both container images, and scans for leaked secrets, unsafe configuration and vulnerable dependencies. The design rules are in [MASTER.md](design-system/powergrip/MASTER.md).
 
 ## Repository layout
 
 ```text
-additional/   docker-compose (Postgres, Keycloak, backend), DB init scripts, Keycloak realm
-backend/      Rust API: src/routes (HTTP handlers), src/services (GCP discovery, background jobs),
-              src/auth.rs (sessions, roles), migrations/
-frontend/     React app: src/pages, src/components, src/services/api (one module per resource)
-prompt/       Design notes and the project review (cloude-overview.md)
+additional/     docker-compose (Postgres, Keycloak, backend, frontend), DB init scripts, Keycloak realm
+backend/        Rust API: src/routes (HTTP handlers), src/services (GCP discovery, monitoring,
+                Telegram bots, background jobs),
+                src/auth.rs (sessions, roles), migrations/
+frontend/       React app: src/pages, src/components, src/services/api (one module per resource)
+context/        Notes on the Telegram timesheet bot
+design-system/  Colors, typography and component rules
+docs/           Screenshots used in this file
 ```
 
 ## Not built yet
 
-These were in the original design but are not implemented. The README used to describe them as working:
-
 - Vault-issued SSH certificates and session recording. Approving a grant records the decision; it does not provision credentials on the target.
 - Discovery for AWS, Azure, Alibaba Cloud and DigitalOcean.
+- Screens for adding an employee or a contract. The API supports both.
 - Creating Keycloak users from the PowerGrip directory.

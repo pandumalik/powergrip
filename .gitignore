@@ -92,3 +92,6 @@ backend/exports/
 
 # Local design tool, not part of the app
 ui-ux-pro-max-skill/
+
+# Personal prompts and notes
+/prompt/
