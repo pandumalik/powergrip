@@ -14,7 +14,7 @@ ENV VITE_API_URL=${VITE_API_URL}
 RUN npm run build
 
 # Stage 2: Unprivileged Nginx runtime (runs as UID 101 by default)
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 
 LABEL org.opencontainers.image.title="powergrip-frontend" \
       org.opencontainers.image.description="PowerGrip MSP & Privileged Access Governance Web UI" \
