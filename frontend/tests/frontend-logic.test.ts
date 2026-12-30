@@ -13,7 +13,7 @@ import {
 } from '../src/components/access/grantUtils.ts';
 import { needsAttention, serverHealth, serviceAddress } from '../src/utils/monitoring.ts';
 import { brandPalette, contrast } from '../src/utils/palette.ts';
-import { applyOverrides, mergeOverrides } from '../src/utils/preferences.ts';
+import { applyOverrides } from '../src/utils/preferences.ts';
 import type { AccessGrant } from '../src/types/index.ts';
 
 describe('permissions', () => {
@@ -34,6 +34,7 @@ describe('permissions', () => {
     assert.equal(admin.canApproveElevatedGrant, true);
     assert.equal(admin.canOffboardEmployee, true);
     assert.equal(admin.canDeleteClient, true);
+    assert.deepEqual([admin, manager, employee].map((p) => p.canEditCompany), [true, false, false]);
 
     assert.equal(manager.canApproveStandardGrant, true);
     assert.equal(manager.canApproveElevatedGrant, false);
@@ -217,12 +218,5 @@ describe('saved preferences', () => {
     for (const bad of [null, 'x', [], { appName: 5, branding: 'red', extra: 1 }, { branding: { primaryColor: null } }]) {
       assert.deepEqual(applyOverrides(defaults, bad), defaults);
     }
-  });
-
-  it('merges changes without touching other groups', () => {
-    assert.deepEqual(mergeOverrides({ appName: 'A', branding: { x: 1 } }, { branding: { y: 2 } }), {
-      appName: 'A',
-      branding: { x: 1, y: 2 },
-    });
   });
 });

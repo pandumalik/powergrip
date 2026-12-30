@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { PreferencesProvider, usePreferences } from '@/context/PreferencesContext';
@@ -8,19 +8,22 @@ import { Sidebar, NavTab, NAV_ITEMS, SETTINGS_ITEM } from '@/components/layout/S
 import { BottomNav } from '@/components/layout/BottomNav';
 import { Navbar } from '@/components/layout/Navbar';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { LoadingState } from '@/components/ui';
 import { LoginPage } from '@/pages/LoginPage';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { ClientsPage } from '@/pages/ClientsPage';
-import { ProjectsPage } from '@/pages/ProjectsPage';
-import { InventoriesPage } from '@/pages/InventoriesPage';
-import { AccessManagementPage } from '@/pages/AccessManagementPage';
-import { OrgHierarchyPage } from '@/pages/OrgHierarchyPage';
-import { TimesheetsPage } from '@/pages/TimesheetsPage';
-import { MonitoringPage } from '@/pages/MonitoringPage';
-import { SettingsPage } from '@/pages/SettingsPage';
 import { formatTabHash, normalizeNavOrder, parseTabFromHash, type PageTab } from '@/utils/nav';
 
-/** Only the active page is mounted, so each tab fetches fresh data when opened. */
+// Each page's code is downloaded the first time it is opened.
+const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const ClientsPage = lazy(() => import('@/pages/ClientsPage').then((m) => ({ default: m.ClientsPage })));
+const ProjectsPage = lazy(() => import('@/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const InventoriesPage = lazy(() => import('@/pages/InventoriesPage').then((m) => ({ default: m.InventoriesPage })));
+const AccessManagementPage = lazy(() => import('@/pages/AccessManagementPage').then((m) => ({ default: m.AccessManagementPage })));
+const OrgHierarchyPage = lazy(() => import('@/pages/OrgHierarchyPage').then((m) => ({ default: m.OrgHierarchyPage })));
+const TimesheetsPage = lazy(() => import('@/pages/TimesheetsPage').then((m) => ({ default: m.TimesheetsPage })));
+const MonitoringPage = lazy(() => import('@/pages/MonitoringPage').then((m) => ({ default: m.MonitoringPage })));
+const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+
+/** Only the active page is mounted, so each tab refetches when opened, over its last known data (useCachedState). */
 const ActivePage: React.FC<{
   tab: NavTab;
   setActiveTab: (t: NavTab) => void;
@@ -126,7 +129,7 @@ const MainLayout: React.FC = () => {
         Skip to main content
       </a>
 
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} order={navOrder} />
 
       <div className="flex-1 flex flex-col min-w-0">
         <Navbar title={title} />
@@ -134,7 +137,9 @@ const MainLayout: React.FC = () => {
         {/* Keyed by session so no page state survives a logout */}
         <main id="main-content" key={sessionKey} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 lg:pb-8">
           <ErrorBoundary resetKey={`${sessionKey}:${activeTab}`}>
-            <ActivePage tab={activeTab} setActiveTab={setActiveTab} navOrder={navOrder} setNavOrder={setNavOrder} />
+            <Suspense fallback={<LoadingState />}>
+              <ActivePage tab={activeTab} setActiveTab={setActiveTab} navOrder={navOrder} setNavOrder={setNavOrder} />
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

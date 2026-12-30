@@ -33,10 +33,6 @@ export const cloudCredentialsApi = {
     return request<CloudCredential[]>('/cloud-credentials', { signal });
   },
 
-  createCloudCredential(data: CreateCloudCredentialInput): Promise<CloudCredential> {
-    return request<CloudCredential>('/cloud-credentials', { method: 'POST', json: data });
-  },
-
   batchImportCloudCredentials(
     items: CreateCloudCredentialInput[],
   ): Promise<{ importedCount: number; credentials: CloudCredential[] }> {

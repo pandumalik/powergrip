@@ -56,10 +56,12 @@ Status meaning: **success** for active/approved/healthy, **warning** for pending
 
 - **No horizontal page scroll at 375px.** Use `min-w-0` on flex children that hold text, and `truncate` or `break-words` on long values.
 - **Tables:** wrap them in `<TableContainer>`; it scrolls horizontally inside the card, never the page. Below `md`, show a stacked card list instead (`md:hidden` list plus `hidden md:block` table) for primary data pages. Keep secondary columns out of the mobile card.
-- **Navigation:** the sidebar shows from `lg` up. Below that, `BottomNav` floats at the bottom: four pages plus More, icons only, with the label on the active item and a constant width. Each user picks the order in Settings > Menu. More opens a popover above the bar, as wide as the bar. The selection bar replaces it on phones.
+- **Navigation:** the sidebar shows from `lg` up. Below that, `BottomNav` floats at the bottom: four pages plus More, icons only, with the label on the active item and a constant width. Each user picks the order in Settings > Menu; the sidebar uses the same order. More opens a popover above the bar, as wide as the bar. The selection bar replaces it on phones.
+- One button per action on a page: an empty state does not repeat the header's button.
 - Page actions wrap; on phones give the primary action priority and move secondary actions to icon buttons where sensible.
 - Filters: `<Toolbar>` stacks on phones; the search input is full width.
 - Modals: use `<Modal>`. It is a bottom sheet on phones and centered from `sm` up, with a sticky footer. Form grids are `grid-cols-1 sm:grid-cols-2`.
+- Sign-in: a brand-colored band (header on phones, top half from `lg` up) with the `glass` form card overlapping its lower edge. "Login as" exists only under `npm run dev`.
 - Tabs: `<Tabs>` scrolls horizontally rather than wrapping.
 
 ## Interaction and accessibility (ui-ux-pro-max priorities 1–2)

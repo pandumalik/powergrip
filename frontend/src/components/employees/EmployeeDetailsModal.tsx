@@ -1,8 +1,10 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import type { AccessGrant, Department, Employee, InventoryItem, Project } from '@/types';
+import { useOnDemand } from '@/hooks/useOnDemand';
+import { api } from '@/services/api';
+import type { Department, Employee } from '@/types';
 import { Edit3, UserX, FolderKanban, Server, Calendar, KeyRound, Trash2 } from 'lucide-react';
-import { Badge, Button, Modal, humanize } from '@/components/ui';
+import { Alert, Badge, Button, LoadingState, Modal, humanize } from '@/components/ui';
 import { accessLevelTone, grantValidity } from '@/components/access/grantUtils';
 import { EmailLink } from './EmailLink';
 import { EmployeeAvatar } from './EmployeeAvatar';
@@ -12,9 +14,6 @@ interface EmployeeDetailsModalProps {
   employee: Employee;
   employees: Employee[];
   departments: Department[];
-  projects: Project[];
-  accessGrants: AccessGrant[];
-  inventories: InventoryItem[];
   canEdit: boolean;
   canOffboard: boolean;
   onClose: () => void;
@@ -28,9 +27,6 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
   employee,
   employees,
   departments,
-  projects,
-  accessGrants,
-  inventories,
   canEdit,
   canOffboard,
   onClose,
@@ -38,20 +34,13 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
   onOffboard,
   onDelete,
 }) => {
-  const employeeProjects = useMemo(
-    () =>
-      projects.filter(
-        (p) =>
-          p.projectManagerId === employee.id ||
-          (p.assignedMembers && p.assignedMembers.some((m) => m.employeeId === employee.id)),
-      ),
-    [employee.id, projects],
-  );
+  const projects = useOnDemand('projects', api.getProjects);
+  const accessGrants = useOnDemand('grants', api.getAccessGrants);
 
-  const employeeGrants = useMemo(
-    () => accessGrants.filter((g) => g.employeeId === employee.id),
-    [employee.id, accessGrants],
+  const employeeProjects = projects.data.filter(
+    (p) => p.projectManagerId === employee.id || p.assignedMembers?.some((m) => m.employeeId === employee.id),
   );
+  const employeeGrants = accessGrants.data.filter((g) => g.employeeId === employee.id);
 
   const manager = employees.find((e) => e.id === employee.managerId);
 
@@ -127,9 +116,13 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
           <h3 id="emp-projects" className="text-sm font-semibold text-fg flex items-center gap-2">
             <FolderKanban className="w-4 h-4 text-fg-subtle" aria-hidden />
             Projects
-            <span className="text-xs font-medium text-fg-subtle tabular-nums">{employeeProjects.length}</span>
+            <span className="text-xs font-medium text-fg-subtle tabular-nums">{projects.isLoading ? '' : employeeProjects.length}</span>
           </h3>
-          {employeeProjects.length === 0 ? (
+          {projects.error ? (
+            <Alert tone="danger">{projects.error}</Alert>
+          ) : projects.isLoading ? (
+            <LoadingState label="Loading projects…" />
+          ) : employeeProjects.length === 0 ? (
             <p className="rounded-lg border border-line bg-surface-2 px-3 py-3 text-sm text-fg-subtle">
               Not assigned to any project.
             </p>
@@ -156,16 +149,20 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
           <h3 id="emp-grants" className="text-sm font-semibold text-fg flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-fg-subtle" aria-hidden />
             Access grants
-            <span className="text-xs font-medium text-fg-subtle tabular-nums">{employeeGrants.length}</span>
+            <span className="text-xs font-medium text-fg-subtle tabular-nums">{accessGrants.isLoading ? '' : employeeGrants.length}</span>
           </h3>
-          {employeeGrants.length === 0 ? (
+          {accessGrants.error ? (
+            <Alert tone="danger">{accessGrants.error}</Alert>
+          ) : accessGrants.isLoading ? (
+            <LoadingState label="Loading access grants…" />
+          ) : employeeGrants.length === 0 ? (
             <p className="rounded-lg border border-line bg-surface-2 px-3 py-3 text-sm text-fg-subtle">
               No access grants for this employee.
             </p>
           ) : (
             <ul className="rounded-lg border border-line divide-y divide-line max-h-56 overflow-y-auto">
               {employeeGrants.map((grant) => {
-                const inv = grant.inventory || inventories.find((i) => i.id === grant.inventoryId);
+                const inv = grant.inventory;
                 const validity = grantValidity(grant);
                 return (
                   <li key={grant.id} className="flex items-start justify-between gap-3 px-3 py-2.5">

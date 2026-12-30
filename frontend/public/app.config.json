@@ -3,20 +3,9 @@
   "tagline": "Privileged Access & Governance",
   "version": "2.0.0",
   "company": {
-    "name": "PowerGrip Technologies Inc.",
-    "legalEntity": "PowerGrip Global Corp.",
-    "supportEmail": "ops@powergrip.internal",
-    "contactPhone": "+1 (800) 555-GRIP",
-    "location": "Jakarta & Singapore",
-    "headquarters": "Jakarta Selatan, Indonesia",
-    "website": "https://powergrip.io"
+    "name": "PowerGrip Technologies Inc."
   },
   "branding": {
-    "logoText": "PowerGrip",
     "primaryColor": "#22c55e"
-  },
-  "footer": {
-    "securityBadge": "PAM Zero-Trust Architecture",
-    "complianceText": "Postgres 17 • Keycloak 26 • Vault CA"
   }
 }

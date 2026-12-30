@@ -1,18 +1,18 @@
 import React, { useState } from 'react';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
-import type { AssetScope, AssetType, Client, CloudProvider } from '@/types';
+import type { AssetScope, AssetType, CloudProvider } from '@/types';
 import { Server } from 'lucide-react';
 import { Alert, Button, Field, Input, Modal, Select } from '@/components/ui';
 
 interface CreateInventoryModalProps {
-  clients: Client[];
   onClose: () => void;
   onCreated: () => void;
 }
 
 const FORM_ID = 'create-inventory-form';
 
-export const CreateInventoryModal: React.FC<CreateInventoryModalProps> = ({ clients, onClose, onCreated }) => {
+export const CreateInventoryModal: React.FC<CreateInventoryModalProps> = ({ onClose, onCreated }) => {
   const [name, setName] = useState('');
   const [assetTag, setAssetTag] = useState('');
   const [assetScope, setAssetScope] = useState<AssetScope>('CLIENT');
@@ -20,7 +20,9 @@ export const CreateInventoryModal: React.FC<CreateInventoryModalProps> = ({ clie
   const [provider, setProvider] = useState<CloudProvider>('GCP');
   const [region, setRegion] = useState('asia-southeast2');
   const [primaryIp, setPrimaryIp] = useState('');
-  const [clientId, setClientId] = useState(() => clients[0]?.id || '');
+  const clients = useOnDemand('clients', api.getClients);
+  const [pickedClientId, setClientId] = useState<string | null>(null);
+  const clientId = pickedClientId ?? clients.data[0]?.id ?? '';
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -150,13 +152,13 @@ export const CreateInventoryModal: React.FC<CreateInventoryModalProps> = ({ clie
         </div>
 
         {assetScope === 'CLIENT' && (
-          <Field label="Client owner" required>
+          <Field label="Client owner" required error={clients.error ?? undefined}>
             {({ id }) => (
               <Select id={id} required value={clientId} onChange={(e) => setClientId(e.target.value)}>
                 <option value="" disabled>
-                  Select a client…
+                  {clients.isLoading ? 'Loading clients…' : 'Select a client…'}
                 </option>
-                {clients.map((c) => (
+                {clients.data.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>

@@ -130,10 +130,9 @@ async fn load(state: &AppState, db: &mut PgConnection) -> Result<Bots, sqlx::Err
         sqlx::query_as("SELECT id, nickname, token FROM telegram_bots ORDER BY LOWER(nickname)")
             .fetch_all(&mut *db)
             .await?;
-    let uses: Vec<(String, Uuid)> =
-        sqlx::query_as("SELECT purpose, bot_id FROM telegram_bot_uses")
-            .fetch_all(&mut *db)
-            .await?;
+    let uses: Vec<(String, Uuid)> = sqlx::query_as("SELECT purpose, bot_id FROM telegram_bot_uses")
+        .fetch_all(&mut *db)
+        .await?;
     let list = rows
         .into_iter()
         .map(|(id, nickname, stored)| {
@@ -145,7 +144,11 @@ async fn load(state: &AppState, db: &mut PgConnection) -> Result<Bots, sqlx::Err
                     None
                 }
             };
-            RegisteredBot { id, nickname, token }
+            RegisteredBot {
+                id,
+                nickname,
+                token,
+            }
         })
         .collect();
     Ok(Bots {
@@ -254,11 +257,12 @@ pub async fn update_bot(
     nickname: &str,
     new_token: Option<(&str, &Me)>,
 ) -> Result<(), AppError> {
-    let telegram_id: i64 = sqlx::query_scalar("SELECT telegram_id FROM telegram_bots WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or_else(bot_not_found)?;
+    let telegram_id: i64 =
+        sqlx::query_scalar("SELECT telegram_id FROM telegram_bots WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(bot_not_found)?;
     if new_token.is_some_and(|(_, me)| me.id.0 as i64 != telegram_id) {
         return Err(AppError::BadRequest(
             "This token belongs to a different bot. Add it as a new bot instead.".into(),
@@ -268,13 +272,15 @@ pub async fn update_bot(
         .map(|(token, _)| state.cipher.encrypt(&json!(token)))
         .transpose()
         .map_err(AppError::Internal)?;
-    sqlx::query("UPDATE telegram_bots SET nickname = $2, token = COALESCE($3, token) WHERE id = $1")
-        .bind(id)
-        .bind(nickname)
-        .bind(encrypted)
-        .execute(&state.pool)
-        .await
-        .map_err(on_duplicate)?;
+    sqlx::query(
+        "UPDATE telegram_bots SET nickname = $2, token = COALESCE($3, token) WHERE id = $1",
+    )
+    .bind(id)
+    .bind(nickname)
+    .bind(encrypted)
+    .execute(&state.pool)
+    .await
+    .map_err(on_duplicate)?;
     if new_token.is_some() {
         state.bots_changed.notify_one();
     }
@@ -342,10 +348,7 @@ pub async fn choose_bot(
     Ok(())
 }
 
-async fn disconnect_everyone(
-    tx: &mut PgConnection,
-    purpose: Purpose,
-) -> Result<(), sqlx::Error> {
+async fn disconnect_everyone(tx: &mut PgConnection, purpose: Purpose) -> Result<(), sqlx::Error> {
     let sql = match purpose {
         Purpose::Timesheet => "UPDATE telegram_profiles SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP WHERE is_active",
         Purpose::Monitoring => "DELETE FROM telegram_alert_subscribers",
@@ -697,13 +700,22 @@ mod tests {
             "a shared bot is polled once"
         );
         let unreadable = bots(&[(Timesheet, broken)], Some("1:env"));
-        assert_eq!(unreadable.token(Timesheet), None, "never swaps in another bot");
+        assert_eq!(
+            unreadable.token(Timesheet),
+            None,
+            "never swaps in another bot"
+        );
     }
 
     #[test]
     fn only_accepts_text_shaped_like_a_token() {
         assert!(TOKEN.is_match("123456789:AAEabcdefghijklmnopqrstuvwxyz_-12345"));
-        for bad in ["", "123456789", "123456789:short", "123456789:../../../../../../../../../../../etc"] {
+        for bad in [
+            "",
+            "123456789",
+            "123456789:short",
+            "123456789:../../../../../../../../../../../etc",
+        ] {
             assert!(!TOKEN.is_match(bad), "{bad}");
         }
     }

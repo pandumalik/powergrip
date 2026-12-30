@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { FolderGit2, Trash2, UserPlus, Users } from 'lucide-react';
 import { Alert, Avatar, Badge, Button, Field, IconButton, Input, Modal, Select, Textarea, humanize } from '@/components/ui';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
 import type { RolePermissions } from '@/utils/permissions';
 import type {
   AssignedMember,
-  Client,
   Employee,
   Project,
   ProjectRole,
@@ -20,7 +20,6 @@ const FORM_ID = 'edit-project-form';
 
 interface ProjectEditModalProps {
   project: Project;
-  clients: Client[];
   employees: Employee[];
   permissions: RolePermissions;
   onClose: () => void;
@@ -53,13 +52,13 @@ function buildProjectUpdate(original: Project, draft: Project, tags: string[]): 
 
 export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
   project,
-  clients,
   employees,
   permissions,
   onClose,
   onSaved,
   onDeleteRequest,
 }) => {
+  const clients = useOnDemand('clients', api.getClients);
   const [editingProject, setEditingProject] = useState<Project>(() => ({ ...project }));
   const [newMemberEmpId, setNewMemberEmpId] = useState('');
   const [newMemberRole, setNewMemberRole] = useState<ProjectRole>('DEVOPS_ENGINEER');
@@ -237,7 +236,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
               </Select>
             )}
           </Field>
-          <Field label="Client">
+          <Field label="Client" error={clients.error ?? undefined}>
             {({ id }) => (
               <Select
                 id={id}
@@ -245,7 +244,10 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
                 value={editingProject.clientId}
                 onChange={(e) => setEditingProject({ ...editingProject, clientId: e.target.value })}
               >
-                {clients.map((c) => (
+                {!clients.data.some((c) => c.id === editingProject.clientId) && (
+                  <option value={editingProject.clientId}>{project.client?.name || 'Current client'}</option>
+                )}
+                {clients.data.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>

@@ -20,6 +20,8 @@ import {
   type TimesheetSummary,
 } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
+import { isCached, useCachedState } from '@/hooks/useCachedState';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import {
   Alert,
   Badge,
@@ -60,17 +62,20 @@ export const TimesheetsPage: React.FC = () => {
   const isPrivileged = permissions.role === 'Admin' || permissions.role === 'Manager';
 
   const [activeTab, setActiveTab] = useState<PageTab>('entries');
-  const [summary, setSummary] = useState<TimesheetSummary | null>(null);
-  const [entries, setEntries] = useState<TimesheetEntry[]>([]);
-  const [profiles, setProfiles] = useState<TelegramProfile[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [notice, setNotice] = useState<{ tone: 'success' | 'danger' | 'info'; text: string } | null>(null);
-
   // Filters
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [clientFilter, setClientFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+
+  const isFiltered = Boolean(fromDate || toDate || clientFilter || statusFilter);
+  const [summary, setSummary] = useCachedState<TimesheetSummary | null>('timesheetSummary', null);
+  // The page always opens unfiltered, so only the unfiltered list is worth remembering.
+  const [entries, setEntries] = useCachedState<TimesheetEntry[]>(isFiltered ? null : 'timesheetEntries', []);
+  const isProfilesOpen = isPrivileged && activeTab === 'profiles';
+  const { data: profiles, ...profilesLoad } = useOnDemand('timesheetProfiles', api.getTelegramProfiles, isProfilesOpen);
+  const [isLoading, setIsLoading] = useState(() => !isCached('timesheetSummary', 'timesheetEntries'));
+  const [notice, setNotice] = useState<{ tone: 'success' | 'danger' | 'info'; text: string } | null>(null);
 
   // Create Entry Modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -94,21 +99,17 @@ export const TimesheetsPage: React.FC = () => {
         const effectiveFrom = fromDate || sum.date;
         const effectiveTo = toDate || sum.date;
 
-        const [entryRows, profileRows] = await Promise.all([
-          api.getTimesheetEntries(
-            {
-              fromDate: effectiveFrom,
-              toDate: effectiveTo,
-              client: clientFilter || undefined,
-              status: statusFilter || undefined,
-            },
-            signal,
-          ),
-          isPrivileged ? api.getTelegramProfiles(signal) : Promise.resolve([]),
-        ]);
+        const entryRows = await api.getTimesheetEntries(
+          {
+            fromDate: effectiveFrom,
+            toDate: effectiveTo,
+            client: clientFilter || undefined,
+            status: statusFilter || undefined,
+          },
+          signal,
+        );
 
         setEntries(entryRows);
-        setProfiles(profileRows);
       } catch (err) {
         if (!isAbortError(err)) {
           setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to load timesheets') });
@@ -117,7 +118,7 @@ export const TimesheetsPage: React.FC = () => {
         setIsLoading(false);
       }
     },
-    [fromDate, toDate, clientFilter, statusFilter, isPrivileged],
+    [fromDate, toDate, clientFilter, statusFilter],
   );
 
   useEffect(() => {
@@ -197,6 +198,7 @@ export const TimesheetsPage: React.FC = () => {
     try {
       await api.disconnectTelegramProfile(p.telegramId);
       setNotice({ tone: 'success', text: `${p.linkedEmployeeName || p.fullName} no longer gets reminders.` });
+      profilesLoad.reload();
       await loadData();
     } catch (err) {
       setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to turn off reminders') });
@@ -384,7 +386,7 @@ export const TimesheetsPage: React.FC = () => {
         items={[
           { id: 'entries', label: 'Entries', icon: Clock, count: entries.length },
           ...(isPrivileged
-            ? [{ id: 'profiles' as const, label: 'Telegram profiles', icon: Users, count: profiles.length }]
+            ? [{ id: 'profiles' as const, label: 'Telegram profiles', icon: Users, count: profiles.length || undefined }]
             : []),
         ]}
       />
@@ -510,9 +512,13 @@ export const TimesheetsPage: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'profiles' && isPrivileged && (
+      {isProfilesOpen && (
         <>
-          {profiles.length === 0 ? (
+          {profilesLoad.error ? (
+            <Alert tone="danger">{profilesLoad.error}</Alert>
+          ) : profilesLoad.isLoading ? (
+            <LoadingState label="Loading Telegram profiles…" />
+          ) : profiles.length === 0 ? (
             <Card>
             <EmptyState
               icon={Users}

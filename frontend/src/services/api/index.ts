@@ -9,6 +9,7 @@ import { timesheetsApi } from './timesheets';
 import { monitoringApi } from './monitoring';
 import { telegramApi } from './telegram';
 import { miscApi } from './misc';
+import { tenantConfigApi } from './tenantConfig';
 
 /**
  * Stateless API facade. Every call hits the backend: there is no cache and no
@@ -27,6 +28,7 @@ export const api = {
   ...monitoringApi,
   ...telegramApi,
   ...miscApi,
+  ...tenantConfigApi,
 };
 
 export type { DeleteResult, BulkDeleteResult } from './types';

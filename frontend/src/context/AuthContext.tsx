@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { clearCache } from '@/hooks/useCachedState';
 import { api, isAbortError } from '@/services/api';
 import type { GoogleLoginPayload, ProfileUpdate } from '@/services/api';
 import { clearToken, getToken, setToken, setUnauthorizedHandler } from '@/services/http';
@@ -36,6 +37,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(() => {
     bootControllerRef.current?.abort();
     clearToken();
+    clearCache();
     setCurrentUser(null);
     setStatus('anonymous');
     setSessionKey((k) => k + 1);
@@ -80,6 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const establishSession = useCallback((res: AuthResponse): AuthUser => {
     bootControllerRef.current?.abort();
+    clearCache();
     setToken(res.token);
     setCurrentUser(res.user);
     setStatus('authenticated');

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage, isAbortError } from '@/services/api';
 import { ConfirmationModal } from './ConfirmationModal';
 import type { GcpLocalProject } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
-import { CloudCredential, Client, CloudProvider, ReScanSummaryResult } from '@/types';
+import { CloudCredential, CloudProvider, ReScanSummaryResult } from '@/types';
 import { KeyRound, RefreshCw, Trash2, Plus, FileCode, Check, Cloud, Search, Zap } from 'lucide-react';
 import {
   Alert,
@@ -31,19 +32,18 @@ const collectScanWarnings = (results: ReScanSummaryResult[]): string[] =>
 interface ServiceAccountManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  clients: Client[];
   onUpdated: () => void;
 }
 
 export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProps> = ({
   isOpen,
   onClose,
-  clients,
   onUpdated,
 }) => {
   const { permissions } = useAuth();
   // Credential deletion is Admin-only on the server.
   const canDeleteCredential = permissions.role === 'Admin';
+  const clients = useOnDemand('clients', api.getClients, isOpen);
   const [credentials, setCredentials] = useState<CloudCredential[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'list' | 'add' | 'gcp-local'>('list');
@@ -596,7 +596,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Client" hint="Optional. Leave empty for internal keys.">
+              <Field label="Client" error={clients.error ?? undefined} hint="Optional. Leave empty for internal keys.">
                 {({ id, describedBy }) => (
                   <Select
                     id={id}
@@ -605,7 +605,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
                     onChange={(e) => setSelectedClientId(e.target.value)}
                   >
                     <option value="">Internal</option>
-                    {clients.map((c) => (
+                    {clients.data.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.code})
                       </option>

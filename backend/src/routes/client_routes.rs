@@ -31,10 +31,18 @@ pub fn router() -> Router<AppState> {
 fn validate_billing_email(raw: &str) -> Result<String, AppError> {
     let trimmed = raw.trim();
     let Some((local, domain)) = trimmed.split_once('@') else {
-        return Err(AppError::BadRequest("billingEmail must be a valid email address.".to_string()));
+        return Err(AppError::BadRequest(
+            "billingEmail must be a valid email address.".to_string(),
+        ));
     };
-    if local.is_empty() || domain.is_empty() || !domain.contains('.') || trimmed.chars().any(char::is_whitespace) {
-        return Err(AppError::BadRequest("billingEmail must be a valid email address.".to_string()));
+    if local.is_empty()
+        || domain.is_empty()
+        || !domain.contains('.')
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return Err(AppError::BadRequest(
+            "billingEmail must be a valid email address.".to_string(),
+        ));
     }
     Ok(trimmed.to_string())
 }
@@ -47,13 +55,19 @@ fn validate_contract_inputs(
 ) -> Result<String, AppError> {
     let title = title.trim();
     if title.is_empty() {
-        return Err(AppError::BadRequest("Contract title is required.".to_string()));
+        return Err(AppError::BadRequest(
+            "Contract title is required.".to_string(),
+        ));
     }
     if end_date < start_date {
-        return Err(AppError::BadRequest("endDate must be on or after startDate.".to_string()));
+        return Err(AppError::BadRequest(
+            "endDate must be on or after startDate.".to_string(),
+        ));
     }
     if !value.is_finite() || value < 0.0 {
-        return Err(AppError::BadRequest("Contract value must be a finite non-negative number.".to_string()));
+        return Err(AppError::BadRequest(
+            "Contract value must be a finite non-negative number.".to_string(),
+        ));
     }
     Ok(title.to_string())
 }
@@ -168,9 +182,7 @@ async fn list_clients(State(pool): State<PgPool>) -> Result<Json<Vec<Client>>, A
         ORDER BY c.created_at DESC
     "#;
 
-    let rows = sqlx::query_as::<_, Client>(query)
-        .fetch_all(&pool)
-        .await?;
+    let rows = sqlx::query_as::<_, Client>(query).fetch_all(&pool).await?;
 
     Ok(Json(rows))
 }
@@ -281,7 +293,11 @@ async fn update_client(
 
     let row = sqlx::query(update_query)
         .bind(id)
-        .bind(dto.code.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()))
+        .bind(
+            dto.code
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty()),
+        )
         .bind(name)
         .bind(dto.status)
         .bind(dto.industry.as_ref().value().cloned())
@@ -320,7 +336,10 @@ async fn delete_client(
     match result {
         Ok(res) => {
             if res.rows_affected() == 0 {
-                return Err(AppError::NotFound(format!("Client with ID {} not found", id)));
+                return Err(AppError::NotFound(format!(
+                    "Client with ID {} not found",
+                    id
+                )));
             }
             Ok(Json(json!({ "success": true, "id": id })))
         }
@@ -351,10 +370,7 @@ async fn list_client_contracts(
         ORDER BY created_at DESC
     "#;
 
-    let rows = sqlx::query(query)
-        .bind(id)
-        .fetch_all(&pool)
-        .await?;
+    let rows = sqlx::query(query).bind(id).fetch_all(&pool).await?;
 
     let contracts: Vec<serde_json::Value> = rows
         .into_iter()
@@ -397,8 +413,12 @@ async fn create_client_contract(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("CTR-{}", Uuid::new_v4().to_string()[..8].to_uppercase()));
-    let contract_type = dto.contract_type.unwrap_or_else(|| "MANAGED_SERVICE".to_string());
-    let sla_level = dto.sla_level.unwrap_or_else(|| "99.9% High Availability".to_string());
+    let contract_type = dto
+        .contract_type
+        .unwrap_or_else(|| "MANAGED_SERVICE".to_string());
+    let sla_level = dto
+        .sla_level
+        .unwrap_or_else(|| "99.9% High Availability".to_string());
     let status = dto.status.unwrap_or_else(|| "ACTIVE".to_string());
     let currency = dto.currency.unwrap_or_else(|| "USD".to_string());
 
@@ -455,7 +475,10 @@ mod tests {
         let d1 = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         let d2 = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
 
-        assert_eq!(validate_contract_inputs("  Annual SLA ", d1, d2, 1200.0).unwrap(), "Annual SLA");
+        assert_eq!(
+            validate_contract_inputs("  Annual SLA ", d1, d2, 1200.0).unwrap(),
+            "Annual SLA"
+        );
         assert!(validate_contract_inputs("   ", d1, d2, 100.0).is_err());
         assert!(validate_contract_inputs("SLA", d2, d1, 100.0).is_err());
         assert!(validate_contract_inputs("SLA", d1, d2, -1.0).is_err());
@@ -465,7 +488,10 @@ mod tests {
 
     #[test]
     fn validates_billing_email_format() {
-        assert_eq!(validate_billing_email(" billing@acme.co ").unwrap(), "billing@acme.co");
+        assert_eq!(
+            validate_billing_email(" billing@acme.co ").unwrap(),
+            "billing@acme.co"
+        );
         assert!(validate_billing_email("invalid").is_err());
         assert!(validate_billing_email("a@b").is_err());
     }

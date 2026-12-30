@@ -91,7 +91,9 @@ fn required(name: &str) -> Result<String, String> {
     env::var(name)
         .ok()
         .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| format!("Missing required environment variable {name} (see backend/.env.example)"))
+        .ok_or_else(|| {
+            format!("Missing required environment variable {name} (see backend/.env.example)")
+        })
 }
 
 pub fn validate_jwt_secret(raw: &str) -> Result<String, String> {
@@ -165,7 +167,8 @@ impl AppConfig {
 
         let jwt_secret = validate_jwt_secret(&required("JWT_SECRET")?)?;
         let credentials_key = parse_credentials_key(&required("CREDENTIALS_ENCRYPTION_KEY")?)?;
-        let session_ttl_hours = parse_session_ttl_hours(env::var("SESSION_TTL_HOURS").ok().as_deref())?;
+        let session_ttl_hours =
+            parse_session_ttl_hours(env::var("SESSION_TTL_HOURS").ok().as_deref())?;
 
         let timebot_telegram_token = env::var("TIMEBOT_TELEGRAM_TOKEN")
             .ok()
@@ -203,13 +206,12 @@ impl AppConfig {
 
         let timebot_morning_cron =
             env::var("TIMEBOT_MORNING_CRON").unwrap_or_else(|_| "0 30 11 * * Mon-Fri".to_string());
-        let timebot_afternoon_cron =
-            env::var("TIMEBOT_AFTERNOON_CRON").unwrap_or_else(|_| "0 30 16 * * Mon-Fri".to_string());
+        let timebot_afternoon_cron = env::var("TIMEBOT_AFTERNOON_CRON")
+            .unwrap_or_else(|_| "0 30 16 * * Mon-Fri".to_string());
         let timebot_eod_recap_cron =
             env::var("TIMEBOT_EOD_RECAP_CRON").unwrap_or_else(|_| "0 0 18 * * Mon-Fri".to_string());
-        let timebot_export_dir = PathBuf::from(
-            env::var("TIMEBOT_EXPORT_DIR").unwrap_or_else(|_| "exports".to_string()),
-        );
+        let timebot_export_dir =
+            PathBuf::from(env::var("TIMEBOT_EXPORT_DIR").unwrap_or_else(|_| "exports".to_string()));
 
         Ok(Self {
             port,
@@ -223,10 +225,13 @@ impl AppConfig {
                 .unwrap_or_else(|_| "http://localhost:8080".to_string())
                 .trim_end_matches('/')
                 .to_string(),
-            keycloak_realm: env::var("KEYCLOAK_REALM").unwrap_or_else(|_| "powergrip-realm".to_string()),
+            keycloak_realm: env::var("KEYCLOAK_REALM")
+                .unwrap_or_else(|_| "powergrip-realm".to_string()),
             keycloak_client_id: env::var("KEYCLOAK_CLIENT_ID")
                 .unwrap_or_else(|_| "powergrip-frontend".to_string()),
-            google_client_id: env::var("GOOGLE_CLIENT_ID").ok().filter(|v| !v.trim().is_empty()),
+            google_client_id: env::var("GOOGLE_CLIENT_ID")
+                .ok()
+                .filter(|v| !v.trim().is_empty()),
             google_allowed_domains: list("GOOGLE_ALLOWED_DOMAINS"),
             bootstrap_admin_emails: list("BOOTSTRAP_ADMIN_EMAILS"),
             timebot_telegram_token,
@@ -246,7 +251,9 @@ impl AppConfig {
     }
 
     pub fn timebot_today(&self) -> NaiveDate {
-        Utc::now().with_timezone(&self.timebot_timezone).date_naive()
+        Utc::now()
+            .with_timezone(&self.timebot_timezone)
+            .date_naive()
     }
 
     pub fn timebot_recap_targets(&self) -> Vec<i64> {
@@ -324,9 +331,14 @@ mod tests {
     #[test]
     fn extracts_safe_db_display_host() {
         assert_eq!(
-            extract_db_display_host("postgresql://u:pass@db.internal:5432/powergrip?sslmode=require"),
+            extract_db_display_host(
+                "postgresql://u:pass@db.internal:5432/powergrip?sslmode=require"
+            ),
             "db.internal:5432/powergrip"
         );
-        assert_eq!(extract_db_display_host("postgresql://localhost/powergrip"), "localhost");
+        assert_eq!(
+            extract_db_display_host("postgresql://localhost/powergrip"),
+            "localhost"
+        );
     }
 }

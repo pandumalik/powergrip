@@ -117,7 +117,7 @@ pub fn build_workbook_bytes(
             .write_string_with_format(row, 7, &entry.status, &cell_fmt)
             .map_err(|e| e.to_string())?;
         sheet
-            .write_string_with_format(row, 8, &entry.created_at.to_rfc3339(), &cell_fmt)
+            .write_string_with_format(row, 8, entry.created_at.to_rfc3339(), &cell_fmt)
             .map_err(|e| e.to_string())?;
     }
 
@@ -157,7 +157,7 @@ pub fn build_workbook_bytes(
         .write_string_with_format(
             0,
             0,
-            &format!("Timesheet Summary — {period_label}"),
+            format!("Timesheet Summary — {period_label}"),
             &title_fmt,
         )
         .map_err(|e| e.to_string())?;
@@ -230,16 +230,24 @@ pub fn build_workbook_bytes(
                 .write_string_with_format(row, 0, label, &cell_fmt)
                 .map_err(|e| e.to_string())?;
             summary
-                .write_string_with_format(row, 1, &emp.telegram_id.to_string(), &cell_fmt)
+                .write_string_with_format(row, 1, emp.telegram_id.to_string(), &cell_fmt)
                 .map_err(|e| e.to_string())?;
             row += 1;
         }
     }
 
-    summary.set_column_width(0, 26.0).map_err(|e| e.to_string())?;
-    summary.set_column_width(1, 14.0).map_err(|e| e.to_string())?;
-    summary.set_column_width(2, 14.0).map_err(|e| e.to_string())?;
-    summary.set_column_width(3, 42.0).map_err(|e| e.to_string())?;
+    summary
+        .set_column_width(0, 26.0)
+        .map_err(|e| e.to_string())?;
+    summary
+        .set_column_width(1, 14.0)
+        .map_err(|e| e.to_string())?;
+    summary
+        .set_column_width(2, 14.0)
+        .map_err(|e| e.to_string())?;
+    summary
+        .set_column_width(3, 42.0)
+        .map_err(|e| e.to_string())?;
 
     workbook.save_to_buffer().map_err(|e| e.to_string())
 }
@@ -250,8 +258,12 @@ pub fn write_daily_export(
     entries: &[TimesheetEntry],
     missing: &[TelegramProfile],
 ) -> Result<PathBuf, String> {
-    fs::create_dir_all(export_dir)
-        .map_err(|e| format!("Failed to create export directory {}: {e}", export_dir.display()))?;
+    fs::create_dir_all(export_dir).map_err(|e| {
+        format!(
+            "Failed to create export directory {}: {e}",
+            export_dir.display()
+        )
+    })?;
 
     let date_str = date.format("%Y-%m-%d").to_string();
     let bytes = build_workbook_bytes(entries, missing, &date_str)?;

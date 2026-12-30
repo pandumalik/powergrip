@@ -74,7 +74,9 @@ fn parse_service_account(creds: &Value) -> Result<ServiceAccount, String> {
     let missing = |k: &str| format!("Service-account key is missing \"{k}\".");
     let project_id = s("project_id").ok_or_else(|| missing("project_id"))?;
     if !is_valid_gcp_project_id(&project_id) {
-        return Err(format!("Service-account key has an invalid project_id \"{project_id}\"."));
+        return Err(format!(
+            "Service-account key has an invalid project_id \"{project_id}\"."
+        ));
     }
     let token_uri = match s("token_uri") {
         Some(uri) => validate_token_uri(&uri)?,
@@ -108,7 +110,8 @@ async fn access_token(http: &reqwest::Client, sa: &ServiceAccount) -> Result<Str
     };
     let key = EncodingKey::from_rsa_pem(sa.private_key.as_bytes())
         .map_err(|e| format!("Invalid service-account private key: {e}"))?;
-    let assertion = encode(&header, &claims, &key).map_err(|e| format!("Failed to sign GCP assertion: {e}"))?;
+    let assertion =
+        encode(&header, &claims, &key).map_err(|e| format!("Failed to sign GCP assertion: {e}"))?;
 
     let res = http
         .post(&sa.token_uri)
@@ -130,7 +133,12 @@ async fn access_token(http: &reqwest::Client, sa: &ServiceAccount) -> Result<Str
         .ok_or_else(|| "GCP authentication returned no access token".to_string())
 }
 
-async fn get_json(http: &reqwest::Client, token: &str, url: &str, api: &str) -> Result<Value, String> {
+async fn get_json(
+    http: &reqwest::Client,
+    token: &str,
+    url: &str,
+    api: &str,
+) -> Result<Value, String> {
     let res = http
         .get(url)
         .bearer_auth(token)
@@ -190,8 +198,14 @@ fn candidate(
     }
 }
 
-async fn compute_instances(http: &reqwest::Client, token: &str, project: &str) -> Result<Vec<DiscoveredResource>, String> {
-    let url = format!("https://compute.googleapis.com/compute/v1/projects/{project}/aggregated/instances");
+async fn compute_instances(
+    http: &reqwest::Client,
+    token: &str,
+    project: &str,
+) -> Result<Vec<DiscoveredResource>, String> {
+    let url = format!(
+        "https://compute.googleapis.com/compute/v1/projects/{project}/aggregated/instances"
+    );
     let data = get_json(http, token, &url, "Compute Engine API").await?;
     let mut out = Vec::new();
     let Some(items) = data.get("items").and_then(|v| v.as_object()) else {
@@ -199,20 +213,35 @@ async fn compute_instances(http: &reqwest::Client, token: &str, project: &str) -
     };
     for (zone_key, zone_data) in items {
         let zone = zone_key.trim_start_matches("zones/").to_string();
-        for inst in zone_data.get("instances").and_then(|v| v.as_array()).into_iter().flatten() {
-            let name = inst.get("name").and_then(|v| v.as_str()).unwrap_or("unnamed-instance");
+        for inst in zone_data
+            .get("instances")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let name = inst
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unnamed-instance");
             let inst_id = inst.get("id").and_then(|v| v.as_str()).unwrap_or(name);
             let nic = inst.pointer("/networkInterfaces/0");
-            let private_ip = nic.and_then(|n| n.get("networkIP")).and_then(|v| v.as_str()).map(str::to_string);
-            let public_ip = nic.and_then(|n| n.pointer("/accessConfigs/0/natIP")).and_then(|v| v.as_str());
+            let private_ip = nic
+                .and_then(|n| n.get("networkIP"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let public_ip = nic
+                .and_then(|n| n.pointer("/accessConfigs/0/natIP"))
+                .and_then(|v| v.as_str());
             let machine_type = inst
                 .get("machineType")
                 .and_then(|v| v.as_str())
                 .and_then(|m| m.rsplit('/').next())
                 .unwrap_or("custom");
-            let disk_gb = inst
-                .pointer("/disks/0/diskSizeGb")
-                .and_then(|v| v.as_str().and_then(|s| s.parse::<i64>().ok()).or_else(|| v.as_i64()));
+            let disk_gb = inst.pointer("/disks/0/diskSizeGb").and_then(|v| {
+                v.as_str()
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .or_else(|| v.as_i64())
+            });
             let status = inst.get("status").cloned().unwrap_or(Value::Null);
 
             out.push(candidate(
@@ -244,19 +273,39 @@ async fn compute_instances(http: &reqwest::Client, token: &str, project: &str) -
     Ok(out)
 }
 
-async fn cloud_sql_instances(http: &reqwest::Client, token: &str, project: &str) -> Result<Vec<DiscoveredResource>, String> {
+async fn cloud_sql_instances(
+    http: &reqwest::Client,
+    token: &str,
+    project: &str,
+) -> Result<Vec<DiscoveredResource>, String> {
     let url = format!("https://sqladmin.googleapis.com/sql/v1beta4/projects/{project}/instances");
     let data = get_json(http, token, &url, "Cloud SQL Admin API").await?;
     let mut out = Vec::new();
-    for sql in data.get("items").and_then(|v| v.as_array()).into_iter().flatten() {
-        let name = sql.get("name").and_then(|v| v.as_str()).unwrap_or("unnamed-sql");
+    for sql in data
+        .get("items")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let name = sql
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unnamed-sql");
         let ips = sql.get("ipAddresses").and_then(|v| v.as_array());
         let ip = ips
-            .and_then(|a| a.iter().find(|ip| ip.get("type").and_then(|t| t.as_str()) == Some("PRIVATE")).or(a.first()))
+            .and_then(|a| {
+                a.iter()
+                    .find(|ip| ip.get("type").and_then(|t| t.as_str()) == Some("PRIVATE"))
+                    .or(a.first())
+            })
             .and_then(|ip| ip.get("ipAddress"))
             .and_then(|v| v.as_str())
             .map(str::to_string);
-        let region = sql.get("region").and_then(|v| v.as_str()).unwrap_or("global").to_string();
+        let region = sql
+            .get("region")
+            .and_then(|v| v.as_str())
+            .unwrap_or("global")
+            .to_string();
 
         out.push(candidate(
             format!("gcp-sql-{name}"),
@@ -285,13 +334,29 @@ async fn cloud_sql_instances(http: &reqwest::Client, token: &str, project: &str)
     Ok(out)
 }
 
-async fn gke_clusters(http: &reqwest::Client, token: &str, project: &str) -> Result<Vec<DiscoveredResource>, String> {
-    let url = format!("https://container.googleapis.com/v1/projects/{project}/locations/-/clusters");
+async fn gke_clusters(
+    http: &reqwest::Client,
+    token: &str,
+    project: &str,
+) -> Result<Vec<DiscoveredResource>, String> {
+    let url =
+        format!("https://container.googleapis.com/v1/projects/{project}/locations/-/clusters");
     let data = get_json(http, token, &url, "Kubernetes Engine API").await?;
     let mut out = Vec::new();
-    for cluster in data.get("clusters").and_then(|v| v.as_array()).into_iter().flatten() {
-        let name = cluster.get("name").and_then(|v| v.as_str()).unwrap_or("unnamed-cluster");
-        let location = cluster.get("location").and_then(|v| v.as_str()).unwrap_or("global");
+    for cluster in data
+        .get("clusters")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let name = cluster
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unnamed-cluster");
+        let location = cluster
+            .get("location")
+            .and_then(|v| v.as_str())
+            .unwrap_or("global");
         let node_pools = cluster.get("nodePools").and_then(|v| v.as_array());
 
         out.push(candidate(
@@ -329,7 +394,11 @@ async fn gke_clusters(http: &reqwest::Client, token: &str, project: &str) -> Res
 }
 
 /// Runs live discovery for the given provider and credential.
-pub async fn discover_assets(http: &reqwest::Client, provider: &str, creds: &Value) -> Result<DiscoveryOutcome, String> {
+pub async fn discover_assets(
+    http: &reqwest::Client,
+    provider: &str,
+    creds: &Value,
+) -> Result<DiscoveryOutcome, String> {
     if !provider.eq_ignore_ascii_case("GCP") {
         return Err(format!(
             "Live discovery for {provider} is not supported yet; only GCP service-account keys can be scanned."
@@ -355,10 +424,18 @@ pub async fn discover_assets(http: &reqwest::Client, provider: &str, creds: &Val
         }
     }
     if warnings.len() == 3 {
-        return Err(format!("GCP discovery failed for project {project}: {}", warnings.join("; ")));
+        return Err(format!(
+            "GCP discovery failed for project {project}: {}",
+            warnings.join("; ")
+        ));
     }
 
-    tracing::info!("GCP discovery for {} found {} resources ({} warnings)", project, resources.len(), warnings.len());
+    tracing::info!(
+        "GCP discovery for {} found {} resources ({} warnings)",
+        project,
+        resources.len(),
+        warnings.len()
+    );
     Ok(DiscoveryOutcome {
         project_id: sa.project_id,
         account_email: sa.client_email,

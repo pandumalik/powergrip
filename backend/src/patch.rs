@@ -68,7 +68,10 @@ mod tests {
 
         let set: Sample = serde_json::from_str(r#"{"field": "hello"}"#).unwrap();
         assert!(set.field.is_set());
-        assert_eq!(set.field.as_ref().value().map(String::as_str), Some("hello"));
+        assert_eq!(
+            set.field.as_ref().value().map(String::as_str),
+            Some("hello")
+        );
         assert_eq!(set.field.value(), Some("hello".to_string()));
     }
 }

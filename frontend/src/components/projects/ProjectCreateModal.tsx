@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { FolderGit2 } from 'lucide-react';
 import { Alert, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
-import type { Client, Project, ProjectType } from '@/types';
+import type { Project, ProjectType } from '@/types';
 import { splitCommaTags, withPendingTag } from './tags';
 import { PROJECT_TYPE_LABELS, TagInput } from './TagInput';
 
@@ -10,17 +11,18 @@ const FORM_ID = 'create-project-form';
 const CREATE_TYPES: ProjectType[] = ['INFRA_MIGRATION', 'MANAGED_DEVOPS', 'CLOUD_ARCHITECTURE', 'SECURITY_AUDIT'];
 
 interface ProjectCreateModalProps {
-  clients: Client[];
   onClose: () => void;
   onCreated: (project: Project) => void;
 }
 
 const today = () => new Date().toISOString().split('T')[0];
 
-export const ProjectCreateModal: React.FC<ProjectCreateModalProps> = ({ clients, onClose, onCreated }) => {
+export const ProjectCreateModal: React.FC<ProjectCreateModalProps> = ({ onClose, onCreated }) => {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
-  const [clientId, setClientId] = useState(clients[0]?.id ?? '');
+  const clients = useOnDemand('clients', api.getClients);
+  const [pickedClientId, setClientId] = useState<string | null>(null);
+  const clientId = pickedClientId ?? clients.data[0]?.id ?? '';
   const [projectType, setProjectType] = useState<ProjectType>('INFRA_MIGRATION');
   const [startDate, setStartDate] = useState(today());
   const [endDate, setEndDate] = useState('');
@@ -137,7 +139,7 @@ export const ProjectCreateModal: React.FC<ProjectCreateModalProps> = ({ clients,
               />
             )}
           </Field>
-          <Field label="Client" required>
+          <Field label="Client" required error={clients.error ?? undefined}>
             {({ id }) => (
               <Select
                 id={id}
@@ -147,8 +149,10 @@ export const ProjectCreateModal: React.FC<ProjectCreateModalProps> = ({ clients,
                   setClientId(e.target.value);
                 }}
               >
-                {clients.length === 0 && <option value="">No clients available</option>}
-                {clients.map((c) => (
+                {clients.data.length === 0 && (
+                  <option value="">{clients.isLoading ? 'Loading clients…' : 'No clients available'}</option>
+                )}
+                {clients.data.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>

@@ -18,7 +18,9 @@ pub enum ParseError {
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ParseError::Empty => write!(f, "I could not find a duration such as 2h 30m, 45m or 2j."),
+            ParseError::Empty => {
+                write!(f, "I could not find a duration such as 2h 30m, 45m or 2j.")
+            }
             ParseError::MissingFields { index, missing } => {
                 write!(f, "Entry #{index} is missing required field(s): {missing}.")
             }
@@ -93,10 +95,7 @@ enum Field {
 }
 
 fn match_field(line: &str) -> Option<(Field, String)> {
-    let cleaned = line
-        .trim()
-        .trim_start_matches(|c| c == '-' || c == '*' || c == '•')
-        .trim();
+    let cleaned = line.trim().trim_start_matches(['-', '*', '•']).trim();
 
     let (raw_key, raw_val) = cleaned.split_once(':')?;
     let key = raw_key.trim().to_ascii_lowercase();
@@ -205,9 +204,17 @@ fn parse_by_order(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, Par
 
 fn is_usual_status(line: &str) -> bool {
     let line = line.to_lowercase();
-    ["done", "selesai", "follow", "pending", "progress", "on progress", "ongoing"]
-        .iter()
-        .any(|word| line.starts_with(word))
+    [
+        "done",
+        "selesai",
+        "follow",
+        "pending",
+        "progress",
+        "on progress",
+        "ongoing",
+    ]
+    .iter()
+    .any(|word| line.starts_with(word))
 }
 
 fn parse_labelled(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, ParseError> {
@@ -478,7 +485,10 @@ Activity: Quick call";
         assert_eq!(short("BJTM\nCheck log, check ELK\n2j\ndone"), [bjtm]);
         assert_eq!(short("BJTM\n\nCheck log, check ELK\n\n2j\n\ndone"), [bjtm]);
 
-        let two = [bjtm, ["BNI", "Deploy API and test it", "1:30", "waiting for UAT"]];
+        let two = [
+            bjtm,
+            ["BNI", "Deploy API and test it", "1:30", "waiting for UAT"],
+        ];
         let bni = "BNI\nDeploy API\nand test it\n1:30\nwaiting for UAT";
         for between in ["\n", "\n\n", "\n---\n"] {
             let msg = format!("BJTM\nCheck log, check ELK\n2j\ndone{between}{bni}");

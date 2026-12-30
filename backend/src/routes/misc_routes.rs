@@ -50,7 +50,8 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn list_misc(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
-    let query = "SELECT id, key, value, description, created_at, updated_at FROM misc ORDER BY key ASC";
+    let query =
+        "SELECT id, key, value, description, created_at, updated_at FROM misc ORDER BY key ASC";
     let rows = sqlx::query_as::<_, MiscEntry>(query)
         .fetch_all(&pool)
         .await?;
@@ -64,7 +65,8 @@ async fn get_misc_key(
 ) -> Result<impl IntoResponse, AppError> {
     let upper_key = normalize_misc_key(&key)?;
 
-    let query = "SELECT id, key, value, description, created_at, updated_at FROM misc WHERE key = $1";
+    let query =
+        "SELECT id, key, value, description, created_at, updated_at FROM misc WHERE key = $1";
     let entry = sqlx::query_as::<_, MiscEntry>(query)
         .bind(&upper_key)
         .fetch_optional(&pool)
@@ -87,7 +89,10 @@ async fn get_misc_key(
         }));
     }
 
-    Err(AppError::NotFound(format!("Misc entry with key {} not found", key)))
+    Err(AppError::NotFound(format!(
+        "Misc entry with key {} not found",
+        key
+    )))
 }
 
 async fn set_misc_key(

@@ -118,6 +118,7 @@ pub async fn insert_telegram_entries(
     Ok(ids)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn insert_web_entry(
     pool: &PgPool,
     employee_id: Uuid,
@@ -235,12 +236,22 @@ pub async fn query_entries(
         qb.push(" AND COALESCE(t.employee_id, tp.employee_id) = ")
             .push_bind(eid);
     }
-    if let Some(client) = filter.client.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(client) = filter
+        .client
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         qb.push(" AND LOWER(t.client_name) LIKE LOWER(")
             .push_bind(format!("%{client}%"))
             .push(")");
     }
-    if let Some(status) = filter.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(status) = filter
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         qb.push(" AND LOWER(t.status) LIKE LOWER(")
             .push_bind(format!("%{status}%"))
             .push(")");
@@ -324,7 +335,10 @@ pub async fn send_morning_blast(
     let mut report = BlastReport::default();
 
     for emp in profiles {
-        let name = emp.linked_employee_name.as_deref().unwrap_or(&emp.full_name);
+        let name = emp
+            .linked_employee_name
+            .as_deref()
+            .unwrap_or(&emp.full_name);
         let text = format!(
             "Good morning, {name}! ({today})\n\
              Have a productive workday ahead. Don't forget to note your work timesheet as you go.\n\n\
@@ -357,7 +371,10 @@ pub async fn send_afternoon_blast(
     let mut report = BlastReport::default();
 
     for emp in profiles {
-        let name = emp.linked_employee_name.as_deref().unwrap_or(&emp.full_name);
+        let name = emp
+            .linked_employee_name
+            .as_deref()
+            .unwrap_or(&emp.full_name);
         let existing = entries_on(pool, emp.employee_id, today)
             .await
             .unwrap_or_default();
@@ -610,7 +627,10 @@ pub async fn handle_message(
     if let Err(err) = handle_timesheet_submission(&bot, &msg, trimmed, &state).await {
         tracing::error!(error = %err, chat_id = msg.chat.id.0, "Timesheet submission failed");
         let _ = bot
-            .send_message(msg.chat.id, "Could not save your timesheet. Please try again later.")
+            .send_message(
+                msg.chat.id,
+                "Could not save your timesheet. Please try again later.",
+            )
             .await;
     }
 
@@ -819,7 +839,10 @@ async fn handle_command(
                     .await
                     .map_err(|e| e.to_string())?;
             } else {
-                let mut lines = vec![format!("Registered Telegram profiles ({}):", profiles.len())];
+                let mut lines = vec![format!(
+                    "Registered Telegram profiles ({}):",
+                    profiles.len()
+                )];
                 for e in profiles {
                     let badge = if e.is_active { "ACTIVE" } else { "INACTIVE" };
                     let role = if e.is_admin { " [ADMIN]" } else { "" };
@@ -863,9 +886,12 @@ async fn handle_command(
                     .await
                     .map_err(|e| e.to_string())?;
             } else {
-                bot.send_message(msg.chat.id, format!("Employee {target_id} is not connected."))
-                    .await
-                    .map_err(|e| e.to_string())?;
+                bot.send_message(
+                    msg.chat.id,
+                    format!("Employee {target_id} is not connected."),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
             }
         }
 
@@ -970,7 +996,11 @@ async fn handle_timesheet_submission(
             let mut lines = vec![format!(
                 "Saved {} timesheet {} for {today}:",
                 parsed.len(),
-                if parsed.len() == 1 { "entry" } else { "entries" },
+                if parsed.len() == 1 {
+                    "entry"
+                } else {
+                    "entries"
+                },
             )];
             for (id, entry) in ids.iter().zip(parsed.iter()) {
                 lines.push(format!(

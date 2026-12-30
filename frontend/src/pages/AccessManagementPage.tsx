@@ -15,6 +15,7 @@ import {
   grantValidity,
 } from '@/components/access/grantUtils';
 import { useAccessData } from '@/hooks/useAccessData';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import {
   Alert,
   Badge,
@@ -49,9 +50,13 @@ import {
 export const AccessManagementPage: React.FC = () => {
   const { currentUser, permissions } = useAuth();
   // Employees receive only their own grants and audit entries from the API.
-  const { grants, inventories, employees, auditLogs, isLoading, loadError, reload } = useAccessData(true);
+  const { grants, isLoading, loadError: grantsError, reload } = useAccessData();
 
   const [activeTab, setActiveTab] = useState<'matrix' | 'pending' | 'audit'>('matrix');
+  const isAuditOpen = activeTab === 'audit';
+  const auditLogs = useOnDemand('auditLogs', api.getAuditLogs, isAuditOpen);
+  const inventories = useOnDemand('inventories', api.getInventories, isAuditOpen);
+  const loadError = grantsError || (isAuditOpen ? auditLogs.error || inventories.error : null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGrant, setEditingGrant] = useState<AccessGrant | null>(null);
 
@@ -218,7 +223,7 @@ export const AccessManagementPage: React.FC = () => {
   const pendingGrants = displayGrants.filter((g) => g.status === 'PENDING' || g.status === 'ENDORSED');
   const activeGrants = displayGrants.filter((g) => g.status === 'ACTIVE');
 
-  const displayAuditLogs = auditLogs;
+  const displayAuditLogs = auditLogs.data;
 
   const currentTabItems = activeTab === 'matrix' ? activeGrants : activeTab === 'pending' ? pendingGrants : [];
   const currentTabIds = new Set(currentTabItems.map((g) => g.id));
@@ -227,7 +232,7 @@ export const AccessManagementPage: React.FC = () => {
   const isEmployee = permissions.role === 'Employee';
   const now = Date.now();
   const inventoryName = (id: string) => {
-    const inv = inventories.find((i) => i.id === id);
+    const inv = inventories.data.find((i) => i.id === id);
     return inv ? { name: inv.name, tag: inv.assetTag } : null;
   };
 
@@ -247,12 +252,6 @@ export const AccessManagementPage: React.FC = () => {
   };
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-
-  const requestButton = (
-    <Button variant="primary" icon={Plus} onClick={() => setIsModalOpen(true)}>
-      Request access
-    </Button>
-  );
 
   const assetCell = (grant: AccessGrant) => (
     <div className="min-w-0">
@@ -307,10 +306,10 @@ export const AccessManagementPage: React.FC = () => {
   const tabs: TabItem<'matrix' | 'pending' | 'audit'>[] = [
     { id: 'matrix', label: isEmployee ? 'My active access' : 'Active grants', icon: ShieldCheck, count: activeGrants.length },
     { id: 'pending', label: isEmployee ? 'My pending requests' : 'Pending approvals', icon: ShieldAlert, count: pendingGrants.length },
-    { id: 'audit', label: isEmployee ? 'My activity' : 'Audit log', icon: History, count: displayAuditLogs.length },
+    { id: 'audit', label: isEmployee ? 'My activity' : 'Audit log', icon: History, count: displayAuditLogs.length || undefined },
   ];
 
-  const showLoading = isLoading && grants.length === 0 && auditLogs.length === 0;
+  const showLoading = isAuditOpen ? auditLogs.isLoading || inventories.isLoading : isLoading && grants.length === 0;
 
   return (
     <div className="space-y-6">
@@ -326,7 +325,11 @@ export const AccessManagementPage: React.FC = () => {
             ? 'Your access requests and the grants you currently hold.'
             : 'Review access requests, manage time-bound grants and audit privileged activity.'
         }
-        actions={requestButton}
+        actions={
+          <Button variant="primary" icon={Plus} onClick={() => setIsModalOpen(true)}>
+            Request access
+          </Button>
+        }
       />
 
       {(loadError || actionError) && (
@@ -334,7 +337,12 @@ export const AccessManagementPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{actionError || loadError}</span>
             {loadError && !actionError && (
-              <Button size="sm" variant="secondary" onClick={() => void reload()}>
+              <Button size="sm" variant="secondary" onClick={() => {
+                  void reload();
+                  auditLogs.reload();
+                  inventories.reload();
+                }}
+              >
                 Retry
               </Button>
             )}
@@ -359,7 +367,7 @@ export const AccessManagementPage: React.FC = () => {
 
       {showLoading ? (
         <Card>
-          <LoadingState label="Loading access grants…" />
+          <LoadingState label={isAuditOpen ? 'Loading activity…' : 'Loading access grants…'} />
         </Card>
       ) : (
         <>
@@ -375,7 +383,6 @@ export const AccessManagementPage: React.FC = () => {
                       ? 'Request temporary access to an asset when you need it.'
                       : 'Issue a grant or review pending requests.'
                   }
-                  action={requestButton}
                 />
               </Card>
             ) : (
@@ -760,8 +767,6 @@ export const AccessManagementPage: React.FC = () => {
         <RequestAccessModal
           currentUser={currentUser}
           permissions={permissions}
-          employees={employees}
-          inventories={inventories}
           onClose={() => setIsModalOpen(false)}
           onSubmitted={async () => {
             setActiveTab('pending');
@@ -812,7 +817,7 @@ export const AccessManagementPage: React.FC = () => {
         }}
         onConfirm={handleConfirmRevoke}
         title="Revoke access"
-        message="Are you sure you want to immediately revoke privileged access for this user on the target asset?"
+        message="This ends the grant in PowerGrip immediately. The user's account or keys on the asset itself must be removed separately."
         itemName={revokeTarget?.inventory?.name}
         itemTag={revokeTarget?.inventory?.assetTag}
         itemDetails={

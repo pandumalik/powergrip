@@ -30,7 +30,7 @@ import {
 
 export const ProjectsPage: React.FC = () => {
   const { permissions } = useAuth();
-  const { projects, clients, employees, isLoading, loadError, reload } = useProjectsData();
+  const { projects, employees, isLoading, loadError, reload } = useProjectsData();
   const [search, setSearch] = useState('');
 
   // Bulk Selection State
@@ -390,7 +390,6 @@ export const ProjectsPage: React.FC = () => {
         <ProjectEditModal
           key={editingProject.id}
           project={editingProject}
-          clients={clients}
           employees={employees}
           permissions={permissions}
           onClose={() => setEditingProject(null)}
@@ -400,7 +399,7 @@ export const ProjectsPage: React.FC = () => {
       )}
 
       {isCreateOpen && (
-        <ProjectCreateModal clients={clients} onClose={() => setIsCreateOpen(false)} onCreated={handleCreated} />
+        <ProjectCreateModal onClose={() => setIsCreateOpen(false)} onCreated={handleCreated} />
       )}
 
       <ConfirmationModal

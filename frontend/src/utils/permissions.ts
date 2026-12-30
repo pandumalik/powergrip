@@ -38,6 +38,9 @@ export interface RolePermissions {
   canCreateEmployee: boolean;
   canEditEmployee: boolean;
   canOffboardEmployee: boolean;
+
+  // Company details and config file, shared by everyone
+  canEditCompany: boolean;
 }
 
 /** Exact, case-insensitive role match. Anything unrecognised is treated as Employee. */
@@ -91,6 +94,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canCreateEmployee: true,
         canEditEmployee: true,
         canOffboardEmployee: true,
+
+        canEditCompany: true,
       };
 
     case 'Manager':
@@ -128,6 +133,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canCreateEmployee: false,
         canEditEmployee: false,
         canOffboardEmployee: false, // Only Admin can execute offboarding & key revoking
+
+        canEditCompany: false,
       };
 
     case 'Employee':
@@ -166,6 +173,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canCreateEmployee: false,
         canEditEmployee: false,
         canOffboardEmployee: false,
+
+        canEditCompany: false,
       };
   }
 }

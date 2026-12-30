@@ -40,8 +40,12 @@ impl CredentialCipher {
             return Ok(stored.clone());
         }
         let field = |k: &str| -> Result<Vec<u8>, String> {
-            let s = stored.get(k).and_then(|v| v.as_str()).ok_or("Malformed encrypted credential")?;
-            B64.decode(s).map_err(|_| "Malformed encrypted credential".to_string())
+            let s = stored
+                .get(k)
+                .and_then(|v| v.as_str())
+                .ok_or("Malformed encrypted credential")?;
+            B64.decode(s)
+                .map_err(|_| "Malformed encrypted credential".to_string())
         };
         let nonce_bytes = field("nonce")?;
         if nonce_bytes.len() != 12 {

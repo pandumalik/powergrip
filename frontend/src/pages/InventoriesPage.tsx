@@ -46,7 +46,7 @@ import {
 
 export const InventoriesPage: React.FC = () => {
   const { permissions } = useAuth();
-  const { inventories, clients, savedCredentials, isLoading, loadError, reload } = useInventoryData(
+  const { inventories, savedCredentials, isLoading, loadError, reload } = useInventoryData(
     permissions.canSyncCloudCredentials,
   );
   const [search, setSearch] = useState('');
@@ -567,11 +567,10 @@ export const InventoriesPage: React.FC = () => {
         )}
       </div>
 
-      {/* Service Accounts & Cloud Keys Vault Modal */}
+      {/* Service Accounts & Cloud Keys Modal */}
       <ServiceAccountManagerModal
         isOpen={isSaManagerOpen}
         onClose={() => setIsSaManagerOpen(false)}
-        clients={clients}
         onUpdated={() => void reload()}
       />
 
@@ -586,7 +585,6 @@ export const InventoriesPage: React.FC = () => {
       <CloudImportModal
         isOpen={isCloudImportOpen}
         onClose={() => setIsCloudImportOpen(false)}
-        clients={clients}
         onImportComplete={() => void reload()}
       />
 
@@ -618,7 +616,6 @@ export const InventoriesPage: React.FC = () => {
       {/* Create Asset Modal */}
       {isCreateOpen && (
         <CreateInventoryModal
-          clients={clients}
           onClose={() => setIsCreateOpen(false)}
           onCreated={() => {
             setIsCreateOpen(false);

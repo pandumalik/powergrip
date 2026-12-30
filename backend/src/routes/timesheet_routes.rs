@@ -25,7 +25,10 @@ pub fn router() -> Router<AppState> {
         .route("/timesheets/export.xlsx", get(export_excel))
         .route("/timesheets/:id", delete(delete_entry))
         .route("/timesheets/profiles", get(list_profiles))
-        .route("/timesheets/profiles/:telegram_id", delete(disconnect_profile))
+        .route(
+            "/timesheets/profiles/:telegram_id",
+            delete(disconnect_profile),
+        )
         .route("/timesheets/actions/blast/:kind", post(trigger_blast))
         .route("/timesheets/actions/recap", post(trigger_recap))
 }
@@ -119,7 +122,9 @@ async fn create_entry(
         ));
     }
 
-    let work_date = dto.work_date.unwrap_or_else(|| state.config.timebot_today());
+    let work_date = dto
+        .work_date
+        .unwrap_or_else(|| state.config.timebot_today());
     let duration_minutes = timesheet_parser::parse_duration_minutes(&dto.duration_raw);
 
     let created = timebot::insert_web_entry(
@@ -143,7 +148,9 @@ async fn delete_entry(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
     let Some(owner_id) = timebot::get_entry_owner(&state.pool, id).await? else {
-        return Err(AppError::NotFound(format!("Timesheet entry #{id} not found.")));
+        return Err(AppError::NotFound(format!(
+            "Timesheet entry #{id} not found."
+        )));
     };
 
     if !user.is_privileged() && owner_id != Some(user.id) {
@@ -175,7 +182,9 @@ async fn disconnect_profile(
     if telegram::disconnect_account(&state.pool, telegram_id, Purpose::Timesheet).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(AppError::NotFound("This Telegram account is not connected.".into()))
+        Err(AppError::NotFound(
+            "This Telegram account is not connected.".into(),
+        ))
     }
 }
 

@@ -10,7 +10,8 @@ PowerGrip is an internal tool for a managed service provider (MSP) that runs inf
 - **Timesheets:** daily work logs from the web page or the TimeBot Telegram bot (see [context/timebot.md](context/timebot.md)).
 - **Monitoring:** whether deployed services are up (PulseOps).
 - **Telegram:** an Admin adds bots in Settings > Telegram and picks one for timesheets and one for monitoring (or the same); each user then enables their own private messages there.
-- **Personal settings:** theme, menu order, colors and company details are saved per user in `user_preferences`, on top of the defaults in `frontend/public/app.config.json`.
+- **Personal settings:** theme, menu order and brand color are saved per user in `user_preferences`.
+- **Company details:** the application name, tagline, company name and default color are shared by everyone. An Admin changes them in Settings (`tenant_config` table), on top of the defaults in `frontend/public/app.config.json`.
 
 The question it answers: *who can access which asset, why, and until when?*
 
@@ -31,7 +32,7 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 
 - **Password sign-in:** the backend checks the email and password against the Keycloak realm, then issues its own signed session token (HS256, 8 h by default). The user's Keycloak realm role (`Admin`, `Manager`, `Employee`) is copied to their employee record at each sign-in.
 - **Google sign-in (optional):** the backend verifies the Google token with Google. Existing employees can sign in. Unknown users are registered as `Employee` only if their email domain is in `GOOGLE_ALLOWED_DOMAINS`, or as `Admin` if listed in `BOOTSTRAP_ADMIN_EMAILS`.
-- Every `/api/v1` route except `/health`, `/auth/config`, `/auth/login` and `/auth/google` requires `Authorization: Bearer <token>`. The caller is reloaded from the database on every request, so offboarded employees lose access immediately.
+- Every `/api/v1` route except `/health`, `/tenant-config` (read only), `/auth/config`, `/auth/login` and `/auth/google` requires `Authorization: Bearer <token>`. The caller is reloaded from the database on every request, so offboarded employees lose access immediately.
 - Roles are enforced on the server. The frontend's [permissions.ts](frontend/src/utils/permissions.ts) only decides what to show.
 
 | Action | Admin | Manager | Employee |
@@ -50,6 +51,8 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 | Revoke grants | any | any | own |
 | Edit / delete grant records | ✓ | | |
 | Create, edit, offboard employees | ✓ | | |
+| View company details | ✓ | ✓ | ✓ |
+| Edit company details, import the config file | ✓ | | |
 | View monitoring | ✓ | ✓ | ✓ |
 | Add / edit monitored servers and services, settings, check now | ✓ | ✓ | |
 | Delete monitored servers and services | ✓ | | |

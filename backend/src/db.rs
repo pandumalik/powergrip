@@ -5,7 +5,10 @@ use std::time::Duration;
 const CONNECT_ATTEMPTS: u32 = 10;
 
 /// Connects to PostgreSQL, retrying for ~30 s so the backend can start alongside the database.
-pub async fn connect_with_retry(database_url: &str, display_host: &str) -> Result<PgPool, sqlx::Error> {
+pub async fn connect_with_retry(
+    database_url: &str,
+    display_host: &str,
+) -> Result<PgPool, sqlx::Error> {
     let mut attempt = 1;
     loop {
         let result = PgPoolOptions::new()
@@ -26,7 +29,10 @@ pub async fn connect_with_retry(database_url: &str, display_host: &str) -> Resul
             Err(err) if attempt < CONNECT_ATTEMPTS => {
                 tracing::warn!(
                     "PostgreSQL at {} not ready (attempt {}/{}): {}",
-                    display_host, attempt, CONNECT_ATTEMPTS, err
+                    display_host,
+                    attempt,
+                    CONNECT_ATTEMPTS,
+                    err
                 );
                 attempt += 1;
                 tokio::time::sleep(Duration::from_secs(3)).await;

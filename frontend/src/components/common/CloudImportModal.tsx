@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage, isAbortError } from '@/services/api';
 import type { BulkImportItem, DiscoveredResource } from '@/services/api';
-import { AssetScope, Client, CloudProvider, CloudCredential } from '@/types';
+import { AssetScope, CloudProvider, CloudCredential } from '@/types';
 import { Cloud, Upload, ArrowRight, ArrowLeft, KeyRound } from 'lucide-react';
 import {
   Alert,
@@ -35,16 +36,15 @@ const isKeyBlob = (v: unknown): v is KeyBlob => typeof v === 'object' && v !== n
 interface CloudImportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  clients: Client[];
   onImportComplete: () => void;
 }
 
 export const CloudImportModal: React.FC<CloudImportModalProps> = ({
   isOpen,
   onClose,
-  clients,
   onImportComplete,
 }) => {
+  const clients = useOnDemand('clients', api.getClients, isOpen);
   const [step, setStep] = useState<1 | 2>(1);
   const [sourceMode, setSourceMode] = useState<'saved' | 'upload'>('saved');
 
@@ -266,7 +266,7 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
           return;
         }
 
-        // Optionally save to vault
+        // Optionally save the keys
         if (saveUploadedKeysToVault) {
           try {
             await api.batchImportCloudCredentials(
@@ -278,7 +278,7 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
               })),
             );
           } catch (saveErr) {
-            collectedWarnings.push(`Keys were not saved to the vault: ${errorMessage(saveErr, 'save failed')}`);
+            collectedWarnings.push(`Keys were not saved: ${errorMessage(saveErr, 'save failed')}`);
           }
         }
 
@@ -638,7 +638,7 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
                 )}
               </Field>
               {assetScope === 'CLIENT' && (
-                <Field label="Client owner" required error={needsClient ? 'Required for client assets' : undefined}>
+                <Field label="Client owner" required error={clients.error ?? (needsClient ? 'Required for client assets' : undefined)}>
                   {({ id, describedBy, invalid }) => (
                     <Select
                       id={id}
@@ -648,7 +648,7 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
                       onChange={(e) => setSelectedClientId(e.target.value)}
                     >
                       <option value="">Select a client…</option>
-                      {clients.map((c) => (
+                      {clients.data.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name} ({c.code})
                         </option>

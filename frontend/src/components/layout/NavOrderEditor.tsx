@@ -9,7 +9,7 @@ interface NavOrderEditorProps {
   onChange: (order: PageTab[]) => void;
 }
 
-/** Reorder the phone menu by dragging a handle (mouse or touch) or with the arrow buttons. */
+/** Reorder the menu by dragging a handle (mouse or touch) or with the arrow buttons. */
 export const NavOrderEditor: React.FC<NavOrderEditorProps> = ({ order, onChange }) => {
   const listRef = useRef<HTMLUListElement>(null);
   const topsRef = useRef(new Map<string, number>());
@@ -53,7 +53,7 @@ export const NavOrderEditor: React.FC<NavOrderEditorProps> = ({ order, onChange 
   return (
     <div className="space-y-4">
       <p className="text-sm text-fg-muted">
-        Choose the order of the menu on phones and tablets. The first {BAR_SIZE} pages are in the navigation bar and the
+        Choose the order of the menu. On phones and tablets the first {BAR_SIZE} pages are in the navigation bar and the
         rest are under More.
       </p>
 

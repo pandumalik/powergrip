@@ -316,7 +316,8 @@ pub async fn send_alert(state: &AppState, text: &str) -> Result<(), AppError> {
     let bot = telegram::bot_for(state, Purpose::Monitoring).await?;
     let text: String = text.chars().take(MAX_MESSAGE_CHARS).collect();
     let mut last_error =
-        "Nobody has connected Telegram for monitoring alerts yet (Settings > Telegram).".to_string();
+        "Nobody has connected Telegram for monitoring alerts yet (Settings > Telegram)."
+            .to_string();
     let mut delivered = false;
     for chat_id in telegram::alert_recipients(&state.pool, &state.config).await? {
         match telegram::deliver(&bot, &state.pool, Purpose::Monitoring, chat_id, &text).await {
@@ -357,11 +358,7 @@ async fn announce(
             }
         }
     }
-    if !lines.is_empty()
-        && send_alert(state, &lines.join("\n\n"))
-            .await
-            .is_err()
-    {
+    if !lines.is_empty() && send_alert(state, &lines.join("\n\n")).await.is_err() {
         // Not delivered: announce again after the next check.
         for id in announced {
             let before = seen.get(&id).cloned().unwrap_or_default();

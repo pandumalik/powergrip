@@ -174,9 +174,7 @@ async fn list_projects(State(pool): State<PgPool>) -> Result<Json<Vec<Project>>,
         ORDER BY p.created_at DESC
     "#;
 
-    let rows = sqlx::query_as::<_, Project>(query)
-        .fetch_all(&pool)
-        .await?;
+    let rows = sqlx::query_as::<_, Project>(query).fetch_all(&pool).await?;
 
     Ok(Json(rows))
 }
@@ -200,9 +198,9 @@ async fn create_project(
     if name.is_empty() {
         return Err(AppError::BadRequest("Project name is required".to_string()));
     }
-    let client_id = dto
-        .client_id
-        .ok_or_else(|| AppError::BadRequest("clientId is required to create a project".to_string()))?;
+    let client_id = dto.client_id.ok_or_else(|| {
+        AppError::BadRequest("clientId is required to create a project".to_string())
+    })?;
 
     let code = dto
         .code
@@ -210,14 +208,18 @@ async fn create_project(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("PRJ-{}", Uuid::new_v4().to_string()[..8].to_uppercase()));
 
-    let project_type = dto.project_type.unwrap_or_else(|| "MANAGED_DEVOPS".to_string());
+    let project_type = dto
+        .project_type
+        .unwrap_or_else(|| "MANAGED_DEVOPS".to_string());
     let status = dto.status.unwrap_or_else(|| "IN_PROGRESS".to_string());
     let start_date = dto.start_date.unwrap_or_else(|| Utc::now().date_naive());
     validate_project_dates(start_date, dto.end_date)?;
 
     let assigned_members = dto.assigned_members.unwrap_or_else(|| json!([]));
     if !assigned_members.is_array() {
-        return Err(AppError::BadRequest("assignedMembers must be a JSON array.".to_string()));
+        return Err(AppError::BadRequest(
+            "assignedMembers must be a JSON array.".to_string(),
+        ));
     }
     let tags = dto.tags.unwrap_or_else(|| json!([]));
 
@@ -268,7 +270,9 @@ async fn update_project(
         Some(n) => {
             let trimmed = n.trim().to_string();
             if trimmed.is_empty() {
-                return Err(AppError::BadRequest("Project name cannot be empty".to_string()));
+                return Err(AppError::BadRequest(
+                    "Project name cannot be empty".to_string(),
+                ));
             }
             Some(trimmed)
         }
@@ -276,16 +280,19 @@ async fn update_project(
     };
     if let Some(ref members) = dto.assigned_members {
         if !members.is_array() {
-            return Err(AppError::BadRequest("assignedMembers must be a JSON array.".to_string()));
+            return Err(AppError::BadRequest(
+                "assignedMembers must be a JSON array.".to_string(),
+            ));
         }
     }
 
     let mut tx = pool.begin().await?;
-    let existing = sqlx::query("SELECT start_date, end_date FROM projects WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Project with ID {} not found", id)))?;
+    let existing =
+        sqlx::query("SELECT start_date, end_date FROM projects WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Project with ID {} not found", id)))?;
     let cur_start: NaiveDate = existing.get("start_date");
     let cur_end: Option<NaiveDate> = existing.get("end_date");
 
@@ -321,7 +328,11 @@ async fn update_project(
         .bind(dto.client_id)
         .bind(dto.contract_id.as_ref().value().copied())
         .bind(dto.project_manager_id.as_ref().value().copied())
-        .bind(dto.code.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()))
+        .bind(
+            dto.code
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty()),
+        )
         .bind(name)
         .bind(dto.project_type)
         .bind(dto.status)
@@ -362,7 +373,10 @@ async fn assign_member(
         .fetch_optional(&pool)
         .await?;
     if exists.is_none() {
-        return Err(AppError::NotFound(format!("Employee {} not found", employee_id)));
+        return Err(AppError::NotFound(format!(
+            "Employee {} not found",
+            employee_id
+        )));
     }
 
     // Lock the row so concurrent roster edits cannot overwrite each other.
@@ -374,13 +388,20 @@ async fn assign_member(
         .ok_or_else(|| AppError::NotFound(format!("Project with ID {} not found", id)))?;
 
     let current_members_val: Value = row.get("assigned_members");
-    let new_members_val = upsert_roster_member(&current_members_val, employee_id, role, Utc::now().to_rfc3339());
+    let new_members_val = upsert_roster_member(
+        &current_members_val,
+        employee_id,
+        role,
+        Utc::now().to_rfc3339(),
+    );
 
-    sqlx::query("UPDATE projects SET assigned_members = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
-        .bind(id)
-        .bind(new_members_val)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE projects SET assigned_members = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+    )
+    .bind(id)
+    .bind(new_members_val)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     let full = fetch_project_by_id(&pool, id).await?;
@@ -421,11 +442,13 @@ async fn remove_member(
     let current_members_val: Value = row.get("assigned_members");
     let new_members_val = remove_roster_member(&current_members_val, &canonical_id);
 
-    sqlx::query("UPDATE projects SET assigned_members = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
-        .bind(id)
-        .bind(new_members_val)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE projects SET assigned_members = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+    )
+    .bind(id)
+    .bind(new_members_val)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     let full = fetch_project_by_id(&pool, id).await?;
@@ -447,7 +470,10 @@ async fn delete_project(
     match result {
         Ok(res) => {
             if res.rows_affected() == 0 {
-                return Err(AppError::NotFound(format!("Project with ID {} not found", id)));
+                return Err(AppError::NotFound(format!(
+                    "Project with ID {} not found",
+                    id
+                )));
             }
             Ok(Json(json!({ "success": true, "id": id })))
         }
@@ -476,12 +502,16 @@ mod tests {
             { "employee_id": emp.to_string().to_uppercase(), "role": "DEVOPS_ENGINEER" },
             { "employeeId": other.to_string(), "role": "QA_ENGINEER" }
         ]);
-        let updated = upsert_roster_member(&initial, emp, "SENIOR_SRE", "2026-11-25T00:00:00Z".into());
+        let updated =
+            upsert_roster_member(&initial, emp, "SENIOR_SRE", "2026-11-25T00:00:00Z".into());
         let arr = updated.as_array().unwrap();
         assert_eq!(arr.len(), 2);
-        assert!(arr.iter().any(|m| m["employeeId"] == emp.to_string() && m["role"] == "SENIOR_SRE"));
+        assert!(arr
+            .iter()
+            .any(|m| m["employeeId"] == emp.to_string() && m["role"] == "SENIOR_SRE"));
 
-        let removed = remove_roster_member(&updated, &format!("  {} ", emp.to_string().to_uppercase()));
+        let removed =
+            remove_roster_member(&updated, &format!("  {} ", emp.to_string().to_uppercase()));
         let arr_after = removed.as_array().unwrap();
         assert_eq!(arr_after.len(), 1);
         assert_eq!(arr_after[0]["employeeId"], other.to_string());

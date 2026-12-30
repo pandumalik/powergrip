@@ -93,7 +93,10 @@ impl BotDto {
     }
 
     fn token(&self) -> Option<&str> {
-        self.token.as_deref().map(str::trim).filter(|t| !t.is_empty())
+        self.token
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
     }
 }
 
@@ -118,9 +121,7 @@ async fn view(state: &AppState) -> Result<Json<BotsView>, AppError> {
         .collect();
     let mut bots = Vec::new();
     for (b, check) in loaded.list.iter().zip(checks) {
-        let check = check
-            .await
-            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let check = check.await.map_err(|e| AppError::Internal(e.to_string()))?;
         let (username, error) = match check {
             Ok(me) => (me.username.clone(), None),
             Err(AppError::BadRequest(e) | AppError::ServiceUnavailable(e)) => (None, Some(e)),

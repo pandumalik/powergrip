@@ -2,21 +2,11 @@
 export interface Preferences {
   theme?: string | null;
   navOrder?: string[] | null;
-  /** Only the TenantConfig values the user changed. */
+  /** Only `branding.primaryColor` is used; company details are shared (see TenantConfigContext). */
   config?: Record<string, unknown> | null;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Combines two sets of changed values, group by group. */
-export function mergeOverrides(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
-  const out = { ...a };
-  for (const [key, value] of Object.entries(b)) {
-    const current = out[key];
-    out[key] = isObject(current) && isObject(value) ? mergeOverrides(current, value) : value;
-  }
-  return out;
-}
 
 /**
  * Lays saved values over the defaults. Keeps only known keys of the right type: these values are

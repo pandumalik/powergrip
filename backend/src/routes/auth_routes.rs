@@ -108,7 +108,10 @@ async fn auth_config(State(state): State<AppState>) -> impl IntoResponse {
     Json(json!({ "googleClientId": state.config.google_client_id }))
 }
 
-async fn get_current_user(State(pool): State<PgPool>, user: CurrentUser) -> Result<impl IntoResponse, AppError> {
+async fn get_current_user(
+    State(pool): State<PgPool>,
+    user: CurrentUser,
+) -> Result<impl IntoResponse, AppError> {
     Ok(Json(AuthUser::load(&pool, &user).await?))
 }
 
@@ -135,7 +138,10 @@ fn validate_profile(mut p: ProfileUpdate) -> Result<ProfileUpdate, AppError> {
     if p.first_name.is_empty() {
         return bad("First name is required.");
     }
-    if [&p.first_name, &p.last_name].iter().any(|n| n.chars().count() > MAX_NAME_CHARS) {
+    if [&p.first_name, &p.last_name]
+        .iter()
+        .any(|n| n.chars().count() > MAX_NAME_CHARS)
+    {
         return bad("Names can be at most 100 characters.");
     }
     if let Patch::Value(url) = &p.avatar {
@@ -195,7 +201,9 @@ fn validate_preferences(changes: &Value) -> Result<(), AppError> {
         let valid = value.is_null()
             || match key.as_str() {
                 "theme" => matches!(value.as_str(), Some("dark" | "light" | "system")),
-                "navOrder" => value.as_array().is_some_and(|ids| ids.iter().all(Value::is_string)),
+                "navOrder" => value
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().all(Value::is_string)),
                 "config" => value.is_object(),
                 _ => return bad(&format!("Unknown preference: {key}.")),
             };
@@ -232,7 +240,10 @@ async fn update_preferences(
     Ok(Json(saved))
 }
 
-async fn find_employee_by_email(state: &AppState, email: &str) -> Result<Option<(Uuid, String)>, AppError> {
+async fn find_employee_by_email(
+    state: &AppState,
+    email: &str,
+) -> Result<Option<(Uuid, String)>, AppError> {
     let row = sqlx::query(
         "SELECT id, employment_status::text AS employment_status FROM employees WHERE LOWER(email) = LOWER($1)",
     )
@@ -252,10 +263,19 @@ fn ensure_active_employee(status: &str) -> Result<(), AppError> {
     }
 }
 
-async fn finish_login(state: &AppState, employee_id: Uuid, provider: &str) -> Result<Json<AuthResponse>, AppError> {
+async fn finish_login(
+    state: &AppState,
+    employee_id: Uuid,
+    provider: &str,
+) -> Result<Json<AuthResponse>, AppError> {
     let user = load_user(&state.pool, employee_id, provider).await?;
     let token = issue_token(state, employee_id, provider)?;
-    tracing::info!("{} signed in via {} as {}", user.email, provider, user.role.as_str());
+    tracing::info!(
+        "{} signed in via {} as {}",
+        user.email,
+        provider,
+        user.role.as_str()
+    );
     let user = AuthUser::load(&state.pool, &user).await?;
     Ok(Json(AuthResponse { token, user }))
 }
@@ -291,7 +311,8 @@ fn is_google_email_allowed(
 ) -> (bool, bool) {
     let is_bootstrap_admin = bootstrap_admin_emails.iter().any(|e| e == email);
     let domain = email.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-    let allowed = is_bootstrap_admin || (!domain.is_empty() && allowed_domains.iter().any(|d| d == domain));
+    let allowed =
+        is_bootstrap_admin || (!domain.is_empty() && allowed_domains.iter().any(|d| d == domain));
     (allowed, is_bootstrap_admin)
 }
 
@@ -301,7 +322,9 @@ async fn login_handler(
 ) -> Result<impl IntoResponse, AppError> {
     let email = payload.email.trim().to_lowercase();
     if email.is_empty() || payload.password.is_empty() {
-        return Err(AppError::BadRequest("Email and password are required.".to_string()));
+        return Err(AppError::BadRequest(
+            "Email and password are required.".to_string(),
+        ));
     }
 
     let cfg = &state.config;
@@ -324,14 +347,17 @@ async fn login_handler(
         .map_err(|e| {
             tracing::error!("Keycloak unreachable at {}: {}", token_url, e);
             AppError::ServiceUnavailable(
-                "The identity provider (Keycloak) is unreachable. Please try again later.".to_string(),
+                "The identity provider (Keycloak) is unreachable. Please try again later."
+                    .to_string(),
             )
         })?;
 
     let status = res.status();
     let body: Value = res.json().await.unwrap_or_default();
     if status.as_u16() == 400 || status.as_u16() == 401 {
-        return Err(AppError::Unauthorized("Invalid email or password.".to_string()));
+        return Err(AppError::Unauthorized(
+            "Invalid email or password.".to_string(),
+        ));
     }
     if !status.is_success() {
         tracing::error!("Keycloak token endpoint returned {}: {}", status, body);
@@ -344,10 +370,19 @@ async fn login_handler(
         .get("access_token")
         .and_then(|t| t.as_str())
         .and_then(jwt_payload)
-        .ok_or_else(|| AppError::Internal("Keycloak returned no usable access token.".to_string()))?;
+        .ok_or_else(|| {
+            AppError::Internal("Keycloak returned no usable access token.".to_string())
+        })?;
 
-    let kc_email = claims.get("email").and_then(|v| v.as_str()).unwrap_or(&email).to_lowercase();
-    let kc_sub = claims.get("sub").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok());
+    let kc_email = claims
+        .get("email")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&email)
+        .to_lowercase();
+    let kc_sub = claims
+        .get("sub")
+        .and_then(|v| v.as_str())
+        .and_then(|s| Uuid::parse_str(s).ok());
     // Keycloak realm roles are authoritative for Keycloak users.
     let kc_role = extract_keycloak_role(&claims);
 
@@ -392,16 +427,18 @@ async fn google_auth_handler(
     State(state): State<AppState>,
     Json(payload): Json<GoogleAuthRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    let client_id = state
-        .config
-        .google_client_id
-        .clone()
-        .ok_or_else(|| AppError::ServiceUnavailable("Google sign-in is not configured on this server.".to_string()))?;
+    let client_id = state.config.google_client_id.clone().ok_or_else(|| {
+        AppError::ServiceUnavailable("Google sign-in is not configured on this server.".to_string())
+    })?;
 
     let (query_key, token) = match (&payload.credential, &payload.access_token) {
         (Some(c), _) if !c.trim().is_empty() => ("id_token", c.trim().to_string()),
         (_, Some(a)) if !a.trim().is_empty() => ("access_token", a.trim().to_string()),
-        _ => return Err(AppError::BadRequest("A Google credential or access token is required.".to_string())),
+        _ => {
+            return Err(AppError::BadRequest(
+                "A Google credential or access token is required.".to_string(),
+            ))
+        }
     };
 
     let unreachable = |e: reqwest::Error| {
@@ -417,7 +454,9 @@ async fn google_auth_handler(
         .await
         .map_err(unreachable)?;
     if !res.status().is_success() {
-        return Err(AppError::Unauthorized("Google sign-in token is invalid or expired.".to_string()));
+        return Err(AppError::Unauthorized(
+            "Google sign-in token is invalid or expired.".to_string(),
+        ));
     }
     let info: Value = res.json().await.map_err(unreachable)?;
 
@@ -427,7 +466,9 @@ async fn google_auth_handler(
         .and_then(|v| v.as_str())
         .unwrap_or_default();
     if audience != client_id {
-        return Err(AppError::Unauthorized("Google token was not issued for PowerGrip.".to_string()));
+        return Err(AppError::Unauthorized(
+            "Google token was not issued for PowerGrip.".to_string(),
+        ));
     }
     let verified = matches!(info.get("email_verified"), Some(Value::Bool(true)))
         || info.get("email_verified").and_then(|v| v.as_str()) == Some("true");
@@ -436,7 +477,9 @@ async fn google_auth_handler(
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_lowercase())
         .filter(|e| verified && !e.is_empty())
-        .ok_or_else(|| AppError::Unauthorized("Your Google account email is not verified.".to_string()))?;
+        .ok_or_else(|| {
+            AppError::Unauthorized("Your Google account email is not verified.".to_string())
+        })?;
 
     // Access tokens carry no profile; fetch it with the (already verified) token.
     let profile: Value = if query_key == "access_token" {
@@ -456,14 +499,22 @@ async fn google_auth_handler(
     } else {
         info.clone()
     };
-    let name = profile.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let name = profile
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let picture = profile
         .get("picture")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let sub = info.get("sub").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let sub = info
+        .get("sub")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
 
     let employee_id = match find_employee_by_email(&state, &email).await? {
         Some((id, emp_status)) => {
@@ -490,7 +541,16 @@ async fn google_auth_handler(
             .await?;
             id
         }
-        None => register_google_employee(&state, &email, &name, picture.as_deref().unwrap_or(""), &sub).await?,
+        None => {
+            register_google_employee(
+                &state,
+                &email,
+                &name,
+                picture.as_deref().unwrap_or(""),
+                &sub,
+            )
+            .await?
+        }
     };
 
     finish_login(&state, employee_id, "google").await
@@ -510,17 +570,25 @@ async fn register_google_employee(
     );
     if !allowed {
         return Err(AppError::Forbidden(
-            "Your Google account is not registered in the PowerGrip employee directory.".to_string(),
+            "Your Google account is not registered in the PowerGrip employee directory."
+                .to_string(),
         ));
     }
 
-    let role = if is_bootstrap_admin { Role::Admin } else { Role::Employee };
+    let role = if is_bootstrap_admin {
+        Role::Admin
+    } else {
+        Role::Employee
+    };
     let local = email.split('@').next().unwrap_or("user");
     let mut parts = name.split_whitespace();
     let first_name = parts.next().unwrap_or(local).to_string();
     let last_name = parts.collect::<Vec<_>>().join(" ");
     let new_id = Uuid::new_v4();
-    let emp_num = format!("EMP-GGL-{}", new_id.simple().to_string()[..6].to_uppercase());
+    let emp_num = format!(
+        "EMP-GGL-{}",
+        new_id.simple().to_string()[..6].to_uppercase()
+    );
     let label = emp_num.replace('-', "_");
 
     sqlx::query(
@@ -545,7 +613,11 @@ async fn register_google_employee(
     .execute(&state.pool)
     .await?;
 
-    tracing::info!("Registered new employee {} from Google sign-in with role {}", email, role.as_str());
+    tracing::info!(
+        "Registered new employee {} from Google sign-in with role {}",
+        email,
+        role.as_str()
+    );
     Ok(new_id)
 }
 
@@ -560,14 +632,24 @@ mod tests {
                 .map_err(|e| AppError::BadRequest(e.to_string()))
                 .and_then(validate_profile)
         };
-        let with_avatar = |avatar: Value| json!({ "firstName": "A", "lastName": "", "avatar": avatar });
-        let jpeg = format!("data:image/jpeg;base64,{}", STANDARD.encode([0xFF, 0xD8, 0xFF, 0xE0]));
+        let with_avatar =
+            |avatar: Value| json!({ "firstName": "A", "lastName": "", "avatar": avatar });
+        let jpeg = format!(
+            "data:image/jpeg;base64,{}",
+            STANDARD.encode([0xFF, 0xD8, 0xFF, 0xE0])
+        );
 
         let saved = check(json!({ "firstName": " Ana ", "lastName": " " })).unwrap();
-        assert_eq!((saved.first_name.as_str(), saved.last_name.as_str()), ("Ana", ""));
+        assert_eq!(
+            (saved.first_name.as_str(), saved.last_name.as_str()),
+            ("Ana", "")
+        );
         assert_eq!(saved.avatar, Patch::Missing);
         assert_eq!(check(with_avatar(Value::Null)).unwrap().avatar, Patch::Null);
-        assert_eq!(check(with_avatar(json!(jpeg))).unwrap().avatar, Patch::Value(jpeg));
+        assert_eq!(
+            check(with_avatar(json!(jpeg))).unwrap().avatar,
+            Patch::Value(jpeg)
+        );
 
         for bad in [
             json!({ "firstName": " ", "lastName": "B" }),
@@ -577,7 +659,10 @@ mod tests {
             with_avatar(json!("https://example.com/a.jpg")),
             with_avatar(json!("data:image/svg+xml;base64,PHN2Zz4=")),
             with_avatar(json!("data:image/jpeg;base64,PHN2Zz4=")),
-            with_avatar(json!(format!("data:image/jpeg;base64,{}", "/9j/".repeat(20_000)))),
+            with_avatar(json!(format!(
+                "data:image/jpeg;base64,{}",
+                "/9j/".repeat(20_000)
+            ))),
         ] {
             assert!(check(bad.clone()).is_err(), "{bad}");
         }
@@ -630,9 +715,21 @@ mod tests {
         let admins = vec!["ceo@external.org".to_string()];
         let domains = vec!["company.io".to_string()];
 
-        assert_eq!(is_google_email_allowed("ceo@external.org", &admins, &domains), (true, true));
-        assert_eq!(is_google_email_allowed("dev@company.io", &admins, &domains), (true, false));
-        assert_eq!(is_google_email_allowed("dev@evilcompany.io", &admins, &domains), (false, false));
-        assert_eq!(is_google_email_allowed("no-at-sign", &admins, &domains), (false, false));
+        assert_eq!(
+            is_google_email_allowed("ceo@external.org", &admins, &domains),
+            (true, true)
+        );
+        assert_eq!(
+            is_google_email_allowed("dev@company.io", &admins, &domains),
+            (true, false)
+        );
+        assert_eq!(
+            is_google_email_allowed("dev@evilcompany.io", &admins, &domains),
+            (false, false)
+        );
+        assert_eq!(
+            is_google_email_allowed("no-at-sign", &admins, &domains),
+            (false, false)
+        );
     }
 }

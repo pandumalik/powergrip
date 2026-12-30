@@ -4,7 +4,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { cn } from '@/components/ui';
 
-import type { NavTab } from '@/utils/nav';
+import type { NavTab, PageTab } from '@/utils/nav';
 export type { NavTab };
 
 interface NavItem {
@@ -72,11 +72,13 @@ export const NavFooter: React.FC<Omit<NavListProps, 'items'>> = (props) => {
 interface SidebarProps {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  order: PageTab[];
 }
 
 /** Desktop navigation, from `lg` up. Smaller screens use BottomNav. */
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, order }) => {
   const { config } = useTenantConfig();
+  const items = order.map((id) => NAV_ITEMS.find((item) => item.id === id)!);
 
   return (
     <aside
@@ -94,7 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
       </div>
 
       <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
-        <NavList items={NAV_ITEMS} activeTab={activeTab} onSelect={setActiveTab} />
+        <NavList items={items} activeTab={activeTab} onSelect={setActiveTab} />
       </nav>
 
       <div className="p-3 border-t border-line space-y-0.5">

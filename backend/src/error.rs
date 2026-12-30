@@ -72,7 +72,8 @@ impl IntoResponse for AppError {
                 tracing::error!("Internal server error: {}", msg);
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "An internal server error occurred. Check the server logs for details.".to_string(),
+                    "An internal server error occurred. Check the server logs for details."
+                        .to_string(),
                     "Internal Server Error",
                 )
             }
@@ -101,7 +102,10 @@ mod tests {
         let body = to_bytes(resp.into_body(), 8192).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["statusCode"], 500);
-        assert!(!json["message"].as_str().unwrap().contains("secret decryption key"));
+        assert!(!json["message"]
+            .as_str()
+            .unwrap()
+            .contains("secret decryption key"));
     }
 
     #[tokio::test]
@@ -110,9 +114,15 @@ mod tests {
             (AppError::NotFound("missing".into()), StatusCode::NOT_FOUND),
             (AppError::Conflict("dup".into()), StatusCode::CONFLICT),
             (AppError::BadRequest("bad".into()), StatusCode::BAD_REQUEST),
-            (AppError::Unauthorized("unauth".into()), StatusCode::UNAUTHORIZED),
+            (
+                AppError::Unauthorized("unauth".into()),
+                StatusCode::UNAUTHORIZED,
+            ),
             (AppError::Forbidden("denied".into()), StatusCode::FORBIDDEN),
-            (AppError::ServiceUnavailable("down".into()), StatusCode::SERVICE_UNAVAILABLE),
+            (
+                AppError::ServiceUnavailable("down".into()),
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
         ];
         for (err, expected) in cases {
             let resp = err.into_response();

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { usePreferences } from '@/context/PreferencesContext';
-import { applyOverrides, mergeOverrides } from '@/utils/preferences';
+import { api } from '@/services/api';
+import { applyOverrides } from '@/utils/preferences';
 import { brandPalette } from '@/utils/palette';
 
 export interface TenantConfig {
@@ -9,20 +10,9 @@ export interface TenantConfig {
   version: string;
   company: {
     name: string;
-    legalEntity: string;
-    supportEmail: string;
-    contactPhone: string;
-    location: string;
-    headquarters: string;
-    website: string;
   };
   branding: {
-    logoText: string;
     primaryColor: string; // e.g. '#22c55e'; every other brand color is derived from it
-  };
-  footer: {
-    securityBadge: string;
-    complianceText: string;
   };
 }
 
@@ -32,32 +22,23 @@ export const defaultTenantConfig: TenantConfig = {
   version: '2.0.0',
   company: {
     name: 'PowerGrip Technologies Inc.',
-    legalEntity: 'PowerGrip Global Corp.',
-    supportEmail: 'ops@powergrip.internal',
-    contactPhone: '+1 (800) 555-GRIP',
-    location: 'Jakarta & Singapore',
-    headquarters: 'Jakarta Selatan, Indonesia',
-    website: 'https://powergrip.io',
   },
   branding: {
-    logoText: 'PowerGrip',
     primaryColor: '#22c55e',
-  },
-  footer: {
-    securityBadge: 'PAM Zero-Trust Architecture',
-    complianceText: 'Postgres 17 • Keycloak 26 • Vault CA',
   },
 };
 
-type ConfigChanges = { [K in keyof TenantConfig]?: Partial<TenantConfig[K]> };
-
 interface TenantConfigContextType {
+  /** What this user sees: the shared configuration with their own brand color, if they picked one. */
   config: TenantConfig;
-  /** Saves the given values to the user's account; everything else keeps following the defaults. */
-  updateConfig: (changes: ConfigChanges) => void;
-  resetConfig: () => void;
-  exportConfigJson: () => string;
-  importConfigJson: (jsonString: string) => boolean;
+  /** The configuration everyone shares. Only Admins can change it. */
+  sharedConfig: TenantConfig;
+  /** Lays the given values over the shared configuration and saves it for everyone. Throws when refused. */
+  saveSharedConfig: (changes: unknown) => Promise<void>;
+  resetSharedConfig: () => Promise<void>;
+  hasOwnColor: boolean;
+  /** Saves the color to the user's account; `null` goes back to the shared one. */
+  setOwnColor: (primaryColor: string | null) => void;
 }
 
 const TenantConfigContext = createContext<TenantConfigContextType | undefined>(undefined);
@@ -65,11 +46,18 @@ const TenantConfigContext = createContext<TenantConfigContextType | undefined>(u
 export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { preferences, updatePreferences } = usePreferences();
   const [fileConfig, setFileConfig] = useState<unknown>(null);
+  const [savedConfig, setSavedConfig] = useState<unknown>(null);
 
-  // Built-in defaults, then this installation's /app.config.json, then the user's own changes.
+  // Built-in defaults, then this installation's /app.config.json, then what an Admin saved.
+  const sharedConfig = useMemo(
+    () => applyOverrides(applyOverrides(defaultTenantConfig, fileConfig), savedConfig),
+    [fileConfig, savedConfig],
+  );
+  // Of the user's own settings only the color counts: accounts may still hold company details from when those were personal.
+  const ownBranding = preferences.config?.branding;
   const config = useMemo(
-    () => applyOverrides(applyOverrides(defaultTenantConfig, fileConfig), preferences.config),
-    [fileConfig, preferences.config],
+    () => ({ ...sharedConfig, branding: applyOverrides(sharedConfig.branding, ownBranding) }),
+    [sharedConfig, ownBranding],
   );
 
   useEffect(() => {
@@ -80,6 +68,9 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
       .catch(() => {
         // Use default configuration
       });
+    api.getTenantConfig(controller.signal).then(setSavedConfig, () => {
+      // Use the file and the defaults
+    });
     return () => controller.abort();
   }, []);
 
@@ -96,32 +87,27 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     root.style.setProperty('--brand-text-on-dark', palette.textOnDark);
   }, [config.branding.primaryColor]);
 
-  const updateConfig = useCallback(
-    (changes: ConfigChanges) => updatePreferences({ config: mergeOverrides(preferences.config ?? {}, changes) }),
-    [preferences.config, updatePreferences],
+  const saveSharedConfig = useCallback(
+    async (changes: unknown) => {
+      const { appName, tagline, company, branding } = applyOverrides(sharedConfig, changes);
+      setSavedConfig(await api.saveTenantConfig({ appName, tagline, company, branding }));
+    },
+    [sharedConfig],
   );
 
-  const resetConfig = useCallback(() => updatePreferences({ config: null }), [updatePreferences]);
+  const resetSharedConfig = useCallback(async () => {
+    await api.resetTenantConfig();
+    setSavedConfig(null);
+  }, []);
 
-  const exportConfigJson = useCallback(() => JSON.stringify(config, null, 2), [config]);
-
-  const importConfigJson = useCallback(
-    (jsonString: string): boolean => {
-      try {
-        const parsed: unknown = JSON.parse(jsonString);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-        updateConfig(parsed as ConfigChanges);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [updateConfig],
+  const setOwnColor = useCallback(
+    (primaryColor: string | null) => updatePreferences({ config: primaryColor ? { branding: { primaryColor } } : null }),
+    [updatePreferences],
   );
 
   const value = useMemo(
-    () => ({ config, updateConfig, resetConfig, exportConfigJson, importConfigJson }),
-    [config, updateConfig, resetConfig, exportConfigJson, importConfigJson],
+    () => ({ config, sharedConfig, saveSharedConfig, resetSharedConfig, hasOwnColor: !!ownBranding, setOwnColor }),
+    [config, sharedConfig, saveSharedConfig, resetSharedConfig, ownBranding, setOwnColor],
   );
 
   return <TenantConfigContext.Provider value={value}>{children}</TenantConfigContext.Provider>;

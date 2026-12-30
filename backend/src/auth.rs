@@ -105,7 +105,11 @@ pub fn issue_token_with_secret(
     .map_err(|e| AppError::Internal(format!("Failed to sign session token: {e}")))
 }
 
-pub fn issue_token(state: &AppState, employee_id: Uuid, provider: &str) -> Result<String, AppError> {
+pub fn issue_token(
+    state: &AppState,
+    employee_id: Uuid,
+    provider: &str,
+) -> Result<String, AppError> {
     issue_token_with_secret(
         &state.config.jwt_secret,
         state.config.session_ttl_hours,
@@ -124,7 +128,9 @@ pub fn verify_token(token: &str, secret: &str) -> Result<(Uuid, String), AppErro
         &DecodingKey::from_secret(secret.as_bytes()),
         &validation,
     )
-    .map_err(|_| AppError::Unauthorized("Session is invalid or expired. Please sign in again.".to_string()))?;
+    .map_err(|_| {
+        AppError::Unauthorized("Session is invalid or expired. Please sign in again.".to_string())
+    })?;
 
     let employee_id = Uuid::parse_str(&data.claims.sub)
         .map_err(|_| AppError::Unauthorized("Malformed session token.".to_string()))?;
@@ -139,7 +145,11 @@ pub fn is_active_employment_status(status: &str) -> bool {
     ACTIVE_STATUSES.contains(&status)
 }
 
-pub async fn load_user(pool: &PgPool, employee_id: Uuid, provider: &str) -> Result<CurrentUser, AppError> {
+pub async fn load_user(
+    pool: &PgPool,
+    employee_id: Uuid,
+    provider: &str,
+) -> Result<CurrentUser, AppError> {
     let row = sqlx::query(
         r#"
         SELECT id, first_name, last_name, email, job_title,
@@ -195,7 +205,9 @@ pub async fn require_auth(
         .get(header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "))
-        .ok_or_else(|| AppError::Unauthorized("Missing bearer token. Please sign in.".to_string()))?;
+        .ok_or_else(|| {
+            AppError::Unauthorized("Missing bearer token. Please sign in.".to_string())
+        })?;
 
     let (employee_id, provider) = verify_token(token, &state.config.jwt_secret)?;
     let user = load_user(&state.pool, employee_id, &provider).await?;

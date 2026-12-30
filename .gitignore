@@ -90,3 +90,9 @@ Thumbs.db
 
 # Local stack runner state (./dev.sh)
 .run/
+
+# Daily timesheet exports (real names and client work)
+backend/exports/
+
+# Local design tool, not part of the app
+ui-ux-pro-max-skill/

@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
 import { Lock } from 'lucide-react';
 import { Alert, Button, Field, Modal, Select, Textarea } from '@/components/ui';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
-import type { AccessLevel, AuthUser, Employee, InventoryItem } from '@/types';
+import type { AccessLevel, AuthUser } from '@/types';
 import type { RolePermissions } from '@/utils/permissions';
 import { isAccessLevel } from './grantUtils';
 
 interface RequestAccessModalProps {
   currentUser: AuthUser | null;
   permissions: RolePermissions;
-  employees: Employee[];
-  inventories: InventoryItem[];
   onClose: () => void;
   onSubmitted: () => Promise<void> | void;
 }
@@ -18,15 +17,16 @@ interface RequestAccessModalProps {
 export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
   currentUser,
   permissions,
-  employees,
-  inventories,
   onClose,
   onSubmitted,
 }) => {
   const isEmployee = permissions.role === 'Employee';
   // The requester defaults to the signed-in user (currentUser.id is the employee id).
   const [employeeId, setEmployeeId] = useState(currentUser?.id || '');
-  const [inventoryId, setInventoryId] = useState(inventories[0]?.id || '');
+  const employees = useOnDemand('employees', api.getEmployees, !isEmployee);
+  const inventories = useOnDemand('inventories', api.getInventories);
+  const [pickedInventoryId, setInventoryId] = useState<string | null>(null);
+  const inventoryId = pickedInventoryId ?? inventories.data[0]?.id ?? '';
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('READ_WRITE');
   const [durationHours, setDurationHours] = useState(4);
   const [justification, setJustification] = useState('');
@@ -61,7 +61,7 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
     }
   };
 
-  const selfInDirectory = employees.some((emp) => emp.id === currentUser?.id);
+  const selfInDirectory = employees.data.some((emp) => emp.id === currentUser?.id);
 
   return (
     <Modal
@@ -94,7 +94,7 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
             </div>
           </div>
         ) : (
-          <Field label="Requester">
+          <Field label="Requester" error={employees.error ?? undefined}>
             {({ id }) => (
               <Select id={id} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
                 {!selfInDirectory && currentUser && (
@@ -102,12 +102,12 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
                     {currentUser.name} — {currentUser.jobTitle} (you)
                   </option>
                 )}
-                {employees.map((emp) => (
+                {employees.data.map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.firstName} {emp.lastName} — {emp.jobTitle} ({emp.department?.name || 'Engineering'})
                   </option>
                 ))}
-                {employees.length === 0 && !currentUser && <option value="">No employees found in directory</option>}
+                {employees.data.length === 0 && !currentUser && <option value="">No employees found in directory</option>}
               </Select>
             )}
           </Field>
@@ -116,8 +116,9 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
         <Field
           label="Asset"
           required
+          error={inventories.error ?? undefined}
           hint={
-            inventories.length === 0
+            !inventories.isLoading && inventories.data.length === 0
               ? 'No assets yet. Add inventory items or import them from GCP first.'
               : undefined
           }
@@ -130,8 +131,8 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
               onChange={(e) => setInventoryId(e.target.value)}
               required
             >
-              <option value="">Select an asset…</option>
-              {inventories.map((i) => (
+              <option value="">{inventories.isLoading ? 'Loading assets…' : 'Select an asset…'}</option>
+              {inventories.data.map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.name} ({i.assetTag} · {i.provider} · {i.primaryIp || '—'})
                 </option>

@@ -31,14 +31,13 @@ import {
 import {
   Users,
   Search,
-  Building,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 
 export const OrgHierarchyPage: React.FC = () => {
   const { permissions } = useAuth();
-  const { employees, departments, projects, accessGrants, inventories, isLoading, loadError, reload } = useOrgData();
+  const { employees, departments, isLoading, loadError, reload } = useOrgData();
 
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
@@ -220,37 +219,6 @@ export const OrgHierarchyPage: React.FC = () => {
         </Alert>
       )}
 
-      {/* Departments Overview Filter Buttons */}
-      {departments.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" role="group" aria-label="Filter by department">
-          {departments.map((dept) => {
-            const count = employees.filter((e) => e.departmentId === dept.id).length;
-            const active = departmentFilter === dept.id;
-            return (
-              <button
-                key={dept.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setDepartmentFilter(active ? 'ALL' : dept.id)}
-                className={cn(
-                  'glass rounded-2xl p-3.5 text-left transition-colors cursor-pointer',
-                  active ? 'border-primary glass-selected' : 'hover:border-line-strong',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-fg-muted truncate">{dept.name}</span>
-                  <Building className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden />
-                </div>
-                <div className="flex items-baseline justify-between mt-1.5">
-                  <span className="text-xl font-semibold text-fg tabular-nums">{count}</span>
-                  <span className="text-xs font-mono text-fg-subtle">{dept.code}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       <div className="space-y-3">
         <Toolbar>
           <div className="relative flex-1 min-w-0 md:min-w-[16rem]">
@@ -277,7 +245,7 @@ export const OrgHierarchyPage: React.FC = () => {
               <option value="ALL">All departments</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name}
+                  {d.name} ({employees.filter((e) => e.departmentId === d.id).length})
                 </option>
               ))}
             </Select>
@@ -528,9 +496,6 @@ export const OrgHierarchyPage: React.FC = () => {
           employee={selectedEmployeeDetails}
           employees={employees}
           departments={departments}
-          projects={projects}
-          accessGrants={accessGrants}
-          inventories={inventories}
           canEdit={permissions.canEditEmployee}
           canOffboard={permissions.canOffboardEmployee}
           onClose={() => setSelectedEmployeeDetails(null)}
@@ -572,7 +537,7 @@ export const OrgHierarchyPage: React.FC = () => {
         }}
         onConfirm={handleConfirmOffboard}
         title="Initiate employee offboarding"
-        message="Are you sure you want to offboard this staff member? All active privileged access grants and session keys will be instantly revoked."
+        message="Are you sure you want to offboard this staff member? Their access grants are revoked and pending requests cancelled in PowerGrip. Accounts and keys on the assets themselves must be removed separately."
         itemName={offboardTarget ? `${offboardTarget.firstName} ${offboardTarget.lastName}` : undefined}
         itemTag={offboardTarget?.employeeNumber}
         itemDetails={

@@ -113,8 +113,11 @@ fn validate_optional_ip(raw: Option<String>) -> Result<Option<String>, AppError>
     let Some(ip) = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    IpNetwork::from_str(&ip)
-        .map_err(|_| AppError::BadRequest(format!("primaryIp '{ip}' is not a valid IP address or CIDR.")))?;
+    IpNetwork::from_str(&ip).map_err(|_| {
+        AppError::BadRequest(format!(
+            "primaryIp '{ip}' is not a valid IP address or CIDR."
+        ))
+    })?;
     Ok(Some(ip))
 }
 
@@ -173,7 +176,9 @@ async fn get_inventory(
     user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Inventory>, AppError> {
-    Ok(Json(fetch_inventory_by_id_scoped(&pool, id, Some(&user)).await?))
+    Ok(Json(
+        fetch_inventory_by_id_scoped(&pool, id, Some(&user)).await?,
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -209,9 +214,9 @@ pub async fn record_history(
 fn resolve_client_scope(scope: &str, client_id: Option<Uuid>) -> Result<Option<Uuid>, AppError> {
     match scope {
         "INTERNAL" => Ok(None),
-        "CLIENT" => client_id
-            .map(Some)
-            .ok_or_else(|| AppError::BadRequest("clientId is required for CLIENT-scoped assets".to_string())),
+        "CLIENT" => client_id.map(Some).ok_or_else(|| {
+            AppError::BadRequest("clientId is required for CLIENT-scoped assets".to_string())
+        }),
         other => Err(AppError::BadRequest(format!(
             "Invalid assetScope '{other}'; expected INTERNAL or CLIENT."
         ))),
@@ -233,11 +238,18 @@ async fn create_inventory(
         .asset_tag
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("INV-{}", Uuid::new_v4().simple().to_string()[..8].to_uppercase()));
+        .unwrap_or_else(|| {
+            format!(
+                "INV-{}",
+                Uuid::new_v4().simple().to_string()[..8].to_uppercase()
+            )
+        });
 
     let asset_scope = dto.asset_scope.unwrap_or_else(|| "CLIENT".to_string());
     let client_id = resolve_client_scope(&asset_scope, dto.client_id)?;
-    let asset_type = dto.asset_type.unwrap_or_else(|| "VIRTUAL_MACHINE".to_string());
+    let asset_type = dto
+        .asset_type
+        .unwrap_or_else(|| "VIRTUAL_MACHINE".to_string());
     let environment = dto.environment.unwrap_or_else(|| "PROD".to_string());
     let status = dto.status.unwrap_or_else(|| "ACTIVE".to_string());
     let provider = dto
@@ -293,7 +305,10 @@ async fn create_inventory(
         new_id,
         None,
         "CREATED",
-        &format!("Asset registered: {} ({}) [{} {}]", name, asset_tag, provider, asset_type),
+        &format!(
+            "Asset registered: {} ({}) [{} {}]",
+            name, asset_tag, provider, asset_type
+        ),
         None,
         &json!({
             "name": name,
@@ -310,7 +325,10 @@ async fn create_inventory(
     .await?;
     tx.commit().await?;
 
-    Ok((StatusCode::CREATED, Json(fetch_inventory_by_id(&pool, new_id).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(fetch_inventory_by_id(&pool, new_id).await?),
+    ))
 }
 
 async fn update_inventory(
@@ -325,7 +343,9 @@ async fn update_inventory(
         Some(t) => {
             let trimmed = t.trim().to_string();
             if trimmed.is_empty() {
-                return Err(AppError::BadRequest("assetTag cannot be empty.".to_string()));
+                return Err(AppError::BadRequest(
+                    "assetTag cannot be empty.".to_string(),
+                ));
             }
             Some(trimmed)
         }
@@ -426,11 +446,12 @@ async fn update_specs(
     user.require(ADMIN_MANAGER)?;
 
     let mut tx = pool.begin().await?;
-    let previous: Value = sqlx::query_scalar("SELECT specs FROM inventories WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))?;
+    let previous: Value =
+        sqlx::query_scalar("SELECT specs FROM inventories WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))?;
 
     let mut merged = previous.clone();
     match (merged.as_object_mut(), dto.specs.as_object()) {
@@ -447,7 +468,17 @@ async fn update_specs(
         .bind(&merged)
         .execute(&mut *tx)
         .await?;
-    record_history(&mut tx, id, None, "SPECS_CHANGED", "Resource specifications updated", Some(&previous), &merged, "MANUAL_EDIT").await?;
+    record_history(
+        &mut tx,
+        id,
+        None,
+        "SPECS_CHANGED",
+        "Resource specifications updated",
+        Some(&previous),
+        &merged,
+        "MANUAL_EDIT",
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(Json(fetch_inventory_by_id(&pool, id).await?))
@@ -472,11 +503,12 @@ async fn update_status(
     }
 
     let mut tx = pool.begin().await?;
-    let previous: String = sqlx::query_scalar("SELECT status::text FROM inventories WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))?;
+    let previous: String =
+        sqlx::query_scalar("SELECT status::text FROM inventories WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))?;
 
     sqlx::query("UPDATE inventories SET status = $2::asset_status_enum, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
         .bind(id)
@@ -514,7 +546,10 @@ async fn delete_inventory(
     match result {
         Ok(res) => {
             if res.rows_affected() == 0 {
-                return Err(AppError::NotFound(format!("Inventory item {} not found", id)));
+                return Err(AppError::NotFound(format!(
+                    "Inventory item {} not found",
+                    id
+                )));
             }
             Ok(Json(json!({ "success": true, "id": id })))
         }
@@ -565,7 +600,10 @@ pub async fn load_existing_assets(pool: &PgPool) -> Result<Vec<ExistingAsset>, A
 }
 
 /// Matches a discovered resource to an existing asset by tag, name, or primary IP.
-pub fn find_existing<'a>(existing: &'a [ExistingAsset], c: &DiscoveredResource) -> Option<&'a ExistingAsset> {
+pub fn find_existing<'a>(
+    existing: &'a [ExistingAsset],
+    c: &DiscoveredResource,
+) -> Option<&'a ExistingAsset> {
     let name = c.name.trim();
     let tag = c.asset_tag.trim();
     existing.iter().find(|e| {
@@ -584,19 +622,24 @@ async fn discover_cloud(
 
     let (provider, creds) = match payload.credential_id {
         Some(cred_id) => {
-            let row = sqlx::query("SELECT provider::text as provider, key_blob FROM cloud_credentials WHERE id = $1")
-                .bind(cred_id)
-                .fetch_optional(&state.pool)
-                .await?
-                .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", cred_id)))?;
+            let row = sqlx::query(
+                "SELECT provider::text as provider, key_blob FROM cloud_credentials WHERE id = $1",
+            )
+            .bind(cred_id)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", cred_id)))?;
             let blob: Value = row.get("key_blob");
-            (row.get::<String, _>("provider"), state.cipher.decrypt(&blob).map_err(AppError::Internal)?)
+            (
+                row.get::<String, _>("provider"),
+                state.cipher.decrypt(&blob).map_err(AppError::Internal)?,
+            )
         }
         None => (
             payload.provider.unwrap_or_else(|| "GCP".to_string()),
-            payload
-                .credentials
-                .ok_or_else(|| AppError::BadRequest("credentials or credentialId is required".to_string()))?,
+            payload.credentials.ok_or_else(|| {
+                AppError::BadRequest("credentials or credentialId is required".to_string())
+            })?,
         ),
     };
 
@@ -612,7 +655,9 @@ async fn discover_cloud(
             duplicate_count += 1;
             candidate.is_duplicate = true;
             candidate.duplicate_reason = Some(match &candidate.primary_ip {
-                Some(ip) if ex.primary_ip.as_ref() == Some(ip) => format!("Matches IP {} (\"{}\")", ip, ex.name),
+                Some(ip) if ex.primary_ip.as_ref() == Some(ip) => {
+                    format!("Matches IP {} (\"{}\")", ip, ex.name)
+                }
                 _ => format!("Matches existing asset \"{}\"", ex.name),
             });
             candidate.existing_asset_tag = Some(ex.asset_tag.clone());
@@ -639,7 +684,9 @@ async fn bulk_import(
     user.require(ADMIN_MANAGER)?;
 
     if payload.items.is_empty() {
-        return Err(AppError::BadRequest("No items specified for bulk import".to_string()));
+        return Err(AppError::BadRequest(
+            "No items specified for bulk import".to_string(),
+        ));
     }
     if payload.items.len() > MAX_BULK_IMPORT_ITEMS {
         return Err(AppError::BadRequest(format!(
@@ -654,7 +701,9 @@ async fn bulk_import(
     for item in payload.items {
         let name = item.name.trim().to_string();
         if name.is_empty() {
-            return Err(AppError::BadRequest("Every bulk import item must have a non-empty name.".to_string()));
+            return Err(AppError::BadRequest(
+                "Every bulk import item must have a non-empty name.".to_string(),
+            ));
         }
         let prov = item.provider.unwrap_or_else(|| "GCP".to_string());
         let tag = item
@@ -662,17 +711,30 @@ async fn bulk_import(
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| {
-                format!("AST-{}-{}", prov, Uuid::new_v4().simple().to_string()[..6].to_uppercase())
+                format!(
+                    "AST-{}-{}",
+                    prov,
+                    Uuid::new_v4().simple().to_string()[..6].to_uppercase()
+                )
             });
         let scope = item.asset_scope.unwrap_or_else(|| "CLIENT".to_string());
-        let client_id = resolve_client_scope(&scope, item.client_id)
-            .map_err(|_| AppError::BadRequest(format!("\"{}\": clientId is required for CLIENT-scoped assets", name)))?;
-        let a_type = item.asset_type.unwrap_or_else(|| "VIRTUAL_MACHINE".to_string());
+        let client_id = resolve_client_scope(&scope, item.client_id).map_err(|_| {
+            AppError::BadRequest(format!(
+                "\"{}\": clientId is required for CLIENT-scoped assets",
+                name
+            ))
+        })?;
+        let a_type = item
+            .asset_type
+            .unwrap_or_else(|| "VIRTUAL_MACHINE".to_string());
         let reg = item.region.unwrap_or_else(|| "unspecified".to_string());
         let ip = validate_optional_ip(item.primary_ip)?;
         let specs = item.specs.unwrap_or_else(|| json!({}));
-        let tags = json!(item.tags.unwrap_or_else(|| vec![prov.clone(), "Cloud-Imported".to_string()]));
-        let conn_info = json!({ "cloud_metadata": item.cloud_metadata.unwrap_or_else(|| json!({})) });
+        let tags = json!(item
+            .tags
+            .unwrap_or_else(|| vec![prov.clone(), "Cloud-Imported".to_string()]));
+        let conn_info =
+            json!({ "cloud_metadata": item.cloud_metadata.unwrap_or_else(|| json!({})) });
 
         let new_id: Uuid = sqlx::query_scalar(
             r#"
@@ -803,7 +865,10 @@ mod tests {
         let cid = Uuid::new_v4();
         assert_eq!(resolve_client_scope("INTERNAL", Some(cid)).unwrap(), None);
         assert_eq!(resolve_client_scope("INTERNAL", None).unwrap(), None);
-        assert_eq!(resolve_client_scope("CLIENT", Some(cid)).unwrap(), Some(cid));
+        assert_eq!(
+            resolve_client_scope("CLIENT", Some(cid)).unwrap(),
+            Some(cid)
+        );
         assert!(resolve_client_scope("CLIENT", None).is_err());
         assert!(resolve_client_scope("BOGUS", Some(cid)).is_err());
     }
@@ -812,8 +877,14 @@ mod tests {
     fn validates_optional_ip_addresses() {
         assert_eq!(validate_optional_ip(None).unwrap(), None);
         assert_eq!(validate_optional_ip(Some("   ".into())).unwrap(), None);
-        assert_eq!(validate_optional_ip(Some(" 10.0.1.5 ".into())).unwrap(), Some("10.0.1.5".into()));
-        assert_eq!(validate_optional_ip(Some("10.0.0.0/24".into())).unwrap(), Some("10.0.0.0/24".into()));
+        assert_eq!(
+            validate_optional_ip(Some(" 10.0.1.5 ".into())).unwrap(),
+            Some("10.0.1.5".into())
+        );
+        assert_eq!(
+            validate_optional_ip(Some("10.0.0.0/24".into())).unwrap(),
+            Some("10.0.0.0/24".into())
+        );
         assert!(validate_optional_ip(Some("999.999.999.999".into())).is_err());
         assert!(validate_optional_ip(Some("not-an-ip".into())).is_err());
     }

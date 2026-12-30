@@ -15,12 +15,17 @@ use crate::state::AppState;
 const TICK: Duration = Duration::from_secs(60);
 const MAX_INTERVAL_DAYS: i64 = 365;
 
-pub fn spawn_background_jobs(state: AppState, mut shutdown_rx: watch::Receiver<bool>) -> JoinHandle<()> {
+pub fn spawn_background_jobs(
+    state: AppState,
+    mut shutdown_rx: watch::Receiver<bool>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         // A crash mid-scan would otherwise leave credentials stuck in SCANNING forever.
-        if let Err(e) = sqlx::query("UPDATE cloud_credentials SET scan_status = 'IDLE' WHERE scan_status = 'SCANNING'")
-            .execute(&state.pool)
-            .await
+        if let Err(e) = sqlx::query(
+            "UPDATE cloud_credentials SET scan_status = 'IDLE' WHERE scan_status = 'SCANNING'",
+        )
+        .execute(&state.pool)
+        .await
         {
             tracing::warn!("Could not reset stale scan statuses: {}", e);
         }
@@ -97,7 +102,10 @@ pub fn parse_scan_interval(raw: &str) -> Option<chrono::Duration> {
     Some(duration)
 }
 
-async fn run_due_scans(state: &AppState, shutdown_rx: &watch::Receiver<bool>) -> Result<(), sqlx::Error> {
+async fn run_due_scans(
+    state: &AppState,
+    shutdown_rx: &watch::Receiver<bool>,
+) -> Result<(), sqlx::Error> {
     let rows = sqlx::query(
         "SELECT id, auto_scan_interval, last_scanned_at FROM cloud_credentials WHERE is_active = 1 AND scan_status <> 'SCANNING'",
     )
@@ -110,14 +118,20 @@ async fn run_due_scans(state: &AppState, shutdown_rx: &watch::Receiver<bool>) ->
             break;
         }
         let interval: String = row.get("auto_scan_interval");
-        let Some(every) = parse_scan_interval(&interval) else { continue };
+        let Some(every) = parse_scan_interval(&interval) else {
+            continue;
+        };
         let last: Option<chrono::DateTime<chrono::Utc>> = row.get("last_scanned_at");
         if last.is_some_and(|t| t + every > now) {
             continue;
         }
         let id: Uuid = row.get("id");
         match scan_credential_internal(state, id).await {
-            Ok(r) => tracing::info!("Scheduled scan of credential {} discovered {} resources", id, r.total_discovered),
+            Ok(r) => tracing::info!(
+                "Scheduled scan of credential {} discovered {} resources",
+                id,
+                r.total_discovered
+            ),
             Err(e) => tracing::warn!("Scheduled scan of credential {} failed: {:?}", id, e),
         }
     }
@@ -125,8 +139,13 @@ async fn run_due_scans(state: &AppState, shutdown_rx: &watch::Receiver<bool>) ->
 }
 
 /// Encrypts any credential rows still stored as plaintext (written before encryption existed).
-pub async fn encrypt_legacy_credentials(pool: &PgPool, cipher: &CredentialCipher) -> Result<(), Box<dyn std::error::Error>> {
-    let rows = sqlx::query("SELECT id, key_blob FROM cloud_credentials").fetch_all(pool).await?;
+pub async fn encrypt_legacy_credentials(
+    pool: &PgPool,
+    cipher: &CredentialCipher,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let rows = sqlx::query("SELECT id, key_blob FROM cloud_credentials")
+        .fetch_all(pool)
+        .await?;
     let mut migrated = 0;
     for row in rows {
         let blob: serde_json::Value = row.get("key_blob");
@@ -143,7 +162,10 @@ pub async fn encrypt_legacy_credentials(pool: &PgPool, cipher: &CredentialCipher
         migrated += 1;
     }
     if migrated > 0 {
-        tracing::info!("Encrypted {} legacy plaintext cloud credential(s)", migrated);
+        tracing::info!(
+            "Encrypted {} legacy plaintext cloud credential(s)",
+            migrated
+        );
     }
     Ok(())
 }
@@ -154,10 +176,19 @@ mod tests {
 
     #[test]
     fn parses_ui_intervals() {
-        assert_eq!(parse_scan_interval("15m"), Some(chrono::Duration::minutes(15)));
-        assert_eq!(parse_scan_interval("24h"), Some(chrono::Duration::hours(24)));
+        assert_eq!(
+            parse_scan_interval("15m"),
+            Some(chrono::Duration::minutes(15))
+        );
+        assert_eq!(
+            parse_scan_interval("24h"),
+            Some(chrono::Duration::hours(24))
+        );
         assert_eq!(parse_scan_interval("7d"), Some(chrono::Duration::days(7)));
-        assert_eq!(parse_scan_interval(" 1H "), Some(chrono::Duration::hours(1)));
+        assert_eq!(
+            parse_scan_interval(" 1H "),
+            Some(chrono::Duration::hours(1))
+        );
         assert_eq!(parse_scan_interval("OFF"), None);
         assert_eq!(parse_scan_interval(""), None);
         assert_eq!(parse_scan_interval("0h"), None);

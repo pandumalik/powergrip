@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle, Pencil, Plus, RefreshCw, Server, Settings, Trash2 } from 'lucide-react';
+import { useCachedState } from '@/hooks/useCachedState';
 import { api, errorMessage, isAbortError } from '@/services/api';
 import type { MonitorServer, MonitorService, MonitorState } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
@@ -46,7 +47,7 @@ export const MonitoringPage: React.FC = () => {
   const canEdit = permissions.canEditInventory;
   const canDelete = permissions.canDeleteInventory;
 
-  const [state, setState] = useState<MonitorState | null>(null);
+  const [state, setState] = useCachedState<MonitorState | null>('monitoring', null);
   const [error, setError] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);

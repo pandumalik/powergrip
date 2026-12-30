@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { isCached, useCachedState } from '@/hooks/useCachedState';
 import { api, errorMessage, isAbortError } from '@/services/api';
-import { Client, Project, InventoryItem, AccessGrant, Employee } from '@/types';
+import { Client, Project, InventoryItem, AccessGrant } from '@/types';
 import { StatusBadge, statusLabel } from '@/components/common/StatusBadge';
 import { useAuth } from '@/context/AuthContext';
 import { Building2, FolderGit2, Server, KeyRound, ShieldCheck, Clock, ArrowRight, CheckCircle2, Check } from 'lucide-react';
@@ -27,15 +28,14 @@ const requesterName = (grant: AccessGrant): string =>
 
 export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({ setActiveTab }) => {
   const { currentUser, permissions } = useAuth();
-  const [clients, setClients] = useState<Client[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [inventories, setInventories] = useState<InventoryItem[]>([]);
-  const [grants, setGrants] = useState<AccessGrant[]>([]);
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [clients, setClients] = useCachedState<Client[]>('clients', []);
+  const [projects, setProjects] = useCachedState<Project[]>('projects', []);
+  const [inventories, setInventories] = useCachedState<InventoryItem[]>('inventories', []);
+  const [grants, setGrants] = useCachedState<AccessGrant[]>('grants', []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !isCached('clients', 'projects', 'inventories', 'grants'));
 
   const controllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
@@ -46,12 +46,11 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
     controllerRef.current = controller;
     const reqId = ++requestIdRef.current;
 
-    const [cls, prjs, invs, grs, emps] = await Promise.allSettled([
+    const [cls, prjs, invs, grs] = await Promise.allSettled([
       api.getClients(controller.signal),
       api.getProjects(controller.signal),
       api.getInventories(controller.signal),
       api.getAccessGrants(controller.signal),
-      api.getEmployees(controller.signal),
     ]);
 
     if (controller.signal.aborted || reqId !== requestIdRef.current) return;
@@ -60,8 +59,7 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
     if (prjs.status === 'fulfilled') setProjects(prjs.value);
     if (invs.status === 'fulfilled') setInventories(invs.value);
     if (grs.status === 'fulfilled') setGrants(grs.value);
-    if (emps.status === 'fulfilled') setEmployees(emps.value);
-    const failed = [cls, prjs, invs, grs, emps].find(
+    const failed = [cls, prjs, invs, grs].find(
       (r): r is PromiseRejectedResult => r.status === 'rejected' && !isAbortError(r.reason),
     );
     setLoadError(failed ? errorMessage(failed.reason, 'Failed to load dashboard data') : null);
@@ -88,18 +86,12 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
     }
   };
 
-  const currentEmployee = employees.find(
-    (e) => e.email.toLowerCase() === (currentUser?.email || '').toLowerCase()
-  );
-
   const isOwnGrant = (grant: AccessGrant) => {
     if (!currentUser) return false;
     if (grant.employee?.email && grant.employee.email.toLowerCase() === currentUser.email.toLowerCase()) {
       return true;
     }
-    if (currentEmployee && grant.employeeId === currentEmployee.id) {
-      return true;
-    }
+    // currentUser.id is the employee id.
     if (currentUser.id && grant.employeeId === currentUser.id) {
       return true;
     }
@@ -131,11 +123,6 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
       <PageHeader
         title="Overview"
         description="Clients, projects, infrastructure and access requests at a glance."
-        actions={
-          <Button variant="primary" icon={KeyRound} onClick={() => setActiveTab('access')}>
-            Request access
-          </Button>
-        }
       />
 
       {errorText && (

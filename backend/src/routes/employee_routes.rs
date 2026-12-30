@@ -115,7 +115,10 @@ async fn rebuild_hierarchy(tx: &mut Transaction<'_, Postgres>) -> Result<(), App
 }
 
 /// Walks up `manager_id` from `employee_id` inside the active transaction to detect any cycle.
-async fn has_manager_cycle(tx: &mut Transaction<'_, Postgres>, employee_id: Uuid) -> Result<bool, AppError> {
+async fn has_manager_cycle(
+    tx: &mut Transaction<'_, Postgres>,
+    employee_id: Uuid,
+) -> Result<bool, AppError> {
     let cycle: bool = sqlx::query_scalar(
         r#"
         WITH RECURSIVE chain AS (
@@ -159,10 +162,18 @@ fn require_non_empty(value: &str, field: &str) -> Result<String, AppError> {
 fn validate_email(raw: &str) -> Result<String, AppError> {
     let normalized = raw.trim().to_lowercase();
     let Some((local, domain)) = normalized.split_once('@') else {
-        return Err(AppError::BadRequest("A valid email address is required.".to_string()));
+        return Err(AppError::BadRequest(
+            "A valid email address is required.".to_string(),
+        ));
     };
-    if local.is_empty() || domain.is_empty() || !domain.contains('.') || normalized.chars().any(char::is_whitespace) {
-        return Err(AppError::BadRequest("A valid email address is required.".to_string()));
+    if local.is_empty()
+        || domain.is_empty()
+        || !domain.contains('.')
+        || normalized.chars().any(char::is_whitespace)
+    {
+        return Err(AppError::BadRequest(
+            "A valid email address is required.".to_string(),
+        ));
     }
     Ok(normalized)
 }
@@ -209,10 +220,15 @@ async fn create_employee(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| {
-            format!("EMP-{}", Uuid::new_v4().simple().to_string()[..6].to_uppercase())
+            format!(
+                "EMP-{}",
+                Uuid::new_v4().simple().to_string()[..6].to_uppercase()
+            )
         });
 
-    let status = dto.employment_status.unwrap_or_else(|| "ACTIVE".to_string());
+    let status = dto
+        .employment_status
+        .unwrap_or_else(|| "ACTIVE".to_string());
     let join_date = dto.join_date.unwrap_or_else(|| Utc::now().date_naive());
     let metadata = normalize_role_metadata(Some(dto.metadata.unwrap_or_else(|| json!({}))));
 
@@ -284,14 +300,20 @@ async fn update_employee(
 
     if let Patch::Value(manager_id) = dto.manager_id {
         if manager_id == id {
-            return Err(AppError::BadRequest("An employee cannot be their own manager.".to_string()));
+            return Err(AppError::BadRequest(
+                "An employee cannot be their own manager.".to_string(),
+            ));
         }
     }
 
     let mut tx = pool.begin().await?;
     // Lock involved rows in deterministic UUID order to prevent deadlocks during concurrent moves.
     let (current_path, manager_path) = if let Patch::Value(manager_id) = dto.manager_id {
-        let (first_id, second_id) = if id < manager_id { (id, manager_id) } else { (manager_id, id) };
+        let (first_id, second_id) = if id < manager_id {
+            (id, manager_id)
+        } else {
+            (manager_id, id)
+        };
         let rows = sqlx::query(
             "SELECT id, hierarchy_path::text AS hierarchy_path FROM employees WHERE id IN ($1, $2) ORDER BY id FOR UPDATE",
         )
@@ -313,11 +335,13 @@ async fn update_employee(
             mgr.get::<Option<String>, _>("hierarchy_path"),
         )
     } else {
-        let current = sqlx::query("SELECT hierarchy_path::text AS hierarchy_path FROM employees WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", id)))?;
+        let current = sqlx::query(
+            "SELECT hierarchy_path::text AS hierarchy_path FROM employees WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", id)))?;
         (current.get::<Option<String>, _>("hierarchy_path"), None)
     };
 
@@ -397,7 +421,11 @@ async fn update_employee(
         )
         .await?;
         if closed > 0 {
-            tracing::info!("Closed {} grant(s) after employee {} became inactive", closed, id);
+            tracing::info!(
+                "Closed {} grant(s) after employee {} became inactive",
+                closed,
+                id
+            );
         }
     }
     tx.commit().await?;
@@ -414,7 +442,9 @@ async fn offboard_employee(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
     if id == user.id {
-        return Err(AppError::BadRequest("You cannot offboard yourself.".to_string()));
+        return Err(AppError::BadRequest(
+            "You cannot offboard yourself.".to_string(),
+        ));
     }
     let exit_date = dto.exit_date.unwrap_or_else(|| Utc::now().date_naive());
 
@@ -437,7 +467,11 @@ async fn offboard_employee(
 
     let closed = close_all_grants_for_employee(&mut tx, id, &user, "Employee offboarded").await?;
     tx.commit().await?;
-    tracing::info!("Offboarded employee {} ({} grant(s) revoked or cancelled)", id, closed);
+    tracing::info!(
+        "Offboarded employee {} ({} grant(s) revoked or cancelled)",
+        id,
+        closed
+    );
 
     let full = fetch_employee_by_id(&pool, id).await?;
     Ok(Json(full))
@@ -450,7 +484,9 @@ async fn delete_employee(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
     if id == user.id {
-        return Err(AppError::BadRequest("You cannot delete your own account.".to_string()));
+        return Err(AppError::BadRequest(
+            "You cannot delete your own account.".to_string(),
+        ));
     }
 
     let mut tx = pool.begin().await?;
@@ -462,7 +498,10 @@ async fn delete_employee(
     match result {
         Ok(res) => {
             if res.rows_affected() == 0 {
-                return Err(AppError::NotFound(format!("Employee with ID {} not found", id)));
+                return Err(AppError::NotFound(format!(
+                    "Employee with ID {} not found",
+                    id
+                )));
             }
             // Direct reports now have no manager; recompute their paths.
             rebuild_hierarchy(&mut tx).await?;
@@ -529,7 +568,8 @@ mod tests {
 
     #[test]
     fn normalizes_role_metadata_safely() {
-        let normalized = normalize_role_metadata(Some(json!({ "role": "  admin ", "dept": "SRE" }))).unwrap();
+        let normalized =
+            normalize_role_metadata(Some(json!({ "role": "  admin ", "dept": "SRE" }))).unwrap();
         assert_eq!(normalized["role"], "Admin");
         assert_eq!(normalized["dept"], "SRE");
 
@@ -542,7 +582,10 @@ mod tests {
 
     #[test]
     fn validates_email_format() {
-        assert_eq!(validate_email("  Alice@Example.COM ").unwrap(), "alice@example.com");
+        assert_eq!(
+            validate_email("  Alice@Example.COM ").unwrap(),
+            "alice@example.com"
+        );
         assert!(validate_email("not-an-email").is_err());
         assert!(validate_email("@example.com").is_err());
         assert!(validate_email("alice@localhost").is_err());

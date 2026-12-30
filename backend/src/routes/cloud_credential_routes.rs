@@ -50,9 +50,18 @@ pub fn router() -> Router<AppState> {
         )
         .route("/cloud-credentials/batch", post(batch_create_credentials))
         .route("/cloud-credentials/scan-all", post(scan_all_credentials))
-        .route("/cloud-credentials/gcp-local/status", get(get_gcp_local_status))
-        .route("/cloud-credentials/gcp-local/projects", get(get_gcp_local_projects))
-        .route("/cloud-credentials/gcp-local/sync", post(sync_gcp_local_resources))
+        .route(
+            "/cloud-credentials/gcp-local/status",
+            get(get_gcp_local_status),
+        )
+        .route(
+            "/cloud-credentials/gcp-local/projects",
+            get(get_gcp_local_projects),
+        )
+        .route(
+            "/cloud-credentials/gcp-local/sync",
+            post(sync_gcp_local_resources),
+        )
         .route(
             "/cloud-credentials/:id",
             get(get_credential)
@@ -135,21 +144,29 @@ fn present(cipher: &CredentialCipher, mut item: CloudCredential) -> CloudCredent
 }
 
 async fn fetch_credential(state: &AppState, id: Uuid) -> Result<CloudCredential, AppError> {
-    let item = sqlx::query_as::<_, CloudCredential>(&format!("{CREDENTIAL_SELECT} WHERE cc.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
+    let item =
+        sqlx::query_as::<_, CloudCredential>(&format!("{CREDENTIAL_SELECT} WHERE cc.id = $1"))
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Cloud credential {} not found", id)))?;
     Ok(present(&state.cipher, item))
 }
 
 fn extract_metadata(key_blob: &Value, explicit_provider: Option<&str>) -> (String, Value) {
     let s = |k: &str| key_blob.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    let is_gcp = s("type").as_deref() == Some("service_account") || key_blob.get("private_key_id").is_some();
-    let is_aws = key_blob.get("aws_access_key_id").is_some() || key_blob.get("access_key_id").is_some();
+    let is_gcp =
+        s("type").as_deref() == Some("service_account") || key_blob.get("private_key_id").is_some();
+    let is_aws =
+        key_blob.get("aws_access_key_id").is_some() || key_blob.get("access_key_id").is_some();
 
     let (provider, project_id, account, key_type) = if is_gcp {
-        ("GCP".to_string(), s("project_id"), s("client_email"), "gcp_service_account")
+        (
+            "GCP".to_string(),
+            s("project_id"),
+            s("client_email"),
+            "gcp_service_account",
+        )
     } else if is_aws {
         (
             "AWS".to_string(),
@@ -158,7 +175,12 @@ fn extract_metadata(key_blob: &Value, explicit_provider: Option<&str>) -> (Strin
             "aws_iam_key",
         )
     } else {
-        (explicit_provider.unwrap_or("GCP").to_string(), s("project_id"), None, "unknown")
+        (
+            explicit_provider.unwrap_or("GCP").to_string(),
+            s("project_id"),
+            None,
+            "unknown",
+        )
     };
 
     let meta = json!({
@@ -187,9 +209,19 @@ where
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| {
-            let proj = meta.get("projectId").and_then(|v| v.as_str()).unwrap_or("cloud");
-            let account = meta.get("accountEmail").and_then(|v| v.as_str()).unwrap_or("key");
-            format!("{}-{}.json", proj, account.split('@').next().unwrap_or("key"))
+            let proj = meta
+                .get("projectId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("cloud");
+            let account = meta
+                .get("accountEmail")
+                .and_then(|v| v.as_str())
+                .unwrap_or("key");
+            format!(
+                "{}-{}.json",
+                proj,
+                account.split('@').next().unwrap_or("key")
+            )
         });
     let auto_scan_interval = match dto.auto_scan_interval {
         Some(raw) => validate_auto_scan_interval(&raw)?,
@@ -226,10 +258,15 @@ async fn list_credentials(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
 
-    let rows = sqlx::query_as::<_, CloudCredential>(&format!("{CREDENTIAL_SELECT} ORDER BY cc.created_at DESC"))
-        .fetch_all(&state.pool)
-        .await?;
-    let rows: Vec<_> = rows.into_iter().map(|r| present(&state.cipher, r)).collect();
+    let rows = sqlx::query_as::<_, CloudCredential>(&format!(
+        "{CREDENTIAL_SELECT} ORDER BY cc.created_at DESC"
+    ))
+    .fetch_all(&state.pool)
+    .await?;
+    let rows: Vec<_> = rows
+        .into_iter()
+        .map(|r| present(&state.cipher, r))
+        .collect();
     Ok(Json(rows))
 }
 
@@ -249,7 +286,10 @@ async fn create_credential(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
     let id = insert_credential(&state.pool, &state.cipher, dto).await?;
-    Ok((StatusCode::CREATED, Json(fetch_credential(&state, id).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(fetch_credential(&state, id).await?),
+    ))
 }
 
 async fn batch_create_credentials(
@@ -259,7 +299,9 @@ async fn batch_create_credentials(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
     if payload.items.is_empty() {
-        return Err(AppError::BadRequest("No credentials provided for batch import".to_string()));
+        return Err(AppError::BadRequest(
+            "No credentials provided for batch import".to_string(),
+        ));
     }
     if payload.items.len() > MAX_BATCH_CREDENTIALS {
         return Err(AppError::BadRequest(format!(
@@ -281,7 +323,10 @@ async fn batch_create_credentials(
     .bind(&created_ids)
     .fetch_all(&state.pool)
     .await?;
-    let created: Vec<_> = rows.into_iter().map(|r| present(&state.cipher, r)).collect();
+    let created: Vec<_> = rows
+        .into_iter()
+        .map(|r| present(&state.cipher, r))
+        .collect();
 
     Ok(Json(json!({
         "importedCount": created.len(),
@@ -366,14 +411,19 @@ async fn delete_credential(
         .execute(&pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Cloud credential {} not found", id)));
+        return Err(AppError::NotFound(format!(
+            "Cloud credential {} not found",
+            id
+        )));
     }
     Ok(Json(json!({ "success": true, "id": id })))
 }
 
 /// Spec keys whose change between scans counts as configuration drift.
 fn spec_changes(previous: &Value, current: &Value) -> Vec<String> {
-    let Some(cur) = current.as_object() else { return Vec::new() };
+    let Some(cur) = current.as_object() else {
+        return Vec::new();
+    };
     cur.iter()
         .filter(|(_, v)| !v.is_null())
         .filter_map(|(k, v)| {
@@ -396,7 +446,10 @@ async fn mark_scan_failed(pool: &PgPool, id: Uuid, message: &str) {
     }
 }
 
-pub async fn scan_credential_internal(state: &AppState, id: Uuid) -> Result<ReScanSummaryResult, AppError> {
+pub async fn scan_credential_internal(
+    state: &AppState,
+    id: Uuid,
+) -> Result<ReScanSummaryResult, AppError> {
     let pool = &state.pool;
 
     // Atomically claim the credential so concurrent manual/scheduled scans never overlap.
@@ -415,17 +468,21 @@ pub async fn scan_credential_internal(state: &AppState, id: Uuid) -> Result<ReSc
     let row = match claimed {
         Some(r) => r,
         None => {
-            let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM cloud_credentials WHERE id = $1")
-                .bind(id)
-                .fetch_optional(pool)
-                .await?;
+            let exists: Option<i32> =
+                sqlx::query_scalar("SELECT 1 FROM cloud_credentials WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(pool)
+                    .await?;
             return if exists.is_some() {
                 Err(AppError::Conflict(format!(
                     "Cloud credential {} is already being scanned.",
                     id
                 )))
             } else {
-                Err(AppError::NotFound(format!("Cloud credential {} not found", id)))
+                Err(AppError::NotFound(format!(
+                    "Cloud credential {} not found",
+                    id
+                )))
             };
         }
     };
@@ -456,7 +513,10 @@ async fn run_claimed_scan(
     stored_blob: Value,
 ) -> Result<ReScanSummaryResult, AppError> {
     let pool = &state.pool;
-    let creds = state.cipher.decrypt(&stored_blob).map_err(AppError::BadRequest)?;
+    let creds = state
+        .cipher
+        .decrypt(&stored_blob)
+        .map_err(AppError::BadRequest)?;
     let outcome = gcp_discovery::discover_assets(&state.http, &provider, &creds)
         .await
         .map_err(AppError::BadRequest)?;
@@ -517,7 +577,17 @@ async fn run_claimed_scan(
         .await?;
 
         let summary = format!("[Auto Re-Scan] {}", changes.join("; "));
-        record_history(&mut tx, ex.id, Some(id), "SPECS_CHANGED", &summary, Some(&ex.specs), &merged, "AUTOMATED_SCAN").await?;
+        record_history(
+            &mut tx,
+            ex.id,
+            Some(id),
+            "SPECS_CHANGED",
+            &summary,
+            Some(&ex.specs),
+            &merged,
+            "AUTOMATED_SCAN",
+        )
+        .await?;
 
         updated_assets_count += 1;
         drift_events.push(DriftEvent {
@@ -534,7 +604,8 @@ async fn run_claimed_scan(
     let mut decommissioned_assets_count = 0;
     if outcome.warnings.is_empty() {
         for ex in existing.iter().filter(|e| {
-            e.cloud_project_id.as_deref() == Some(outcome.project_id.as_str()) && !matched_ids.contains(&e.id)
+            e.cloud_project_id.as_deref() == Some(outcome.project_id.as_str())
+                && !matched_ids.contains(&e.id)
         }) {
             decommissioned_assets_count += 1;
             drift_events.push(DriftEvent {
@@ -646,11 +717,19 @@ async fn execute_gcloud_json(args: &[&str]) -> Result<Value, String> {
     cmd.kill_on_drop(true);
     let output = tokio::time::timeout(GCLOUD_CMD_TIMEOUT, cmd.args(args).output())
         .await
-        .map_err(|_| format!("gcloud command timed out after {}s", GCLOUD_CMD_TIMEOUT.as_secs()))?
+        .map_err(|_| {
+            format!(
+                "gcloud command timed out after {}s",
+                GCLOUD_CMD_TIMEOUT.as_secs()
+            )
+        })?
         .map_err(|e| format!("Failed to execute gcloud: {}", e))?;
 
     if !output.status.success() {
-        return Err(format!("gcloud error: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(format!(
+            "gcloud error: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -664,7 +743,11 @@ async fn active_gcloud_account() -> Result<Option<String>, String> {
     let accounts = execute_gcloud_json(&["auth", "list", "--format=json"]).await?;
     Ok(accounts.as_array().and_then(|arr| {
         arr.iter()
-            .find(|a| a.get("status").and_then(|s| s.as_str()).is_some_and(|s| s.eq_ignore_ascii_case("ACTIVE")))
+            .find(|a| {
+                a.get("status")
+                    .and_then(|s| s.as_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case("ACTIVE"))
+            })
             .and_then(|a| a.get("account"))
             .and_then(|v| v.as_str())
             .map(str::to_string)
@@ -681,7 +764,9 @@ async fn get_gcp_local_status(user: CurrentUser) -> Result<impl IntoResponse, Ap
             "account": null,
             "message": "No active gcloud account. Run 'gcloud auth login' on the backend host."
         }),
-        Err(err) => json!({ "available": false, "connected": false, "account": null, "error": err }),
+        Err(err) => {
+            json!({ "available": false, "connected": false, "account": null, "error": err })
+        }
     }))
 }
 
@@ -693,7 +778,11 @@ async fn list_gcloud_project_ids() -> Result<Vec<String>, AppError> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|p| p.get("projectId").and_then(|v| v.as_str()).map(str::to_string))
+        .filter_map(|p| {
+            p.get("projectId")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
         .collect())
 }
 
@@ -729,7 +818,11 @@ struct LocalAsset {
 
 fn local_tag(kind: &str, project: &str, name: &str) -> String {
     // asset_tag is VARCHAR(100)
-    format!("AST-{kind}-GCP-{}-{}", project, name).to_uppercase().chars().take(100).collect()
+    format!("AST-{kind}-GCP-{}-{}", project, name)
+        .to_uppercase()
+        .chars()
+        .take(100)
+        .collect()
 }
 
 async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset>, Vec<String>) {
@@ -737,9 +830,30 @@ async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset
     let mut warnings = Vec::new();
     let project_flag = format!("--project={project}");
 
-    let vm_args = ["compute", "instances", "list", &project_flag, "--format=json", "--quiet"];
-    let bucket_args = ["storage", "buckets", "list", &project_flag, "--format=json", "--quiet"];
-    let cluster_args = ["container", "clusters", "list", &project_flag, "--format=json", "--quiet"];
+    let vm_args = [
+        "compute",
+        "instances",
+        "list",
+        &project_flag,
+        "--format=json",
+        "--quiet",
+    ];
+    let bucket_args = [
+        "storage",
+        "buckets",
+        "list",
+        &project_flag,
+        "--format=json",
+        "--quiet",
+    ];
+    let cluster_args = [
+        "container",
+        "clusters",
+        "list",
+        &project_flag,
+        "--format=json",
+        "--quiet",
+    ];
 
     let (vms_res, buckets_res, clusters_res) = tokio::join!(
         execute_gcloud_json(&vm_args),
@@ -750,10 +864,24 @@ async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset
     match vms_res {
         Ok(vms) => {
             for vm in vms.as_array().into_iter().flatten() {
-                let name = vm.get("name").and_then(|v| v.as_str()).unwrap_or("vm-instance");
-                let gce_status = vm.get("status").and_then(|v| v.as_str()).unwrap_or("UNKNOWN");
-                let zone = vm.get("zone").and_then(|v| v.as_str()).and_then(|z| z.rsplit('/').next()).unwrap_or("");
-                let region = zone.rsplitn(2, '-').last().unwrap_or("unspecified").to_string();
+                let name = vm
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("vm-instance");
+                let gce_status = vm
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("UNKNOWN");
+                let zone = vm
+                    .get("zone")
+                    .and_then(|v| v.as_str())
+                    .and_then(|z| z.rsplit('/').next())
+                    .unwrap_or("");
+                let region = zone
+                    .rsplitn(2, '-')
+                    .last()
+                    .unwrap_or("unspecified")
+                    .to_string();
                 let nic = vm.pointer("/networkInterfaces/0");
                 assets.push(LocalAsset {
                     asset_tag: local_tag("VM", project, name),
@@ -783,7 +911,10 @@ async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset
         Ok(buckets) => {
             for b in buckets.as_array().into_iter().flatten() {
                 let name = b.get("name").and_then(|v| v.as_str()).unwrap_or("bucket");
-                let location = b.get("location").and_then(|v| v.as_str()).unwrap_or("unspecified");
+                let location = b
+                    .get("location")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unspecified");
                 assets.push(LocalAsset {
                     asset_tag: local_tag("STG", project, name),
                     name: name.to_string(),
@@ -806,8 +937,14 @@ async fn discover_local_project(project: &str, account: &str) -> (Vec<LocalAsset
     match clusters_res {
         Ok(clusters) => {
             for c in clusters.as_array().into_iter().flatten() {
-                let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("gke-cluster");
-                let location = c.get("location").and_then(|v| v.as_str()).unwrap_or("unspecified");
+                let name = c
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("gke-cluster");
+                let location = c
+                    .get("location")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unspecified");
                 assets.push(LocalAsset {
                     asset_tag: local_tag("K8S", project, name),
                     name: name.to_string(),
@@ -840,13 +977,29 @@ async fn sync_gcp_local_resources(
     let account = active_gcloud_account()
         .await
         .map_err(AppError::ServiceUnavailable)?
-        .ok_or_else(|| AppError::ServiceUnavailable("No active gcloud account on the backend host.".to_string()))?;
+        .ok_or_else(|| {
+            AppError::ServiceUnavailable(
+                "No active gcloud account on the backend host.".to_string(),
+            )
+        })?;
 
-    let requested: Vec<String> = payload.project_ids.unwrap_or_default().into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+    let requested: Vec<String> = payload
+        .project_ids
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
     if let Some(bad) = requested.iter().find(|p| !is_valid_project_id(p)) {
-        return Err(AppError::BadRequest(format!("Invalid GCP project ID: {bad}")));
+        return Err(AppError::BadRequest(format!(
+            "Invalid GCP project ID: {bad}"
+        )));
     }
-    let projects = if requested.is_empty() { list_gcloud_project_ids().await? } else { requested };
+    let projects = if requested.is_empty() {
+        list_gcloud_project_ids().await?
+    } else {
+        requested
+    };
 
     let mut total = 0;
     let mut details = Vec::new();
@@ -920,7 +1073,10 @@ mod tests {
     fn spec_changes_ignores_null_and_equal_values() {
         let prev = json!({ "machine_type": "e2-small", "disk_gb": 50 });
         let cur = json!({ "machine_type": "e2-medium", "disk_gb": 50, "public_ip": null });
-        assert_eq!(spec_changes(&prev, &cur), vec!["machine_type: \"e2-small\" -> \"e2-medium\"".to_string()]);
+        assert_eq!(
+            spec_changes(&prev, &cur),
+            vec!["machine_type: \"e2-small\" -> \"e2-medium\"".to_string()]
+        );
     }
 
     #[test]

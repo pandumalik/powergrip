@@ -8,17 +8,14 @@ pub mod misc_routes;
 pub mod monitoring_routes;
 pub mod project_routes;
 pub mod telegram_routes;
+pub mod tenant_config_routes;
 pub mod timesheet_routes;
 
 use std::time::Duration;
 
 use axum::{
-    extract::State,
-    http::StatusCode,
-    middleware,
-    response::IntoResponse,
-    routing::get,
-    Json, Router,
+    extract::State, http::StatusCode, middleware, response::IntoResponse, routing::get, Json,
+    Router,
 };
 use serde_json::json;
 
@@ -38,9 +35,11 @@ pub fn create_api_router(state: AppState) -> Router {
         .merge(monitoring_routes::router())
         .merge(telegram_routes::router())
         .merge(misc_routes::router())
+        .merge(tenant_config_routes::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth));
 
     let api_v1 = auth_routes::public_router()
+        .merge(tenant_config_routes::public_router())
         .route("/health", get(health_check))
         .merge(protected);
 

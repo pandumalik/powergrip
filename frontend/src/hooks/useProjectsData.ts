@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCachedState } from '@/hooks/useCachedState';
 import { api, errorMessage, isAbortError } from '@/services/api';
-import type { Client, Employee, Project } from '@/types';
+import type { Employee, Project } from '@/types';
 
 export interface ProjectsData {
   projects: Project[];
-  clients: Client[];
   employees: Employee[];
   isLoading: boolean;
   loadError: string | null;
   reload: () => Promise<void>;
 }
 
-/** Loads projects plus the client and employee lookups used by the Projects page. */
+/** Loads projects plus the employees shown as their team members. */
 export function useProjectsData(): ProjectsData {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [projects, setProjects] = useCachedState<Project[]>('projects', []);
+  const [employees, setEmployees] = useCachedState<Employee[]>('employees', []);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -28,9 +27,8 @@ export function useProjectsData(): ProjectsData {
     controllerRef.current = controller;
     const reqId = ++requestIdRef.current;
 
-    const [prjsRes, clientsRes, empsRes] = await Promise.allSettled([
+    const [prjsRes, empsRes] = await Promise.allSettled([
       api.getProjects(controller.signal),
-      api.getClients(controller.signal),
       api.getEmployees(controller.signal),
     ]);
 
@@ -39,9 +37,6 @@ export function useProjectsData(): ProjectsData {
     const errors: string[] = [];
     if (prjsRes.status === 'fulfilled') setProjects(prjsRes.value);
     else if (!isAbortError(prjsRes.reason)) errors.push(errorMessage(prjsRes.reason, 'Failed to load projects'));
-
-    if (clientsRes.status === 'fulfilled') setClients(clientsRes.value);
-    else if (!isAbortError(clientsRes.reason)) errors.push(errorMessage(clientsRes.reason, 'Failed to load clients'));
 
     if (empsRes.status === 'fulfilled') setEmployees(empsRes.value);
     else if (!isAbortError(empsRes.reason)) errors.push(errorMessage(empsRes.reason, 'Failed to load employees'));
@@ -57,5 +52,5 @@ export function useProjectsData(): ProjectsData {
     };
   }, [reload]);
 
-  return { projects, clients, employees, isLoading, loadError, reload };
+  return { projects, employees, isLoading, loadError, reload };
 }
