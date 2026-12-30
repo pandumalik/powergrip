@@ -38,8 +38,8 @@ chrono-tz = "0.10"
 ipnetwork = { version = "0.20", features = ["serde"] }
 
 # TimeBot (Telegram Bot, Weekday Scheduler, Excel Export)
-rust_xlsxwriter = "0.84"
-teloxide = { version = "0.13", default-features = false, features = ["rustls", "macros"] }
+rust_xlsxwriter = "0.107"
+teloxide = { version = "0.17", default-features = false, features = ["rustls", "macros"] }
 tokio-cron-scheduler = "0.13"
 
 # Configuration & Logging

@@ -153,7 +153,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Scan Dockerfiles & Compose for misconfigurations (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        # Pinned by commit: this action's tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23).
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: .
@@ -162,10 +163,8 @@ jobs:
           exit-code: "1"
 
       - name: Audit Rust dependencies (cargo-audit)
-        uses: rustsec/audit-check@v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          cargo-lock-path: backend/Cargo.lock
+        working-directory: backend
+        run: cargo install cargo-audit --locked && cargo audit
 
       - name: Audit frontend npm dependencies
         working-directory: frontend

@@ -30,6 +30,8 @@ LABEL org.opencontainers.image.title="powergrip-backend" \
       org.opencontainers.image.description="PowerGrip MSP & Privileged Access Governance Rust API" \
       org.opencontainers.image.source="https://github.com/powergrip/powergrip"
 
+# Debian removes old package versions, so pinning them would break later builds.
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
