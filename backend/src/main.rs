@@ -57,12 +57,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .timeout(Duration::from_secs(30))
             .build()?,
         cipher,
+        bots_changed: Arc::default(),
     };
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let bg_handle = services::spawn_background_jobs(state.clone(), shutdown_rx.clone());
     let monitor_handle = services::spawn_monitor(state.clone());
-    let timebot_handle = services::spawn_timebot(state.clone(), shutdown_rx);
+    let bots_handle = services::spawn_bots(state.clone(), shutdown_rx);
 
     let mut origins: Vec<HeaderValue> = Vec::with_capacity(state.config.cors_origins.len());
     for origin in &state.config.cors_origins {
@@ -97,12 +98,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(_) => tracing::warn!("Timed out waiting for background maintenance task to stop."),
     }
 
-    if let Some(tb_handle) = timebot_handle {
-        match tokio::time::timeout(Duration::from_secs(10), tb_handle).await {
-            Ok(Ok(())) => tracing::info!("TimeBot task stopped cleanly."),
-            Ok(Err(e)) => tracing::warn!("TimeBot task ended with join error: {}", e),
-            Err(_) => tracing::warn!("Timed out waiting for TimeBot task to stop."),
-        }
+    match tokio::time::timeout(Duration::from_secs(10), bots_handle).await {
+        Ok(Ok(())) => tracing::info!("Telegram bots stopped cleanly."),
+        Ok(Err(e)) => tracing::warn!("Telegram bot task ended with join error: {}", e),
+        Err(_) => tracing::warn!("Timed out waiting for the Telegram bots to stop."),
     }
 
     pool.close().await;

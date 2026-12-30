@@ -1,4 +1,5 @@
-//! TimeBot: PostgreSQL timesheet repository, Telegram bot handlers, and weekday cron scheduler.
+//! TimeBot: PostgreSQL timesheet repository, Telegram message handlers, and weekday cron scheduler.
+//! Which bot is used, who is connected and the polling tasks are in `telegram.rs`.
 
 use std::path::PathBuf;
 
@@ -6,14 +7,12 @@ use chrono::NaiveDate;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use teloxide::prelude::*;
 use teloxide::types::InputFile;
-use tokio::sync::watch;
-use tokio::task::JoinHandle;
 use tokio_cron_scheduler::{Job, JobScheduler};
 use uuid::Uuid;
 
 use crate::config::AppConfig;
 use crate::models::{TelegramProfile, TimesheetEntry, TimesheetFilter};
-use crate::patch::Patch;
+use crate::services::telegram::{self, deliver, Purpose, EMPLOYED, PRIVILEGED};
 use crate::services::timesheet_excel;
 use crate::services::timesheet_parser::{self, ParsedEntry, TEMPLATE_TEXT};
 use crate::state::AppState;
@@ -35,197 +34,51 @@ pub struct RecapReport {
 // PostgreSQL Repository Functions
 // ============================================================================
 
-pub async fn upsert_telegram_profile(
-    pool: &PgPool,
-    telegram_id: i64,
-    username: Option<&str>,
-    full_name: &str,
-    default_active: bool,
-    is_admin: bool,
-) -> Result<(TelegramProfile, bool), sqlx::Error> {
-    let existing = get_telegram_profile(pool, telegram_id).await?;
-    if let Some(emp) = existing {
-        let active = if is_admin { true } else { emp.is_active };
-        let admin = emp.is_admin || is_admin;
-        sqlx::query(
-            r#"
-            UPDATE telegram_profiles
-            SET username = $2, is_active = $3, is_admin = $4, updated_at = CURRENT_TIMESTAMP
-            WHERE telegram_id = $1
-            "#,
-        )
-        .bind(telegram_id)
-        .bind(username)
-        .bind(active)
-        .bind(admin)
-        .execute(pool)
-        .await?;
-
-        let updated = get_telegram_profile(pool, telegram_id)
-            .await?
-            .ok_or(sqlx::Error::RowNotFound)?;
-        Ok((updated, false))
-    } else {
-        let active = is_admin || default_active;
-        sqlx::query(
-            r#"
-            INSERT INTO telegram_profiles (telegram_id, username, full_name, is_active, is_admin)
-            VALUES ($1, $2, $3, $4, $5)
-            "#,
-        )
-        .bind(telegram_id)
-        .bind(username)
-        .bind(full_name)
-        .bind(active)
-        .bind(is_admin)
-        .execute(pool)
-        .await?;
-
-        let created = get_telegram_profile(pool, telegram_id)
-            .await?
-            .ok_or(sqlx::Error::RowNotFound)?;
-        Ok((created, true))
-    }
+/// Reads profiles with `is_active` meaning "connected by a current employee"; append `WHERE`.
+fn select_profiles(rest: &str) -> String {
+    format!(
+        r#"
+        SELECT * FROM (
+            SELECT
+                tp.telegram_id,
+                tp.employee_id,
+                tp.username,
+                tp.full_name,
+                COALESCE(tp.is_active AND {EMPLOYED}, FALSE) AS is_active,
+                COALESCE({PRIVILEGED}, FALSE) AS is_admin,
+                CASE WHEN e.id IS NOT NULL THEN TRIM(e.first_name || ' ' || e.last_name) ELSE NULL END AS linked_employee_name,
+                e.email AS linked_employee_email,
+                tp.created_at,
+                tp.updated_at
+            FROM telegram_profiles tp
+            LEFT JOIN employees e ON e.id = tp.employee_id
+        ) p {rest}
+        "#
+    )
 }
 
 pub async fn get_telegram_profile(
     pool: &PgPool,
     telegram_id: i64,
 ) -> Result<Option<TelegramProfile>, sqlx::Error> {
-    sqlx::query_as::<_, TelegramProfile>(
-        r#"
-        SELECT
-            tp.telegram_id,
-            tp.employee_id,
-            tp.username,
-            tp.full_name,
-            tp.is_active,
-            tp.is_admin,
-            CASE WHEN e.id IS NOT NULL THEN TRIM(e.first_name || ' ' || e.last_name) ELSE NULL END AS linked_employee_name,
-            e.email AS linked_employee_email,
-            tp.created_at,
-            tp.updated_at
-        FROM telegram_profiles tp
-        LEFT JOIN employees e ON e.id = tp.employee_id
-        WHERE tp.telegram_id = $1
-        "#,
-    )
-    .bind(telegram_id)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as(&select_profiles("WHERE telegram_id = $1"))
+        .bind(telegram_id)
+        .fetch_optional(pool)
+        .await
 }
 
 pub async fn list_telegram_profiles(pool: &PgPool) -> Result<Vec<TelegramProfile>, sqlx::Error> {
-    sqlx::query_as::<_, TelegramProfile>(
-        r#"
-        SELECT
-            tp.telegram_id,
-            tp.employee_id,
-            tp.username,
-            tp.full_name,
-            tp.is_active,
-            tp.is_admin,
-            CASE WHEN e.id IS NOT NULL THEN TRIM(e.first_name || ' ' || e.last_name) ELSE NULL END AS linked_employee_name,
-            e.email AS linked_employee_email,
-            tp.created_at,
-            tp.updated_at
-        FROM telegram_profiles tp
-        LEFT JOIN employees e ON e.id = tp.employee_id
-        ORDER BY tp.is_active DESC, tp.full_name ASC
-        "#,
-    )
-    .fetch_all(pool)
-    .await
+    sqlx::query_as(&select_profiles("ORDER BY is_active DESC, full_name"))
+        .fetch_all(pool)
+        .await
 }
 
 pub async fn list_active_telegram_profiles(
     pool: &PgPool,
 ) -> Result<Vec<TelegramProfile>, sqlx::Error> {
-    sqlx::query_as::<_, TelegramProfile>(
-        r#"
-        SELECT
-            tp.telegram_id,
-            tp.employee_id,
-            tp.username,
-            tp.full_name,
-            tp.is_active,
-            tp.is_admin,
-            CASE WHEN e.id IS NOT NULL THEN TRIM(e.first_name || ' ' || e.last_name) ELSE NULL END AS linked_employee_name,
-            e.email AS linked_employee_email,
-            tp.created_at,
-            tp.updated_at
-        FROM telegram_profiles tp
-        LEFT JOIN employees e ON e.id = tp.employee_id
-        WHERE tp.is_active = TRUE
-        ORDER BY tp.full_name ASC
-        "#,
-    )
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn set_profile_active(
-    pool: &PgPool,
-    telegram_id: i64,
-    is_active: bool,
-) -> Result<bool, sqlx::Error> {
-    let res = sqlx::query(
-        "UPDATE telegram_profiles SET is_active = $2, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = $1",
-    )
-    .bind(telegram_id)
-    .bind(is_active)
-    .execute(pool)
-    .await?;
-    Ok(res.rows_affected() > 0)
-}
-
-pub async fn update_profile(
-    pool: &PgPool,
-    telegram_id: i64,
-    is_active: Option<bool>,
-    full_name: Option<&str>,
-    employee_id: &Patch<Uuid>,
-) -> Result<Option<TelegramProfile>, sqlx::Error> {
-    if let Some(active) = is_active {
-        sqlx::query(
-            "UPDATE telegram_profiles SET is_active = $2, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = $1",
-        )
-        .bind(telegram_id)
-        .bind(active)
-        .execute(pool)
-        .await?;
-    }
-    if let Some(name) = full_name.map(str::trim).filter(|s| !s.is_empty()) {
-        sqlx::query(
-            "UPDATE telegram_profiles SET full_name = $2, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = $1",
-        )
-        .bind(telegram_id)
-        .bind(name)
-        .execute(pool)
-        .await?;
-    }
-    match employee_id {
-        Patch::Missing => {}
-        Patch::Null => {
-            sqlx::query(
-                "UPDATE telegram_profiles SET employee_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = $1",
-            )
-            .bind(telegram_id)
-            .execute(pool)
-            .await?;
-        }
-        Patch::Value(eid) => {
-            sqlx::query(
-                "UPDATE telegram_profiles SET employee_id = $2, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = $1",
-            )
-            .bind(telegram_id)
-            .bind(eid)
-            .execute(pool)
-            .await?;
-        }
-    }
-
-    get_telegram_profile(pool, telegram_id).await
+    sqlx::query_as(&select_profiles("WHERE is_active ORDER BY full_name"))
+        .fetch_all(pool)
+        .await
 }
 
 pub async fn insert_telegram_entries(
@@ -398,62 +251,19 @@ pub async fn query_entries(
     qb.build_query_as::<TimesheetEntry>().fetch_all(pool).await
 }
 
-pub async fn list_entries_for_telegram_on_date(
+async fn entries_on(
     pool: &PgPool,
-    telegram_id: i64,
-    work_date: NaiveDate,
+    employee_id: Option<Uuid>,
+    date: NaiveDate,
 ) -> Result<Vec<TimesheetEntry>, sqlx::Error> {
-    sqlx::query_as::<_, TimesheetEntry>(
-        r#"
-        SELECT
-            t.id,
-            t.telegram_id,
-            COALESCE(t.employee_id, tp.employee_id) AS employee_id,
-            COALESCE(
-                NULLIF(TRIM(e.first_name || ' ' || e.last_name), ''),
-                tp.full_name,
-                'Unknown'
-            ) AS employee_name,
-            tp.username AS employee_username,
-            t.work_date,
-            t.client_name,
-            t.activity,
-            t.duration_raw,
-            t.duration_minutes,
-            t.status,
-            t.created_at
-        FROM timesheet_entries t
-        LEFT JOIN telegram_profiles tp ON tp.telegram_id = t.telegram_id
-        LEFT JOIN employees e ON e.id = COALESCE(t.employee_id, tp.employee_id)
-        WHERE t.work_date = $1
-          AND (
-              t.telegram_id = $2
-              OR t.employee_id = (
-                  SELECT employee_id FROM telegram_profiles
-                  WHERE telegram_id = $2 AND employee_id IS NOT NULL
-              )
-          )
-        ORDER BY t.id ASC
-        "#,
-    )
-    .bind(work_date)
-    .bind(telegram_id)
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn delete_entry_for_telegram(
-    pool: &PgPool,
-    entry_id: i64,
-    telegram_id: i64,
-) -> Result<bool, sqlx::Error> {
-    let res =
-        sqlx::query("DELETE FROM timesheet_entries WHERE id = $1 AND telegram_id = $2")
-            .bind(entry_id)
-            .bind(telegram_id)
-            .execute(pool)
-            .await?;
-    Ok(res.rows_affected() > 0)
+    let day = Some(date.to_string());
+    let filter = TimesheetFilter {
+        from_date: day.clone(),
+        to_date: day,
+        employee_id,
+        ..Default::default()
+    };
+    query_entries(pool, &filter).await
 }
 
 pub async fn delete_entry_by_id(pool: &PgPool, entry_id: i64) -> Result<bool, sqlx::Error> {
@@ -485,33 +295,14 @@ pub async fn missing_profiles_for_date(
     pool: &PgPool,
     work_date: NaiveDate,
 ) -> Result<Vec<TelegramProfile>, sqlx::Error> {
-    sqlx::query_as::<_, TelegramProfile>(
-        r#"
-        SELECT
-            tp.telegram_id,
-            tp.employee_id,
-            tp.username,
-            tp.full_name,
-            tp.is_active,
-            tp.is_admin,
-            CASE WHEN e.id IS NOT NULL THEN TRIM(e.first_name || ' ' || e.last_name) ELSE NULL END AS linked_employee_name,
-            e.email AS linked_employee_email,
-            tp.created_at,
-            tp.updated_at
-        FROM telegram_profiles tp
-        LEFT JOIN employees e ON e.id = tp.employee_id
-        WHERE tp.is_active = TRUE
-          AND NOT EXISTS (
-              SELECT 1 FROM timesheet_entries t
-              WHERE t.work_date = $1
-                AND (
-                    t.telegram_id = tp.telegram_id
-                    OR (tp.employee_id IS NOT NULL AND t.employee_id = tp.employee_id)
-                )
-          )
-        ORDER BY tp.full_name ASC
-        "#,
-    )
+    sqlx::query_as(&select_profiles(
+        "WHERE is_active AND NOT EXISTS (
+             SELECT 1 FROM timesheet_entries t
+             WHERE t.work_date = $1
+               AND (t.telegram_id = p.telegram_id OR t.employee_id = p.employee_id)
+         )
+         ORDER BY full_name",
+    ))
     .bind(work_date)
     .fetch_all(pool)
     .await
@@ -540,12 +331,9 @@ pub async fn send_morning_blast(
              Reply anytime using this format:\n\n{TEMPLATE_TEXT}"
         );
 
-        match bot.send_message(ChatId(emp.telegram_id), text).await {
-            Ok(_) => report.sent += 1,
-            Err(err) => {
-                tracing::warn!(telegram_id = emp.telegram_id, error = %err, "Failed to send morning reminder");
-                report.failed += 1;
-            }
+        match deliver(bot, pool, Purpose::Timesheet, emp.telegram_id, &text).await {
+            Ok(()) => report.sent += 1,
+            Err(_) => report.failed += 1,
         }
     }
 
@@ -570,14 +358,14 @@ pub async fn send_afternoon_blast(
 
     for emp in profiles {
         let name = emp.linked_employee_name.as_deref().unwrap_or(&emp.full_name);
-        let existing = list_entries_for_telegram_on_date(pool, emp.telegram_id, today)
+        let existing = entries_on(pool, emp.employee_id, today)
             .await
             .unwrap_or_default();
 
         let text = if existing.is_empty() {
             format!(
                 "Afternoon reminder, {name}! ({today})\n\
-                 It's 4:30 PM and you haven't logged any timesheet entries today yet.\n\
+                 You haven't logged any timesheet entries today yet.\n\
                  Please submit your timesheet before end of day:\n\n{TEMPLATE_TEXT}"
             )
         } else {
@@ -599,12 +387,9 @@ pub async fn send_afternoon_blast(
             )
         };
 
-        match bot.send_message(ChatId(emp.telegram_id), text).await {
-            Ok(_) => report.sent += 1,
-            Err(err) => {
-                tracing::warn!(telegram_id = emp.telegram_id, error = %err, "Failed to send afternoon reminder");
-                report.failed += 1;
-            }
+        match deliver(bot, pool, Purpose::Timesheet, emp.telegram_id, &text).await {
+            Ok(()) => report.sent += 1,
+            Err(_) => report.failed += 1,
         }
     }
 
@@ -622,7 +407,16 @@ pub async fn send_eod_recap(
     config: &AppConfig,
 ) -> Result<RecapReport, String> {
     let today = config.timebot_today();
-    let targets = config.timebot_recap_targets();
+    let mut targets = config.timebot_recap_targets();
+    if targets.is_empty() {
+        targets = list_active_telegram_profiles(pool)
+            .await
+            .map_err(|e| e.to_string())?
+            .iter()
+            .filter(|p| p.is_admin)
+            .map(|p| p.telegram_id)
+            .collect();
+    }
     send_eod_recap_to_targets(bot, pool, config, today, &targets).await
 }
 
@@ -702,64 +496,10 @@ pub async fn send_eod_recap_to_targets(
 }
 
 // ============================================================================
-// Telegram Bot & Scheduler Runtime
+// Scheduler & Message Handlers
 // ============================================================================
 
-/// Spawns the TimeBot Telegram dispatcher and weekday cron scheduler if `TIMEBOT_TELEGRAM_TOKEN` is set.
-pub fn spawn_timebot(
-    state: AppState,
-    mut shutdown_rx: watch::Receiver<bool>,
-) -> Option<JoinHandle<()>> {
-    let Some(token) = state.config.timebot_telegram_token.clone() else {
-        tracing::info!("TimeBot Telegram integration disabled (TIMEBOT_TELEGRAM_TOKEN not set).");
-        return None;
-    };
-
-    let bot = Bot::new(token);
-
-    Some(tokio::spawn(async move {
-        let scheduler = match start_scheduler(bot.clone(), state.clone()).await {
-            Ok(s) => Some(s),
-            Err(err) => {
-                tracing::error!("Failed to start TimeBot cron scheduler: {}", err);
-                None
-            }
-        };
-
-        let handler = Update::filter_message().endpoint(handle_message);
-        let mut dispatcher = Dispatcher::builder(bot, handler)
-            .dependencies(dptree::deps![state])
-            .build();
-        let token_handle = dispatcher.shutdown_token();
-
-        let shutdown_watcher = tokio::spawn(async move {
-            loop {
-                if *shutdown_rx.borrow() {
-                    break;
-                }
-                if shutdown_rx.changed().await.is_err() {
-                    break;
-                }
-            }
-            if let Ok(fut) = token_handle.shutdown() {
-                fut.await;
-            }
-        });
-
-        tracing::info!("TimeBot Telegram bot started (long polling).");
-        dispatcher.dispatch().await;
-        shutdown_watcher.abort();
-
-        if let Some(mut sched) = scheduler {
-            if let Err(err) = sched.shutdown().await {
-                tracing::warn!("Error shutting down TimeBot scheduler: {}", err);
-            }
-        }
-        tracing::info!("TimeBot stopped cleanly.");
-    }))
-}
-
-async fn start_scheduler(bot: Bot, state: AppState) -> Result<JobScheduler, String> {
+pub async fn start_scheduler(bot: Bot, state: AppState) -> Result<JobScheduler, String> {
     let sched = JobScheduler::new().await.map_err(|e| e.to_string())?;
     let tz = state.config.timebot_timezone;
 
@@ -834,7 +574,16 @@ async fn start_scheduler(bot: Bot, state: AppState) -> Result<JobScheduler, Stri
     Ok(sched)
 }
 
-async fn handle_message(bot: Bot, msg: Message, state: AppState) -> ResponseResult<()> {
+pub async fn handle_message(
+    bot: Bot,
+    msg: Message,
+    state: AppState,
+    purposes: Vec<Purpose>,
+) -> ResponseResult<()> {
+    // Timesheets are personal: never register or answer a group.
+    if !msg.chat.is_private() {
+        return Ok(());
+    }
     let Some(text) = msg.text() else {
         return Ok(());
     };
@@ -844,30 +593,39 @@ async fn handle_message(bot: Bot, msg: Message, state: AppState) -> ResponseResu
     }
 
     if trimmed.starts_with('/') {
-        if let Err(err) = handle_command(&bot, &msg, trimmed, &state).await {
+        if let Err(err) = handle_command(&bot, &msg, trimmed, &state, &purposes).await {
             tracing::error!(error = %err, chat_id = msg.chat.id.0, "TimeBot command failed");
             let _ = bot
-                .send_message(msg.chat.id, format!("Something went wrong: {err}"))
+                .send_message(msg.chat.id, "Something went wrong. Please try again later.")
                 .await;
         }
+        return Ok(());
+    }
+
+    if !purposes.contains(&Purpose::Timesheet) {
+        bot.send_message(msg.chat.id, ALERTS_ONLY).await?;
         return Ok(());
     }
 
     if let Err(err) = handle_timesheet_submission(&bot, &msg, trimmed, &state).await {
         tracing::error!(error = %err, chat_id = msg.chat.id.0, "Timesheet submission failed");
         let _ = bot
-            .send_message(msg.chat.id, format!("Could not save timesheet: {err}"))
+            .send_message(msg.chat.id, "Could not save your timesheet. Please try again later.")
             .await;
     }
 
     Ok(())
 }
 
+const CONNECT_HINT: &str = "This chat is not connected to PowerGrip. Open PowerGrip, go to Settings > Telegram, choose Enable and open the link.";
+const ALERTS_ONLY: &str = "This bot only sends monitoring alerts. Send /stop to turn them off.";
+
 async fn handle_command(
     bot: &Bot,
     msg: &Message,
     text: &str,
     state: &AppState,
+    purposes: &[Purpose],
 ) -> Result<(), String> {
     let mut parts = text.split_whitespace();
     let raw_cmd = parts.next().unwrap_or("");
@@ -878,53 +636,68 @@ async fn handle_command(
         .to_ascii_lowercase();
     let args: Vec<&str> = parts.collect();
     let chat_id = msg.chat.id.0;
-    let is_admin = state.config.is_timebot_admin(chat_id);
+    let profile = get_telegram_profile(&state.pool, chat_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .filter(|p| p.is_active);
+    let is_admin =
+        state.config.is_timebot_admin(chat_id) || profile.as_ref().is_some_and(|p| p.is_admin);
+
+    if !matches!(cmd.as_str(), "/start" | "/stop") {
+        if !purposes.contains(&Purpose::Timesheet) {
+            return reply(bot, msg, ALERTS_ONLY).await;
+        }
+        if profile.is_none() && !is_admin {
+            return reply(bot, msg, CONNECT_HINT).await;
+        }
+    }
 
     match cmd.as_str() {
         "/start" => {
             let (username, full_name) = extract_user_identity(msg);
-            let (emp, is_new) = upsert_telegram_profile(
-                &state.pool,
-                chat_id,
-                username.as_deref(),
-                &full_name,
-                state.config.timebot_auto_approve,
-                is_admin,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-
-            let status_note = if emp.is_active {
-                "You are active and will receive weekday reminders at 09:00 and 16:30."
-            } else {
-                "Your registration is pending admin approval. Once approved, you can submit timesheets and receive reminders."
-            };
-
-            let reply = format!(
-                "Welcome to PowerGrip TimeBot, {}!\nYour Telegram ID: {}\n{}\n\n\
-                 To log your work anytime, reply using this format:\n\n{}\n\n\
-                 Use /help to see all commands.",
-                emp.full_name, emp.telegram_id, status_note, TEMPLATE_TEXT
-            );
-            bot.send_message(msg.chat.id, reply)
+            let linked = match args.first() {
+                Some(code) => telegram::redeem_code(
+                    &state.pool,
+                    code,
+                    purposes,
+                    chat_id,
+                    username.as_deref(),
+                    &full_name,
+                )
                 .await
-                .map_err(|e| e.to_string())?;
-
-            if is_new && !emp.is_active {
-                for &admin_id in &state.config.timebot_admin_chat_ids {
-                    let notice = format!(
-                        "New TimeBot employee registered (pending approval):\nName: {}\nUsername: {}\nID: {}\n\nApprove with: /approve {}",
-                        emp.full_name,
-                        emp.username
-                            .as_deref()
-                            .map(|u| format!("@{u}"))
-                            .unwrap_or_else(|| "-".to_string()),
-                        emp.telegram_id,
-                        emp.telegram_id
-                    );
-                    let _ = bot.send_message(ChatId(admin_id), notice).await;
+                .map_err(|e| e.to_string())?,
+                None => None,
+            };
+            let text = match linked {
+                Some((Purpose::Timesheet, name)) => format!(
+                    "Connected, {name}. You will get a private reminder every weekday morning and afternoon.\n\n\
+                     To log your work anytime, reply using this format:\n\n{TEMPLATE_TEXT}\n\n\
+                     Use /help to see all commands, or /stop to turn this off."
+                ),
+                Some((Purpose::Monitoring, name)) => format!(
+                    "Connected, {name}. Monitoring alerts will be sent here. Use /stop to turn them off."
+                ),
+                None if !args.is_empty() => "This link has expired or was already used. Open PowerGrip, go to Settings > Telegram and choose Enable to get a new one.".to_string(),
+                None if profile.is_some() && purposes.contains(&Purpose::Timesheet) => {
+                    "You are connected. Use /help to see all commands.".to_string()
                 }
+                None => CONNECT_HINT.to_string(),
+            };
+            reply(bot, msg, &text).await?;
+        }
+
+        "/stop" => {
+            for &purpose in purposes {
+                telegram::disconnect_account(&state.pool, chat_id, purpose)
+                    .await
+                    .map_err(|e| e.to_string())?;
             }
+            reply(
+                bot,
+                msg,
+                "Turned off. This bot will not message you anymore. You can enable it again in PowerGrip, under Settings > Telegram.",
+            )
+            .await?;
         }
 
         "/template" => {
@@ -935,7 +708,10 @@ async fn handle_command(
 
         "/today" => {
             let today = state.config.timebot_today();
-            let entries = list_entries_for_telegram_on_date(&state.pool, chat_id, today)
+            let Some(profile) = &profile else {
+                return reply(bot, msg, CONNECT_HINT).await;
+            };
+            let entries = entries_on(&state.pool, profile.employee_id, today)
                 .await
                 .map_err(|e| e.to_string())?;
 
@@ -985,15 +761,15 @@ async fn handle_command(
                 return Ok(());
             };
 
-            let deleted = if is_admin {
-                delete_entry_by_id(&state.pool, entry_id)
+            let owner = get_entry_owner(&state.pool, entry_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            let own = profile.as_ref().and_then(|p| p.employee_id);
+            let allowed = is_admin || (own.is_some() && owner == Some(own));
+            let deleted = allowed
+                && delete_entry_by_id(&state.pool, entry_id)
                     .await
-                    .map_err(|e| e.to_string())?
-            } else {
-                delete_entry_for_telegram(&state.pool, entry_id, chat_id)
-                    .await
-                    .map_err(|e| e.to_string())?
-            };
+                    .map_err(|e| e.to_string())?;
 
             let reply = if deleted {
                 format!("Deleted entry #{entry_id}.")
@@ -1008,7 +784,7 @@ async fn handle_command(
         "/help" => {
             let mut help = String::from(
                 "PowerGrip TimeBot Commands:\n\
-                 /start - Register with TimeBot\n\
+                 /stop - Stop reminders and disconnect\n\
                  /template - Get copy-pasteable timesheet format\n\
                  /today - View your entries logged today\n\
                  /delete <id> - Delete one of your entries\n\
@@ -1021,8 +797,7 @@ async fn handle_command(
                 help.push_str(
                     "\n\nAdmin Commands:\n\
                      /employees - List registered employees\n\
-                     /approve <telegram_id> - Activate an employee\n\
-                     /deactivate <telegram_id> - Pause reminders for an employee\n\
+                     /deactivate <telegram_id> - Disconnect an employee\n\
                      /recap [YYYY-MM-DD] - Generate & send Excel recap\n\
                      /blast <morning|afternoon> - Send reminder blast now",
                 );
@@ -1064,42 +839,6 @@ async fn handle_command(
             }
         }
 
-        "/approve" => {
-            if !require_admin(bot, msg, is_admin).await? {
-                return Ok(());
-            }
-            let Some(id_str) = args.first() else {
-                bot.send_message(msg.chat.id, "Usage: /approve <telegram_id>")
-                    .await
-                    .map_err(|e| e.to_string())?;
-                return Ok(());
-            };
-            let Ok(target_id) = id_str.parse::<i64>() else {
-                bot.send_message(msg.chat.id, "Telegram ID must be a number.")
-                    .await
-                    .map_err(|e| e.to_string())?;
-                return Ok(());
-            };
-            if set_profile_active(&state.pool, target_id, true)
-                .await
-                .map_err(|e| e.to_string())?
-            {
-                bot.send_message(msg.chat.id, format!("Employee {target_id} activated."))
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let _ = bot
-                    .send_message(
-                        ChatId(target_id),
-                        "Your TimeBot account has been approved! You can now submit timesheets and will receive daily reminders.",
-                    )
-                    .await;
-            } else {
-                bot.send_message(msg.chat.id, format!("Employee {target_id} not found."))
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-
         "/deactivate" => {
             if !require_admin(bot, msg, is_admin).await? {
                 return Ok(());
@@ -1116,15 +855,15 @@ async fn handle_command(
                     .map_err(|e| e.to_string())?;
                 return Ok(());
             };
-            if set_profile_active(&state.pool, target_id, false)
+            if telegram::disconnect_account(&state.pool, target_id, Purpose::Timesheet)
                 .await
                 .map_err(|e| e.to_string())?
             {
-                bot.send_message(msg.chat.id, format!("Employee {target_id} deactivated."))
+                bot.send_message(msg.chat.id, format!("Employee {target_id} disconnected."))
                     .await
                     .map_err(|e| e.to_string())?;
             } else {
-                bot.send_message(msg.chat.id, format!("Employee {target_id} not found."))
+                bot.send_message(msg.chat.id, format!("Employee {target_id} is not connected."))
                     .await
                     .map_err(|e| e.to_string())?;
             }
@@ -1208,25 +947,10 @@ async fn handle_timesheet_submission(
     let Some(emp) = get_telegram_profile(&state.pool, chat_id)
         .await
         .map_err(|e| e.to_string())?
+        .filter(|p| p.is_active)
     else {
-        bot.send_message(
-            msg.chat.id,
-            "Please send /start first to register with TimeBot before submitting a timesheet.",
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-        return Ok(());
+        return reply(bot, msg, CONNECT_HINT).await;
     };
-
-    if !emp.is_active {
-        bot.send_message(
-            msg.chat.id,
-            "Your account is not active yet. Please wait for an admin to approve your registration.",
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-        return Ok(());
-    }
 
     match timesheet_parser::parse_timesheet_message(text) {
         Ok(parsed) => {
@@ -1235,7 +959,7 @@ async fn handle_timesheet_submission(
                 insert_telegram_entries(&state.pool, chat_id, emp.employee_id, today, &parsed)
                     .await
                     .map_err(|e| e.to_string())?;
-            let today_entries = list_entries_for_telegram_on_date(&state.pool, chat_id, today)
+            let today_entries = entries_on(&state.pool, emp.employee_id, today)
                 .await
                 .map_err(|e| e.to_string())?;
             let total_mins: i64 = today_entries
@@ -1276,6 +1000,13 @@ async fn handle_timesheet_submission(
     }
 
     Ok(())
+}
+
+async fn reply(bot: &Bot, msg: &Message, text: &str) -> Result<(), String> {
+    bot.send_message(msg.chat.id, text)
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 async fn require_admin(bot: &Bot, msg: &Message, is_admin: bool) -> Result<bool, String> {

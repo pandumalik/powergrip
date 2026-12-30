@@ -63,11 +63,13 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const userIdRef = useRef<string | null>(null);
 
   // During render, so a new session never paints with the previous one's look.
-  const session = currentUser ?? status;
+  const userId = currentUser?.id ?? null;
+  const savedPreferences = currentUser?.preferences;
+  const session = savedPreferences ?? status;
   const [seenSession, setSeenSession] = useState<typeof session>(status);
   if (seenSession !== session) {
     setSeenSession(session);
-    setPreferences(currentUser?.preferences ?? {});
+    setPreferences(savedPreferences ?? {});
     setSaveFailed(false);
   }
 
@@ -107,13 +109,13 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   useEffect(() => {
-    userIdRef.current = currentUser?.id ?? null;
+    userIdRef.current = userId;
     pendingRef.current = {};
-    if (!currentUser) return;
+    if (!userId || !savedPreferences) return;
 
-    const { found, clear } = takeBrowserSettings(currentUser.id);
+    const { found, clear } = takeBrowserSettings(userId);
     if (Object.keys(found).length === 0) return;
-    if (Object.keys(currentUser.preferences).length > 0) {
+    if (Object.keys(savedPreferences).length > 0) {
       clear();
       return;
     }
@@ -121,7 +123,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     api.savePreferences(found).then(clear, () => {
       /* kept in the browser and tried again on the next visit */
     });
-  }, [currentUser]);
+  }, [userId, savedPreferences]);
 
   useEffect(() => {
     try {

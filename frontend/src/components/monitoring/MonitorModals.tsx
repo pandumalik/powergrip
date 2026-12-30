@@ -233,7 +233,7 @@ export const MonitorSettingsModal: React.FC<ModalBase & { settings: MonitorSetti
       </div>
       <div className="space-y-1.5">
         <Checkbox
-          label="Send Telegram alerts to the TimeBot admins"
+          label="Send Telegram alerts to connected Admins and Managers"
           checked={alertsEnabled}
           disabled={!alertsAvailable && !alertsEnabled}
           onChange={(e) => setAlertsEnabled(e.target.checked)}
@@ -241,7 +241,7 @@ export const MonitorSettingsModal: React.FC<ModalBase & { settings: MonitorSetti
         <p className="text-xs text-fg-subtle">
           {alertsAvailable
             ? 'Sent after 2 failed checks in a row, on recovery, and 14 days before a certificate expires. Turning this on sends a test message.'
-            : 'Set TIMEBOT_TELEGRAM_TOKEN and TIMEBOT_ADMIN_CHAT_IDS on the backend to use alerts.'}
+            : 'First enable monitoring alerts for yourself in Settings > Telegram.'}
         </p>
       </div>
     </FormModal>

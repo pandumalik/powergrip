@@ -15,6 +15,7 @@ use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
 use crate::error::AppError;
 use crate::models::{MonitorServerDto, MonitorServiceDto, MonitorSettings, MonitorState};
 use crate::services::monitoring;
+use crate::services::telegram::{self, Purpose};
 use crate::state::AppState;
 
 // The last label starts with a letter, so a mistyped IP such as 10.0.0.999 is not taken for a hostname.
@@ -43,8 +44,13 @@ async fn load_state(state: &AppState) -> Result<Json<MonitorState>, AppError> {
     Ok(Json(MonitorState {
         servers: monitoring::load_servers(&state.pool).await?,
         settings: monitoring::load_settings(&state.pool).await?,
-        alerts_available: state.config.timebot_telegram_token.is_some()
-            && !state.config.timebot_admin_chat_ids.is_empty(),
+        alerts_available: telegram::load_bots(state)
+            .await?
+            .token(Purpose::Monitoring)
+            .is_some()
+            && !telegram::alert_recipients(&state.pool, &state.config)
+                .await?
+                .is_empty(),
     }))
 }
 
@@ -77,10 +83,13 @@ async fn update_settings(
     }
     // Alerts are only turned on once a test message arrives.
     if dto.alerts_enabled && !monitoring::load_settings(&state.pool).await?.alerts_enabled {
-        monitoring::send_alert(&state.config, "PowerGrip monitoring alerts are on.")
+        monitoring::send_alert(&state, "PowerGrip monitoring alerts are on.")
             .await
-            .map_err(|e| {
-                AppError::BadRequest(format!("Alerts not enabled, the test message failed: {e}"))
+            .map_err(|e| match e {
+                AppError::BadRequest(e) | AppError::ServiceUnavailable(e) => AppError::BadRequest(
+                    format!("Alerts not enabled, the test message failed: {e}"),
+                ),
+                e => e,
             })?;
     }
     sqlx::query("UPDATE monitor_settings SET interval_seconds = $1, timeout_seconds = $2, alerts_enabled = $3")

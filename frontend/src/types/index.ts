@@ -6,6 +6,10 @@ export type UserRole = 'Admin' | 'Manager' | 'Employee';
 export interface AuthUser {
   id: string;
   name: string;
+  firstName: string;
+  lastName: string;
+  department: string | null;
+  manager: string | null;
   email: string;
   role: UserRole;
   jobTitle: string;

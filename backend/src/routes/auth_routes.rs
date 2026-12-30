@@ -4,7 +4,7 @@ use axum::{
     routing::{get, patch, post},
     Json, Router,
 };
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::auth::{is_active_employment_status, issue_token, load_user, CurrentUser, Role};
 use crate::error::AppError;
+use crate::patch::Patch;
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -35,6 +36,10 @@ pub struct GoogleAuthRequest {
 pub struct AuthUser {
     pub id: String,
     pub name: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub department: Option<String>,
+    pub manager: Option<String>,
     pub email: String,
     pub role: &'static str,
     pub job_title: String,
@@ -46,21 +51,35 @@ pub struct AuthUser {
 
 impl AuthUser {
     async fn load(pool: &PgPool, u: &CurrentUser) -> Result<Self, AppError> {
-        let preferences = sqlx::query_scalar("SELECT preferences FROM user_preferences WHERE employee_id = $1")
-            .bind(u.id)
-            .fetch_optional(pool)
-            .await?
-            .unwrap_or_else(|| json!({}));
+        let row = sqlx::query(
+            r#"
+            SELECT e.first_name, e.last_name, d.name AS department,
+                   TRIM(m.first_name || ' ' || m.last_name) AS manager,
+                   COALESCE(p.preferences, '{}'::jsonb) AS preferences
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            LEFT JOIN employees m ON m.id = e.manager_id
+            LEFT JOIN user_preferences p ON p.employee_id = e.id
+            WHERE e.id = $1
+            "#,
+        )
+        .bind(u.id)
+        .fetch_one(pool)
+        .await?;
         Ok(AuthUser {
             id: u.id.to_string(),
             name: u.name.clone(),
+            first_name: row.get("first_name"),
+            last_name: row.get("last_name"),
+            department: row.get("department"),
+            manager: row.get("manager"),
             email: u.email.clone(),
             role: u.role.as_str(),
             job_title: u.job_title.clone(),
             avatar: u.avatar.clone().unwrap_or_default(),
             hierarchy_path: u.hierarchy_path.clone(),
             auth_provider: u.auth_provider.clone(),
-            preferences,
+            preferences: row.get("preferences"),
         })
     }
 }
@@ -81,7 +100,7 @@ pub fn public_router() -> Router<AppState> {
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/auth/me", get(get_current_user))
+        .route("/auth/me", get(get_current_user).patch(update_profile))
         .route("/auth/me/preferences", patch(update_preferences))
 }
 
@@ -90,6 +109,77 @@ async fn auth_config(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn get_current_user(State(pool): State<PgPool>, user: CurrentUser) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(AuthUser::load(&pool, &user).await?))
+}
+
+/// What people may change about themselves. Role, email and the rest stay with Admins.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProfileUpdate {
+    first_name: String,
+    /// May be empty: some people have a single name.
+    last_name: String,
+    /// An uploaded picture as a data URL; `null` removes it.
+    #[serde(default)]
+    avatar: Patch<String>,
+}
+
+const MAX_NAME_CHARS: usize = 100;
+// shortcut: pictures live in employees.metadata, move them to file storage if they need to be larger.
+const MAX_AVATAR_BYTES: usize = 64 * 1024;
+
+fn validate_profile(mut p: ProfileUpdate) -> Result<ProfileUpdate, AppError> {
+    let bad = |msg: &str| Err(AppError::BadRequest(msg.to_string()));
+    p.first_name = p.first_name.trim().to_string();
+    p.last_name = p.last_name.trim().to_string();
+    if p.first_name.is_empty() {
+        return bad("First name is required.");
+    }
+    if [&p.first_name, &p.last_name].iter().any(|n| n.chars().count() > MAX_NAME_CHARS) {
+        return bad("Names can be at most 100 characters.");
+    }
+    if let Patch::Value(url) = &p.avatar {
+        if url.len() > MAX_AVATAR_BYTES {
+            return bad("The picture is too large.");
+        }
+        let is_jpeg = url
+            .strip_prefix("data:image/jpeg;base64,")
+            .and_then(|data| STANDARD.decode(data).ok())
+            .is_some_and(|bytes| bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+        if !is_jpeg {
+            return bad("The picture must be a JPEG image.");
+        }
+    }
+    Ok(p)
+}
+
+async fn update_profile(
+    State(pool): State<PgPool>,
+    user: CurrentUser,
+    Json(payload): Json<ProfileUpdate>,
+) -> Result<impl IntoResponse, AppError> {
+    let p = validate_profile(payload)?;
+    sqlx::query(
+        r#"
+        UPDATE employees SET
+            first_name = $2,
+            last_name = $3,
+            metadata = CASE
+                WHEN NOT $4 THEN metadata
+                WHEN $5::text IS NULL THEN metadata - 'avatar'
+                ELSE COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('avatar', $5::text)
+            END
+        WHERE id = $1
+        "#,
+    )
+    .bind(user.id)
+    .bind(&p.first_name)
+    .bind(&p.last_name)
+    .bind(p.avatar.is_set())
+    .bind(p.avatar.value())
+    .execute(&pool)
+    .await?;
+    let user = load_user(&pool, user.id, &user.auth_provider).await?;
     Ok(Json(AuthUser::load(&pool, &user).await?))
 }
 
@@ -383,7 +473,8 @@ async fn google_auth_handler(
                 UPDATE employees SET
                     metadata = COALESCE(metadata, '{}'::jsonb)
                         || jsonb_strip_nulls(jsonb_build_object(
-                            'avatar', $2::text,
+                            -- A picture the person uploaded wins over the Google one.
+                            'avatar', CASE WHEN metadata->>'avatar' LIKE 'data:%' THEN metadata->>'avatar' ELSE $2::text END,
                             'google_sub', $3::text,
                             'auth_provider', 'google',
                             'last_login', now()
@@ -461,6 +552,36 @@ async fn register_google_employee(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_profile() {
+        let check = |v: Value| {
+            serde_json::from_value::<ProfileUpdate>(v)
+                .map_err(|e| AppError::BadRequest(e.to_string()))
+                .and_then(validate_profile)
+        };
+        let with_avatar = |avatar: Value| json!({ "firstName": "A", "lastName": "", "avatar": avatar });
+        let jpeg = format!("data:image/jpeg;base64,{}", STANDARD.encode([0xFF, 0xD8, 0xFF, 0xE0]));
+
+        let saved = check(json!({ "firstName": " Ana ", "lastName": " " })).unwrap();
+        assert_eq!((saved.first_name.as_str(), saved.last_name.as_str()), ("Ana", ""));
+        assert_eq!(saved.avatar, Patch::Missing);
+        assert_eq!(check(with_avatar(Value::Null)).unwrap().avatar, Patch::Null);
+        assert_eq!(check(with_avatar(json!(jpeg))).unwrap().avatar, Patch::Value(jpeg));
+
+        for bad in [
+            json!({ "firstName": " ", "lastName": "B" }),
+            json!({ "firstName": "é".repeat(101), "lastName": "" }),
+            json!({ "firstName": "A", "lastName": "", "role": "Admin" }),
+            json!({ "firstName": "A", "lastName": "", "email": "x@example.com" }),
+            with_avatar(json!("https://example.com/a.jpg")),
+            with_avatar(json!("data:image/svg+xml;base64,PHN2Zz4=")),
+            with_avatar(json!("data:image/jpeg;base64,PHN2Zz4=")),
+            with_avatar(json!(format!("data:image/jpeg;base64,{}", "/9j/".repeat(20_000)))),
+        ] {
+            assert!(check(bad.clone()).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn validates_preferences() {

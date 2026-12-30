@@ -30,18 +30,20 @@ pub struct AppConfig {
     pub google_allowed_domains: Vec<String>,
     /// Emails that are registered with the Admin role on first sign-in.
     pub bootstrap_admin_emails: Vec<String>,
-    /// Optional Telegram bot token for TimeBot. When unset, the bot & cron scheduler are disabled.
+    /// Fallback bot for every purpose without a bot chosen in Settings > Telegram.
     pub timebot_telegram_token: Option<String>,
-    /// Telegram user/chat IDs granted TimeBot admin commands and EOD recaps.
+    /// Bot API server; `None` is Telegram's own.
+    pub telegram_api_url: Option<reqwest::Url>,
+    /// Extra Telegram user IDs granted TimeBot admin commands, EOD recaps and monitoring alerts.
     pub timebot_admin_chat_ids: Vec<i64>,
-    /// Optional Telegram group/channel ID for EOD Excel recaps (defaults to `timebot_admin_chat_ids`).
+    /// Optional Telegram group/channel ID for EOD Excel recaps (defaults to `timebot_admin_chat_ids`,
+    /// then to the connected Admins and Managers).
     pub timebot_recap_chat_id: Option<i64>,
     /// IANA timezone for TimeBot weekday schedules and daily grouping (default: `Asia/Jakarta`).
     pub timebot_timezone: Tz,
     pub timebot_morning_cron: String,
     pub timebot_afternoon_cron: String,
     pub timebot_eod_recap_cron: String,
-    pub timebot_auto_approve: bool,
     pub timebot_export_dir: PathBuf,
 }
 
@@ -71,7 +73,6 @@ impl fmt::Debug for AppConfig {
             .field("timebot_morning_cron", &self.timebot_morning_cron)
             .field("timebot_afternoon_cron", &self.timebot_afternoon_cron)
             .field("timebot_eod_recap_cron", &self.timebot_eod_recap_cron)
-            .field("timebot_auto_approve", &self.timebot_auto_approve)
             .field("timebot_export_dir", &self.timebot_export_dir)
             .finish()
     }
@@ -172,6 +173,13 @@ impl AppConfig {
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty());
 
+        let telegram_api_url = env::var("TELOXIDE_API_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| v.trim().parse::<reqwest::Url>())
+            .transpose()
+            .map_err(|e| format!("Invalid TELOXIDE_API_URL: {e}"))?;
+
         let timebot_admin_chat_ids: Vec<i64> = env::var("TIMEBOT_ADMIN_CHAT_IDS")
             .unwrap_or_default()
             .split(',')
@@ -194,14 +202,11 @@ impl AppConfig {
         })?;
 
         let timebot_morning_cron =
-            env::var("TIMEBOT_MORNING_CRON").unwrap_or_else(|_| "0 0 9 * * Mon-Fri".to_string());
+            env::var("TIMEBOT_MORNING_CRON").unwrap_or_else(|_| "0 30 11 * * Mon-Fri".to_string());
         let timebot_afternoon_cron =
             env::var("TIMEBOT_AFTERNOON_CRON").unwrap_or_else(|_| "0 30 16 * * Mon-Fri".to_string());
         let timebot_eod_recap_cron =
             env::var("TIMEBOT_EOD_RECAP_CRON").unwrap_or_else(|_| "0 0 18 * * Mon-Fri".to_string());
-        let timebot_auto_approve = env::var("TIMEBOT_AUTO_APPROVE")
-            .unwrap_or_else(|_| "true".to_string())
-            .eq_ignore_ascii_case("true");
         let timebot_export_dir = PathBuf::from(
             env::var("TIMEBOT_EXPORT_DIR").unwrap_or_else(|_| "exports".to_string()),
         );
@@ -225,13 +230,13 @@ impl AppConfig {
             google_allowed_domains: list("GOOGLE_ALLOWED_DOMAINS"),
             bootstrap_admin_emails: list("BOOTSTRAP_ADMIN_EMAILS"),
             timebot_telegram_token,
+            telegram_api_url,
             timebot_admin_chat_ids,
             timebot_recap_chat_id,
             timebot_timezone,
             timebot_morning_cron,
             timebot_afternoon_cron,
             timebot_eod_recap_cron,
-            timebot_auto_approve,
             timebot_export_dir,
         })
     }
@@ -275,13 +280,13 @@ mod tests {
             google_allowed_domains: vec![],
             bootstrap_admin_emails: vec![],
             timebot_telegram_token: Some("123456:super_secret_bot_token".into()),
+            telegram_api_url: None,
             timebot_admin_chat_ids: vec![],
             timebot_recap_chat_id: None,
             timebot_timezone: chrono_tz::Asia::Jakarta,
-            timebot_morning_cron: "0 0 9 * * Mon-Fri".into(),
+            timebot_morning_cron: "0 30 11 * * Mon-Fri".into(),
             timebot_afternoon_cron: "0 30 16 * * Mon-Fri".into(),
             timebot_eod_recap_cron: "0 0 18 * * Mon-Fri".into(),
-            timebot_auto_approve: true,
             timebot_export_dir: PathBuf::from("exports"),
         };
         let rendered = format!("{cfg:?}");

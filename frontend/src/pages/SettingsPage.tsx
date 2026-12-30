@@ -17,19 +17,22 @@ import {
   Download,
   Upload,
   RotateCcw,
+  Send,
   Save,
   type LucideIcon,
 } from 'lucide-react';
 import { NavOrderEditor } from '@/components/layout/NavOrderEditor';
+import { TelegramSettings } from '@/components/settings/TelegramSettings';
 import type { PageTab } from '@/utils/nav';
 import { brandPalette } from '@/utils/palette';
 import { Alert, Badge, Button, Card, CardBody, Field, Input, PageHeader, Tabs, Textarea, cn, type TabItem } from '@/components/ui';
 
-type SettingsTab = 'theme' | 'menu' | 'company' | 'colors' | 'json' | 'stack';
+type SettingsTab = 'theme' | 'menu' | 'telegram' | 'company' | 'colors' | 'json' | 'stack';
 
 const TAB_ITEMS: TabItem<SettingsTab>[] = [
   { id: 'theme', label: 'Appearance', icon: Sun },
   { id: 'menu', label: 'Menu', icon: PanelBottom },
+  { id: 'telegram', label: 'Telegram', icon: Send },
   { id: 'company', label: 'Company', icon: Building },
   { id: 'colors', label: 'Brand colors', icon: Palette },
   { id: 'json', label: 'Config file', icon: FileCode },
@@ -192,6 +195,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
 
           {/* Menu */}
           {activeTab === 'menu' && <NavOrderEditor order={navOrder} onChange={setNavOrder} />}
+
+          {/* Telegram */}
+          {activeTab === 'telegram' && <TelegramSettings />}
 
           {/* Company */}
           {activeTab === 'company' && (

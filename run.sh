@@ -27,7 +27,7 @@ check_timebot_status() {
   if [ -f "$env_file" ] && grep -Eq '^TIMEBOT_TELEGRAM_TOKEN=.+' "$env_file"; then
     echo "enabled (TIMEBOT_TELEGRAM_TOKEN set in $(basename "$(dirname "$env_file")")/.env)"
   else
-    echo "web-only (set TIMEBOT_TELEGRAM_TOKEN in $(basename "$(dirname "$env_file")")/.env to enable Telegram bot)"
+    echo "set by an Admin in Settings > Telegram"
   fi
 }
 

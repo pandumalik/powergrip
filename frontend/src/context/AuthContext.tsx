@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isAbortError } from '@/services/api';
-import type { GoogleLoginPayload } from '@/services/api';
+import type { GoogleLoginPayload, ProfileUpdate } from '@/services/api';
 import { clearToken, getToken, setToken, setUnauthorizedHandler } from '@/services/http';
 import { getRolePermissions, normalizeRole, RolePermissions } from '@/utils/permissions';
 import type { AuthResponse, AuthUser } from '@/types';
@@ -21,6 +21,7 @@ interface AuthContextType {
   sessionKey: number;
   loginWithCredentials: (email: string, password: string) => Promise<AuthUser>;
   loginWithGoogle: (payload: GoogleLoginPayload) => Promise<AuthUser>;
+  updateProfile: (profile: ProfileUpdate) => Promise<void>;
   logout: () => void;
 }
 
@@ -96,6 +97,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [establishSession],
   );
 
+  const updateProfile = useCallback(async (profile: ProfileUpdate) => {
+    const user = await api.updateProfile(profile);
+    // Keep the same preferences object: a new one makes PreferencesContext drop unsaved settings.
+    setCurrentUser((prev) => (prev?.id === user.id ? { ...user, preferences: prev.preferences } : prev));
+  }, []);
+
   const permissions = useMemo(() => getRolePermissions(normalizeRole(currentUser?.role)), [currentUser?.role]);
 
   const value = useMemo<AuthContextType>(
@@ -107,9 +114,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionKey,
       loginWithCredentials,
       loginWithGoogle,
+      updateProfile,
       logout,
     }),
-    [currentUser, status, permissions, sessionKey, loginWithCredentials, loginWithGoogle, logout],
+    [currentUser, status, permissions, sessionKey, loginWithCredentials, loginWithGoogle, updateProfile, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

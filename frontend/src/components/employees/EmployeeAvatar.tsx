@@ -23,6 +23,7 @@ export const EmployeeAvatar: React.FC<{ employee: Employee; size?: 'sm' | 'md' |
     <span className="relative inline-flex shrink-0" title={`Status: ${humanize(status)}`}>
       <Avatar
         name={name}
+        src={employee.metadata?.avatar}
         size={size}
         ring={ring}
         className={status === 'ON_LEAVE' ? 'ring-2 ring-info ring-offset-2 ring-offset-surface' : undefined}

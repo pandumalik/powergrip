@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { cn } from './cn';
 
 export const initials = (name: string): string =>
@@ -28,8 +28,9 @@ const rings = {
 
 export const Avatar: React.FC<AvatarProps> = ({ name, src, size = 'md', ring, className }) => {
   const cls = cn('rounded-full shrink-0', sizes[size], ring && rings[ring], className);
-  return src ? (
-    <img src={src} alt="" className={cn(cls, 'object-cover')} referrerPolicy="no-referrer" />
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  return src && src !== failedSrc ? (
+    <img src={src} alt="" onError={() => setFailedSrc(src)} className={cn(cls, 'object-cover')} referrerPolicy="no-referrer" />
   ) : (
     <span aria-hidden className={cn(cls, 'bg-surface-3 text-fg-muted font-semibold inline-flex items-center justify-center')}>
       {initials(name)}

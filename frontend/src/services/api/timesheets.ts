@@ -57,12 +57,6 @@ export interface CreateTimesheetEntryInput {
   status: string;
 }
 
-export interface UpdateTelegramProfileInput {
-  isActive?: boolean;
-  fullName?: string;
-  employeeId?: string | null;
-}
-
 function buildFilterQuery(filter: TimesheetFilterParams = {}): string {
   const params = new URLSearchParams();
   if (filter.fromDate) params.set('fromDate', filter.fromDate);
@@ -105,11 +99,8 @@ export const timesheetsApi = {
     return request<TelegramProfile[]>('/timesheets/profiles', { signal });
   },
 
-  updateTelegramProfile(telegramId: number, data: UpdateTelegramProfileInput): Promise<TelegramProfile> {
-    return request<TelegramProfile>(`/timesheets/profiles/${telegramId}`, {
-      method: 'PATCH',
-      json: data,
-    });
+  disconnectTelegramProfile(telegramId: number): Promise<void> {
+    return request<void>(`/timesheets/profiles/${telegramId}`, { method: 'DELETE' });
   },
 
   triggerTimesheetBlast(kind: 'morning' | 'afternoon'): Promise<{ kind: string; sent: number; failed: number }> {

@@ -20,7 +20,6 @@ import {
   type TimesheetSummary,
 } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
-import type { Employee } from '@/types';
 import {
   Alert,
   Badge,
@@ -34,7 +33,6 @@ import {
   LoadingState,
   Modal,
   PageHeader,
-  Select,
   StatCard,
   TableContainer,
   Tabs,
@@ -65,7 +63,6 @@ export const TimesheetsPage: React.FC = () => {
   const [summary, setSummary] = useState<TimesheetSummary | null>(null);
   const [entries, setEntries] = useState<TimesheetEntry[]>([]);
   const [profiles, setProfiles] = useState<TelegramProfile[]>([]);
-  const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger' | 'info'; text: string } | null>(null);
 
@@ -97,7 +94,7 @@ export const TimesheetsPage: React.FC = () => {
         const effectiveFrom = fromDate || sum.date;
         const effectiveTo = toDate || sum.date;
 
-        const [entryRows, profileRows, empRows] = await Promise.all([
+        const [entryRows, profileRows] = await Promise.all([
           api.getTimesheetEntries(
             {
               fromDate: effectiveFrom,
@@ -108,12 +105,10 @@ export const TimesheetsPage: React.FC = () => {
             signal,
           ),
           isPrivileged ? api.getTelegramProfiles(signal) : Promise.resolve([]),
-          isPrivileged ? api.getEmployees(signal) : Promise.resolve([]),
         ]);
 
         setEntries(entryRows);
         setProfiles(profileRows);
-        setEmployees(empRows);
       } catch (err) {
         if (!isAbortError(err)) {
           setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to load timesheets') });
@@ -198,28 +193,13 @@ export const TimesheetsPage: React.FC = () => {
     }
   };
 
-  const handleToggleProfile = async (p: TelegramProfile) => {
+  const handleDisconnectProfile = async (p: TelegramProfile) => {
     try {
-      await api.updateTelegramProfile(p.telegramId, { isActive: !p.isActive });
-      setNotice({
-        tone: 'success',
-        text: `${p.fullName} is now ${!p.isActive ? 'active' : 'inactive'}.`,
-      });
+      await api.disconnectTelegramProfile(p.telegramId);
+      setNotice({ tone: 'success', text: `${p.linkedEmployeeName || p.fullName} no longer gets reminders.` });
       await loadData();
     } catch (err) {
-      setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to update profile') });
-    }
-  };
-
-  const handleLinkEmployee = async (telegramId: number, employeeId: string) => {
-    try {
-      await api.updateTelegramProfile(telegramId, {
-        employeeId: employeeId === '' ? null : employeeId,
-      });
-      setNotice({ tone: 'success', text: 'Updated linked PowerGrip employee.' });
-      await loadData();
-    } catch (err) {
-      setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to link employee') });
+      setNotice({ tone: 'danger', text: errorMessage(err, 'Failed to turn off reminders') });
     }
   };
 
@@ -279,22 +259,6 @@ export const TimesheetsPage: React.FC = () => {
   if (isLoading) {
     return <LoadingState label="Loading timesheets…" />;
   }
-
-  const employeeSelect = (p: TelegramProfile, className: string) => (
-    <Select
-      aria-label={`Link employee for ${p.fullName}`}
-      value={p.employeeId || ''}
-      onChange={(e) => handleLinkEmployee(p.telegramId, e.target.value)}
-      className={className}
-    >
-      <option value="">Unlinked</option>
-      {employees.map((emp) => (
-        <option key={emp.id} value={emp.id}>
-          {emp.firstName} {emp.lastName} ({emp.email})
-        </option>
-      ))}
-    </Select>
-  );
 
   return (
     <div className="space-y-6">
@@ -391,13 +355,13 @@ export const TimesheetsPage: React.FC = () => {
               <StatCard
                 label="Submitted today"
                 value={`${summary.submittedProfiles} / ${summary.activeProfiles}`}
-                detail="Active Telegram profiles"
+                detail="People with reminders on"
                 icon={UserCheck}
               />
               <StatCard
                 label="Missing today"
                 value={summary.missingProfiles.length}
-                detail="Active profiles pending"
+                detail="With reminders on"
                 icon={AlertTriangle}
               />
             </>
@@ -552,8 +516,8 @@ export const TimesheetsPage: React.FC = () => {
             <Card>
             <EmptyState
               icon={Users}
-              title="No Telegram profiles registered yet"
-              description="Ask employees to message /start to your Telegram bot to register."
+              title="Nobody has enabled Telegram yet"
+              description="Employees turn it on for themselves in Settings > Telegram."
             />
             </Card>
           ) : (
@@ -580,22 +544,17 @@ export const TimesheetsPage: React.FC = () => {
                       </td>
                       <td className={table.td}>{p.telegramId}</td>
                       <td className={table.td}>
-                        {employeeSelect(p, 'w-56')}
+                        {p.linkedEmployeeName || 'Not linked'}
                       </td>
                       <td className={table.td}>
-                        <Badge tone={p.isActive ? 'success' : 'danger'}>
-                          {p.isActive ? 'Active' : 'Inactive'}
-                        </Badge>
+                        <Badge tone={p.isActive ? 'success' : 'neutral'}>{p.isActive ? 'On' : 'Off'}</Badge>
                       </td>
                       <td className={table.td}>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          icon={p.isActive ? UserX : UserCheck}
-                          onClick={() => handleToggleProfile(p)}
-                        >
-                          {p.isActive ? 'Deactivate' : 'Approve'}
-                        </Button>
+                        {p.isActive && (
+                          <Button size="sm" icon={UserX} onClick={() => handleDisconnectProfile(p)}>
+                            Turn off
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -614,12 +573,14 @@ export const TimesheetsPage: React.FC = () => {
                           {p.isAdmin ? ' · Bot admin' : ''}
                         </p>
                       </div>
-                      <Badge tone={p.isActive ? 'success' : 'danger'}>{p.isActive ? 'Active' : 'Inactive'}</Badge>
+                      <Badge tone={p.isActive ? 'success' : 'neutral'}>{p.isActive ? 'On' : 'Off'}</Badge>
                     </div>
-                    {employeeSelect(p, 'w-full')}
-                    <Button fullWidth icon={p.isActive ? UserX : UserCheck} onClick={() => handleToggleProfile(p)}>
-                      {p.isActive ? 'Deactivate' : 'Approve'}
-                    </Button>
+                    <p className="text-sm text-fg-muted">{p.linkedEmployeeName || 'Not linked'}</p>
+                    {p.isActive && (
+                      <Button fullWidth icon={UserX} onClick={() => handleDisconnectProfile(p)}>
+                        Turn off
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>

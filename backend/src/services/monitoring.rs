@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use reqwest::tls::TlsInfo;
 use sqlx::PgPool;
-use teloxide::prelude::*;
 use tokio::net::TcpStream;
 use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
-use crate::config::AppConfig;
+use super::telegram::{self, Purpose};
+use crate::error::AppError;
 use crate::models::{MonitorServer, MonitorService, MonitorServiceDto, MonitorSettings};
 use crate::state::AppState;
 
@@ -311,29 +311,23 @@ impl Incident {
     }
 }
 
-/// Sends `text` to every TimeBot admin. Succeeds if at least one receives it.
-pub async fn send_alert(config: &AppConfig, text: &str) -> Result<(), String> {
-    let token = config
-        .timebot_telegram_token
-        .as_deref()
-        .ok_or("TIMEBOT_TELEGRAM_TOKEN is not set")?;
-    let bot = Bot::new(token);
+/// Sends `text` to everyone connected to the alerts. Succeeds if at least one receives it.
+pub async fn send_alert(state: &AppState, text: &str) -> Result<(), AppError> {
+    let bot = telegram::bot_for(state, Purpose::Monitoring).await?;
     let text: String = text.chars().take(MAX_MESSAGE_CHARS).collect();
-    let mut last_error = "TIMEBOT_ADMIN_CHAT_IDS is empty".to_string();
+    let mut last_error =
+        "Nobody has connected Telegram for monitoring alerts yet (Settings > Telegram).".to_string();
     let mut delivered = false;
-    for &chat_id in &config.timebot_admin_chat_ids {
-        match bot.send_message(ChatId(chat_id), &text).await {
-            Ok(_) => delivered = true,
-            Err(e) => {
-                tracing::warn!(chat_id, error = %e, "Failed to send monitoring alert");
-                last_error = e.to_string();
-            }
+    for chat_id in telegram::alert_recipients(&state.pool, &state.config).await? {
+        match telegram::deliver(&bot, &state.pool, Purpose::Monitoring, chat_id, &text).await {
+            Ok(()) => delivered = true,
+            Err(e) => last_error = e,
         }
     }
     if delivered {
         Ok(())
     } else {
-        Err(last_error)
+        Err(AppError::BadRequest(last_error))
     }
 }
 
@@ -364,7 +358,7 @@ async fn announce(
         }
     }
     if !lines.is_empty()
-        && send_alert(&state.config, &lines.join("\n\n"))
+        && send_alert(state, &lines.join("\n\n"))
             .await
             .is_err()
     {

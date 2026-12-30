@@ -7,6 +7,7 @@ pub mod inventory_routes;
 pub mod misc_routes;
 pub mod monitoring_routes;
 pub mod project_routes;
+pub mod telegram_routes;
 pub mod timesheet_routes;
 
 use std::time::Duration;
@@ -35,6 +36,7 @@ pub fn create_api_router(state: AppState) -> Router {
         .merge(employee_routes::router())
         .merge(timesheet_routes::router())
         .merge(monitoring_routes::router())
+        .merge(telegram_routes::router())
         .merge(misc_routes::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth));
 

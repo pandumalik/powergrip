@@ -1,10 +1,12 @@
 import React, { useMemo } from 'react';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import type { AccessGrant, Department, Employee, InventoryItem, Project } from '@/types';
-import { Edit3, UserX, FolderKanban, Server, Calendar, KeyRound } from 'lucide-react';
+import { Edit3, UserX, FolderKanban, Server, Calendar, KeyRound, Trash2 } from 'lucide-react';
 import { Badge, Button, Modal, humanize } from '@/components/ui';
 import { accessLevelTone, grantValidity } from '@/components/access/grantUtils';
+import { EmailLink } from './EmailLink';
 import { EmployeeAvatar } from './EmployeeAvatar';
+import { RoleBadge } from './RoleBadge';
 
 interface EmployeeDetailsModalProps {
   employee: Employee;
@@ -18,6 +20,7 @@ interface EmployeeDetailsModalProps {
   onClose: () => void;
   onEdit: (employee: Employee) => void;
   onOffboard: (employee: Employee) => void;
+  onDelete: (employee: Employee) => void;
 }
 
 /** Employee profile with assigned projects and privileged access grants. */
@@ -33,6 +36,7 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
   onClose,
   onEdit,
   onOffboard,
+  onDelete,
 }) => {
   const employeeProjects = useMemo(
     () =>
@@ -63,7 +67,7 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
       footer={
         <>
           {canEdit && (
-            <Button variant="secondary" icon={Edit3} onClick={() => onEdit(employee)} className="sm:mr-auto">
+            <Button variant="secondary" icon={Edit3} onClick={() => onEdit(employee)} className="max-sm:order-last sm:mr-auto">
               Edit profile
             </Button>
           )}
@@ -72,7 +76,12 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
               Offboard
             </Button>
           )}
-          <Button variant="secondary" onClick={onClose}>
+          {canOffboard && (
+            <Button variant="danger-ghost" icon={Trash2} onClick={() => onDelete(employee)} className="max-sm:order-first">
+              Delete
+            </Button>
+          )}
+          <Button variant="secondary" onClick={onClose} className="max-sm:hidden">
             Close
           </Button>
         </>
@@ -83,6 +92,7 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
           <EmployeeAvatar employee={employee} size="lg" />
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <Badge mono>{employee.employeeNumber}</Badge>
+            <RoleBadge employee={employee} />
             <StatusBadge status={employee.employmentStatus} />
           </div>
         </div>
@@ -90,7 +100,9 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
           <div className="min-w-0 space-y-1">
             <dt className="text-xs font-medium text-fg-subtle">Email</dt>
-            <dd className="font-mono text-fg break-all">{employee.email}</dd>
+            <dd>
+              <EmailLink email={employee.email} />
+            </dd>
           </div>
           <div className="min-w-0 space-y-1">
             <dt className="text-xs font-medium text-fg-subtle">Reporting line</dt>

@@ -3,8 +3,6 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::patch::Patch;
-
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct TelegramProfile {
@@ -73,13 +71,4 @@ pub struct CreateTimesheetEntryDto {
     pub activity: String,
     pub duration_raw: String,
     pub status: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateTelegramProfileDto {
-    pub is_active: Option<bool>,
-    pub full_name: Option<String>,
-    #[serde(default)]
-    pub employee_id: Patch<Uuid>,
 }

@@ -6,9 +6,11 @@ import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { EmployeeDetailsModal } from '@/components/employees/EmployeeDetailsModal';
 import { EditEmployeeModal } from '@/components/employees/EditEmployeeModal';
+import { EmailLink } from '@/components/employees/EmailLink';
 import { EmployeeAvatar } from '@/components/employees/EmployeeAvatar';
+import { RoleBadge } from '@/components/employees/RoleBadge';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { useOrgData } from '@/hooks/useOrgData';
-import { normalizeRole } from '@/utils/permissions';
 import {
   Alert,
   Badge,
@@ -29,25 +31,10 @@ import {
 import {
   Users,
   Search,
+  Building,
   ChevronLeft,
   ChevronRight,
-  UserX,
-  Mail,
-  Building,
-  ShieldCheck,
-  Trash2,
 } from 'lucide-react';
-
-function roleTierForEmployee(emp: Employee): { label: string; tone: 'accent' | 'info' | 'primary' } {
-  switch (normalizeRole(emp.metadata?.role)) {
-    case 'Admin':
-      return { label: 'Admin (L1)', tone: 'primary' };
-    case 'Manager':
-      return { label: 'Manager (L2)', tone: 'info' };
-    default:
-      return { label: 'Employee (L3)', tone: 'accent' };
-  }
-}
 
 export const OrgHierarchyPage: React.FC = () => {
   const { permissions } = useAuth();
@@ -80,12 +67,6 @@ export const OrgHierarchyPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  const formatDisplayName = (firstName: string, lastName: string) => {
-    const full = `${firstName || ''} ${lastName || ''}`.trim();
-    if (full.length > 20 && firstName) return firstName;
-    return full || 'Unnamed';
-  };
 
   // Filter employees based on search, department, and status
   const filteredEmployees = useMemo(() => {
@@ -148,14 +129,12 @@ export const OrgHierarchyPage: React.FC = () => {
     await reload();
   };
 
-  const handleOffboardClick = (emp: Employee, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const handleOffboardClick = (emp: Employee) => {
     setOffboardTarget(emp);
     setOffboardError(null);
   };
 
-  const handleDeleteClick = (emp: Employee, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const handleDeleteClick = (emp: Employee) => {
     setDeleteTarget(emp);
     setDeleteError(null);
   };
@@ -366,23 +345,19 @@ export const OrgHierarchyPage: React.FC = () => {
                     </th>
                   )}
                   <th className={table.th}>Employee</th>
-                  <th className={table.th}>Role & hierarchy</th>
-                  <th className={cn(table.th, 'hidden lg:table-cell')}>Email</th>
-                  <th className={cn(table.th, 'hidden md:table-cell')}>Department</th>
-                  {canManage && (
-                    <th className={cn(table.th, 'text-right')}>
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  )}
+                  <th className={table.th}>Role</th>
+                  <th className={table.th}>Department</th>
+                  <th className={table.th}>Status</th>
+                  <th className={cn(table.th, 'w-10')}>
+                    <span className="sr-only">Details</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {paginatedEmployees.map((emp) => {
                   const dept = departments.find((d) => d.id === emp.departmentId);
-                  const displayName = formatDisplayName(emp.firstName, emp.lastName);
                   const fullName = `${emp.firstName} ${emp.lastName}`.trim();
                   const isSelected = activeSelectedIds.includes(emp.id);
-                  const tier = roleTierForEmployee(emp);
 
                   return (
                     <tr
@@ -400,90 +375,43 @@ export const OrgHierarchyPage: React.FC = () => {
                         </td>
                       )}
 
-                      <td className={cn(table.td, 'min-w-[200px]')}>
+                      <td className={cn(table.td, 'w-2/5 max-w-0')}>
                         <div className="flex items-center gap-3">
                           <EmployeeAvatar employee={emp} size="sm" />
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedEmployeeDetails(emp);
-                                }}
-                                title={fullName}
-                                className="text-left text-sm font-medium text-fg hover:text-primary-fg truncate cursor-pointer"
-                              >
-                                {displayName}
-                              </button>
-                              <Badge mono className="h-5 px-1.5">
-                                {emp.employeeNumber}
-                              </Badge>
-                            </div>
-                            <span className="block text-xs text-fg-subtle mt-0.5">Joined {emp.joinDate}</span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedEmployeeDetails(emp);
+                              }}
+                              title={fullName}
+                              className="block max-w-full text-left text-sm font-medium text-fg hover:text-primary-fg truncate cursor-pointer"
+                            >
+                              {fullName}
+                            </button>
+                            <EmailLink email={emp.email} className="text-xs" />
                           </div>
                         </div>
                       </td>
 
-                      <td className={cn(table.td, 'min-w-[200px]')}>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm text-fg truncate max-w-[160px]" title={emp.jobTitle}>
-                            {emp.jobTitle}
-                          </span>
-                          <Badge tone={tier.tone} className="h-5 px-1.5">
-                            {tier.label}
-                          </Badge>
-                        </div>
-                        <p
-                          className="text-xs font-mono text-fg-subtle truncate max-w-[220px] mt-0.5"
-                          title={emp.hierarchyPath}
-                        >
-                          {emp.hierarchyPath || emp.employeeNumber}
-                        </p>
+                      <td className={table.td}>
+                        <RoleBadge employee={emp} />
                       </td>
 
-                      <td className={cn(table.td, 'hidden lg:table-cell max-w-[15rem]')}>
-                        <span className="font-mono text-xs text-fg-muted flex items-center gap-1.5 truncate">
-                          <Mail className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden />
-                          <span className="truncate">{emp.email}</span>
-                        </span>
-                        <span className="text-xs text-fg-subtle flex items-center gap-1 mt-0.5">
-                          <ShieldCheck className="w-3 h-3 text-success shrink-0" aria-hidden />
-                          Corporate identity
+                      <td className={table.td}>
+                        <span className="line-clamp-2" title={dept?.name}>
+                          {dept?.name || '—'}
                         </span>
                       </td>
 
-                      <td className={cn(table.td, 'hidden md:table-cell max-w-[10rem]')}>
-                        <span className="flex items-center gap-1.5 text-sm text-fg-muted" title={dept?.name}>
-                          <Building className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden />
-                          <span className="truncate">{dept?.name || 'Unassigned'}</span>
-                        </span>
+                      <td className={table.td}>
+                        {emp.employmentStatus !== 'ACTIVE' && <StatusBadge status={emp.employmentStatus} />}
                       </td>
 
-                      {canManage && (
-                        <td className={cn(table.td, 'text-right')} onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1">
-                            {emp.employmentStatus === 'ACTIVE' && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                icon={UserX}
-                                onClick={(e) => handleOffboardClick(emp, e)}
-                                title={`Offboard ${fullName}`}
-                              >
-                                Offboard
-                              </Button>
-                            )}
-                            <IconButton
-                              icon={Trash2}
-                              label={`Delete ${fullName}`}
-                              variant="danger-ghost"
-                              size="sm"
-                              onClick={(e) => handleDeleteClick(emp, e)}
-                            />
-                          </div>
-                        </td>
-                      )}
+                      <td className={cn(table.td, 'pl-0')}>
+                        <ChevronRight className="w-4 h-4 text-fg-subtle" aria-hidden />
+                      </td>
                     </tr>
                   );
                 })}
@@ -496,51 +424,41 @@ export const OrgHierarchyPage: React.FC = () => {
                 const dept = departments.find((d) => d.id === emp.departmentId);
                 const fullName = `${emp.firstName} ${emp.lastName}`.trim();
                 const isSelected = activeSelectedIds.includes(emp.id);
-                const tier = roleTierForEmployee(emp);
                 return (
-                  <li key={emp.id} className={cn('p-4', isSelected && 'bg-brand-500/5')}>
-                    <div className="flex items-start gap-3">
-                      {canManage && (
+                  <li
+                    key={emp.id}
+                    onClick={() => setSelectedEmployeeDetails(emp)}
+                    className={cn('p-4 pb-2 flex items-start gap-3 cursor-pointer', isSelected && 'bg-brand-500/5')}
+                  >
+                    {canManage && (
+                      <span className="mt-1 leading-none" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           aria-label={`Select ${fullName}`}
                           checked={isSelected}
                           onChange={() => handleToggleSelect(emp.id)}
-                          className="mt-1"
                         />
-                      )}
-                      <EmployeeAvatar employee={emp} size="sm" />
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEmployeeDetails(emp)}
-                        className="flex-1 min-w-0 text-left cursor-pointer"
-                      >
-                        <span className="block text-sm font-medium text-fg break-words">{fullName}</span>
-                        <span className="block text-xs text-fg-muted break-words">
-                          {emp.jobTitle} · {dept?.name || 'Unassigned'}
+                      </span>
+                    )}
+                    <EmployeeAvatar employee={emp} size="sm" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedEmployeeDetails(emp);
+                          }}
+                          className="min-w-0 text-left cursor-pointer"
+                        >
+                          <span className="block text-sm font-medium text-fg break-words">{fullName}</span>
+                          <span className="block text-xs text-fg-muted break-words">{dept?.name || 'No department'}</span>
+                        </button>
+                        <span className="flex flex-wrap justify-end gap-1.5 shrink-0 max-w-[50%]">
+                          {emp.employmentStatus !== 'ACTIVE' && <StatusBadge status={emp.employmentStatus} />}
+                          <RoleBadge employee={emp} />
                         </span>
-                        <span className="block text-xs font-mono text-fg-subtle break-all mt-0.5">{emp.email}</span>
-                      </button>
-                    </div>
-                    <div className="mt-2 flex items-center gap-1">
-                      <Badge tone={tier.tone} className="mr-auto">
-                        {tier.label}
-                      </Badge>
-                      {canManage && (
-                        <>
-                          {emp.employmentStatus === 'ACTIVE' && (
-                            <Button icon={UserX} onClick={(e) => handleOffboardClick(emp, e)}>
-                              Offboard
-                            </Button>
-                          )}
-                          <IconButton
-                            icon={Trash2}
-                            label={`Delete ${fullName}`}
-                            variant="danger-ghost"
-                            onClick={(e) => handleDeleteClick(emp, e)}
-                            className="-mr-2"
-                          />
-                        </>
-                      )}
+                      </div>
+                      <EmailLink email={emp.email} className="text-xs" />
                     </div>
                   </li>
                 );
@@ -623,6 +541,10 @@ export const OrgHierarchyPage: React.FC = () => {
           onOffboard={(emp) => {
             setSelectedEmployeeDetails(null);
             handleOffboardClick(emp);
+          }}
+          onDelete={(emp) => {
+            setSelectedEmployeeDetails(null);
+            handleDeleteClick(emp);
           }}
         />
       )}

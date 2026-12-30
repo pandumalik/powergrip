@@ -2,20 +2,19 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderValue, StatusCode},
     response::Response,
-    routing::{delete, get, patch, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use teloxide::Bot;
 
 use crate::auth::{CurrentUser, ADMIN_MANAGER};
 use crate::error::AppError;
 use crate::models::{
     CreateTimesheetEntryDto, TelegramProfile, TimesheetEntry, TimesheetFilter, TimesheetSummary,
-    UpdateTelegramProfileDto,
 };
+use crate::services::telegram::{self, Purpose};
 use crate::services::{timebot, timesheet_excel, timesheet_parser};
 use crate::state::AppState;
 
@@ -26,7 +25,7 @@ pub fn router() -> Router<AppState> {
         .route("/timesheets/export.xlsx", get(export_excel))
         .route("/timesheets/:id", delete(delete_entry))
         .route("/timesheets/profiles", get(list_profiles))
-        .route("/timesheets/profiles/:telegram_id", patch(update_profile))
+        .route("/timesheets/profiles/:telegram_id", delete(disconnect_profile))
         .route("/timesheets/actions/blast/:kind", post(trigger_blast))
         .route("/timesheets/actions/recap", post(trigger_recap))
 }
@@ -80,7 +79,10 @@ async fn get_summary(
     Ok(Json(TimesheetSummary {
         date: date_str,
         timezone: state.config.timebot_timezone.to_string(),
-        bot_enabled: state.config.timebot_telegram_token.is_some(),
+        bot_enabled: telegram::load_bots(&state)
+            .await?
+            .token(Purpose::Timesheet)
+            .is_some(),
         total_entries: entries.len(),
         total_minutes,
         active_profiles,
@@ -163,23 +165,18 @@ async fn list_profiles(
     Ok(Json(profiles))
 }
 
-async fn update_profile(
+/// Turns the reminders off for someone. Only they can turn them on again, from Settings.
+async fn disconnect_profile(
     State(state): State<AppState>,
     user: CurrentUser,
     Path(telegram_id): Path<i64>,
-    Json(dto): Json<UpdateTelegramProfileDto>,
-) -> Result<Json<TelegramProfile>, AppError> {
+) -> Result<StatusCode, AppError> {
     user.require(ADMIN_MANAGER)?;
-    let updated = timebot::update_profile(
-        &state.pool,
-        telegram_id,
-        dto.is_active,
-        dto.full_name.as_deref(),
-        &dto.employee_id,
-    )
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("Telegram profile {telegram_id} not found.")))?;
-    Ok(Json(updated))
+    if telegram::disconnect_account(&state.pool, telegram_id, Purpose::Timesheet).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(AppError::NotFound("This Telegram account is not connected.".into()))
+    }
 }
 
 async fn export_excel(
@@ -261,12 +258,7 @@ async fn trigger_blast(
     Path(kind): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     user.require(ADMIN_MANAGER)?;
-    let token = state.config.timebot_telegram_token.as_deref().ok_or_else(|| {
-        AppError::ServiceUnavailable(
-            "Telegram bot is not configured (set TIMEBOT_TELEGRAM_TOKEN).".into(),
-        )
-    })?;
-    let bot = Bot::new(token);
+    let bot = telegram::bot_for(&state, Purpose::Timesheet).await?;
 
     let report = match kind.to_ascii_lowercase().as_str() {
         "morning" => timebot::send_morning_blast(&bot, &state.pool, &state.config)
@@ -294,12 +286,7 @@ async fn trigger_recap(
     user: CurrentUser,
 ) -> Result<Json<Value>, AppError> {
     user.require(ADMIN_MANAGER)?;
-    let token = state.config.timebot_telegram_token.as_deref().ok_or_else(|| {
-        AppError::ServiceUnavailable(
-            "Telegram bot is not configured (set TIMEBOT_TELEGRAM_TOKEN).".into(),
-        )
-    })?;
-    let bot = Bot::new(token);
+    let bot = telegram::bot_for(&state, Purpose::Timesheet).await?;
 
     let report = timebot::send_eod_recap(&bot, &state.pool, &state.config)
         .await

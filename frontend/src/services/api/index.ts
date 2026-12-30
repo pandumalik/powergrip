@@ -7,6 +7,7 @@ import { accessApi } from './access';
 import { employeesApi } from './employees';
 import { timesheetsApi } from './timesheets';
 import { monitoringApi } from './monitoring';
+import { telegramApi } from './telegram';
 import { miscApi } from './misc';
 
 /**
@@ -24,11 +25,12 @@ export const api = {
   ...employeesApi,
   ...timesheetsApi,
   ...monitoringApi,
+  ...telegramApi,
   ...miscApi,
 };
 
 export type { DeleteResult, BulkDeleteResult } from './types';
-export type { AuthConfig, GoogleLoginPayload } from './auth';
+export type { AuthConfig, GoogleLoginPayload, ProfileUpdate } from './auth';
 export type { DiscoveredResource, DiscoverCloudResult, BulkImportItem } from './inventories';
 export type { CreateCloudCredentialInput, GcpLocalProject, GcpLocalSyncResult } from './cloudCredentials';
 export type { RequestAccessInput, AccessGrantUpdate } from './access';
@@ -38,7 +40,7 @@ export type {
   TimesheetSummary,
   TimesheetFilterParams,
   CreateTimesheetEntryInput,
-  UpdateTelegramProfileInput,
 } from './timesheets';
 export type { MonitorServer, MonitorService, MonitorSettings, MonitorState } from './monitoring';
+export type { BotPurpose, TelegramBot, TelegramBots, TelegramConnection } from './telegram';
 export { ApiError, errorMessage, isAbortError } from '../http';

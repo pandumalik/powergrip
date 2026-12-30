@@ -9,6 +9,7 @@ PowerGrip is an internal tool for a managed service provider (MSP) that runs inf
 - **Access:** just-in-time access requests to an asset, approved by someone else, time-limited, and fully audited.
 - **Timesheets:** daily work logs from the web page or the TimeBot Telegram bot (see [context/timebot.md](context/timebot.md)).
 - **Monitoring:** whether deployed services are up (PulseOps).
+- **Telegram:** an Admin adds bots in Settings > Telegram and picks one for timesheets and one for monitoring (or the same); each user then enables their own private messages there.
 - **Personal settings:** theme, menu order, colors and company details are saved per user in `user_preferences`, on top of the defaults in `frontend/public/app.config.json`.
 
 The question it answers: *who can access which asset, why, and until when?*
@@ -84,7 +85,7 @@ Register a server by IP address or hostname, then add its services by port. The 
 - A service is checked before it is saved, so start it first. Renaming a service that is down still works.
 - Certificates are flagged 14 days before they expire. Their name and issuer are not verified, because internal certificates are often self-signed.
 - Only the latest result is kept; there is no history.
-- **Alerts** go to the TimeBot admins on Telegram (`TIMEBOT_TELEGRAM_TOKEN`, `TIMEBOT_ADMIN_CHAT_IDS`). They are off until enabled in Monitoring > Settings, which sends a test message. A service is announced after 2 failed checks in a row and again when it recovers. After a backend restart, services that are still down are announced again.
+- **Alerts** go privately to the Admins and Managers who enabled them in Settings > Telegram, plus `TIMEBOT_ADMIN_CHAT_IDS`. They are off until enabled in Monitoring > Settings, which sends a test message. A service is announced after 2 failed checks in a row and again when it recovers. After a backend restart, services that are still down are announced again.
 
 ## Getting started
 

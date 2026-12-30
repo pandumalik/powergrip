@@ -120,7 +120,7 @@ export const MonitoringPage: React.FC = () => {
       <PageHeader
         title="Monitoring"
         description="PulseOps: shows whether deployed services are up."
-        meta={state && <Badge tone={state.settings.alertsEnabled ? 'success' : 'neutral'}>{state.settings.alertsEnabled ? 'Alerts on' : 'Alerts off'}</Badge>}
+        meta={state && (state.settings.alertsEnabled && !state.alertsAvailable ? <Badge tone="warning">Alerts on, nobody connected</Badge> : <Badge tone={state.settings.alertsEnabled ? 'success' : 'neutral'}>{state.settings.alertsEnabled ? 'Alerts on' : 'Alerts off'}</Badge>)}
         actions={
           canEdit &&
           state && (
