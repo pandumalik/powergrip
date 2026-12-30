@@ -1,20 +1,10 @@
--- =============================================================================
--- V-CAMS (Vendor-Client Asset Management System)
--- PostgreSQL 17 Database Initialization Script
--- =============================================================================
-
--- 1. Create Keycloak Dedicated Schema (for co-located Keycloak instance)
 CREATE SCHEMA IF NOT EXISTS keycloak;
 
--- 2. Enable Required PostgreSQL 17 Extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE EXTENSION IF NOT EXISTS "ltree";
 CREATE EXTENSION IF NOT EXISTS "btree_gist";
 
--- =============================================================================
--- 3. Enumerated Types (ENUMs)
--- =============================================================================
 DO $$ BEGIN CREATE TYPE client_status_enum AS ENUM ('ACTIVE', 'INACTIVE', 'PROSPECT', 'SUSPENDED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE contract_type_enum AS ENUM ('MANAGED_SERVICE', 'FIXED_PROJECT', 'TIME_AND_MATERIALS', 'CONSULTING', 'SLA_SUPPORT'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE contract_status_enum AS ENUM ('DRAFT', 'ACTIVE', 'EXPIRED', 'TERMINATED', 'RENEWAL_PENDING'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
@@ -23,7 +13,6 @@ DO $$ BEGIN CREATE TYPE project_status_enum AS ENUM ('INITIATION', 'PLANNING', '
 DO $$ BEGIN CREATE TYPE project_role_enum AS ENUM ('PROJECT_MANAGER', 'LEAD_ARCHITECT', 'SENIOR_SRE', 'DEVOPS_ENGINEER', 'SECURITY_ANALYST', 'QA_ENGINEER'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE employment_status_enum AS ENUM ('ACTIVE', 'PROBATION', 'ON_LEAVE', 'TERMINATED', 'RESIGNED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- Unified Inventory ENUMs
 DO $$ BEGIN CREATE TYPE asset_scope_enum AS ENUM ('INTERNAL', 'CLIENT'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE asset_type_enum AS ENUM (
     'VIRTUAL_MACHINE', 
@@ -39,14 +28,10 @@ DO $$ BEGIN CREATE TYPE environment_enum AS ENUM ('PROD', 'STAGING', 'DEV', 'QA'
 DO $$ BEGIN CREATE TYPE asset_status_enum AS ENUM ('ACTIVE', 'MAINTENANCE', 'PROVISIONING', 'DECOMMISSIONED', 'ISOLATED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE cloud_provider_enum AS ENUM ('AWS', 'GCP', 'ALI_CLOUD', 'DIGITAL_OCEAN', 'AZURE', 'ON_PREMISE', 'HYBRID'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- Unified Access Management ENUMs
 DO $$ BEGIN CREATE TYPE access_level_enum AS ENUM ('READ_ONLY', 'OPERATOR', 'READ_WRITE', 'ADMIN', 'ROOT_SUPERADMIN'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE access_grant_type_enum AS ENUM ('PERMANENT', 'TEMPORARY_TIMED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE access_status_enum AS ENUM ('PENDING', 'ENDORSED', 'ACTIVE', 'REJECTED', 'EXPIRED', 'REVOKED', 'CANCELLED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- =============================================================================
--- 4. Utility Trigger Function for updated_at
--- =============================================================================
 CREATE OR REPLACE FUNCTION trigger_set_timestamp()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -55,9 +40,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- =============================================================================
--- 5. Clients Table (Unified with Address, Country & Timezone)
--- =============================================================================
 CREATE TABLE IF NOT EXISTS clients (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     code VARCHAR(50) UNIQUE NOT NULL,
@@ -75,9 +57,6 @@ CREATE TABLE IF NOT EXISTS clients (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- =============================================================================
--- 6. Contracts Table
--- =============================================================================
 CREATE TABLE IF NOT EXISTS contracts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     client_id UUID NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
@@ -96,9 +75,6 @@ CREATE TABLE IF NOT EXISTS contracts (
     CONSTRAINT check_contract_dates CHECK (end_date >= start_date)
 );
 
--- =============================================================================
--- 7. Departments & Hierarchical Employee Schema (ltree + Keycloak User Mapping)
--- =============================================================================
 CREATE TABLE IF NOT EXISTS departments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     parent_id UUID REFERENCES departments(id) ON DELETE SET NULL,
@@ -132,9 +108,6 @@ CREATE TABLE IF NOT EXISTS employees (
 ALTER TABLE departments 
 ADD COLUMN IF NOT EXISTS head_of_department_id UUID REFERENCES employees(id) ON DELETE SET NULL;
 
--- =============================================================================
--- 8. Projects Table (with Embedded assigned_members JSONB)
--- =============================================================================
 CREATE TABLE IF NOT EXISTS projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     client_id UUID NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
@@ -154,9 +127,6 @@ CREATE TABLE IF NOT EXISTS projects (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- =============================================================================
--- 9. Unified Inventories Table (Single CMDB Table for All Assets)
--- =============================================================================
 CREATE TABLE IF NOT EXISTS inventories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     client_id UUID REFERENCES clients(id) ON DELETE SET NULL, -- NULL = Internal Company Asset
@@ -177,9 +147,7 @@ CREATE TABLE IF NOT EXISTS inventories (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- =============================================================================
--- 10. Unified Access Grants Table (Lifecycle: Request -> Active -> Revoked)
--- =============================================================================
+-- Lifecycle: Request -> Active -> Revoked
 CREATE TABLE IF NOT EXISTS access_grants (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     employee_id UUID NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
@@ -216,9 +184,6 @@ CREATE TABLE IF NOT EXISTS access_audit_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- =============================================================================
--- 10.1 MISC Store Table (Dynamic taxonomy, key-value pairs)
--- =============================================================================
 CREATE TABLE IF NOT EXISTS misc (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     key VARCHAR(128) NOT NULL UNIQUE,
@@ -228,9 +193,6 @@ CREATE TABLE IF NOT EXISTS misc (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- =============================================================================
--- 10.2 Cloud Credentials & Service Account Key Blob Store
--- =============================================================================
 CREATE TABLE IF NOT EXISTS cloud_credentials (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(255) NOT NULL,
@@ -248,9 +210,6 @@ CREATE TABLE IF NOT EXISTS cloud_credentials (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- =============================================================================
--- 10.3 Inventory Historical Change Audit Logs / Drift Tracker
--- =============================================================================
 CREATE TABLE IF NOT EXISTS inventory_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     inventory_id UUID NOT NULL REFERENCES inventories(id) ON DELETE CASCADE,
@@ -263,9 +222,6 @@ CREATE TABLE IF NOT EXISTS inventory_history (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- =============================================================================
--- 11. Performance Indexes (B-Tree, GIN, GiST)
--- =============================================================================
 CREATE INDEX IF NOT EXISTS idx_cloud_credentials_provider_active ON cloud_credentials(provider, is_active);
 CREATE INDEX IF NOT EXISTS idx_cloud_credentials_client ON cloud_credentials(client_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_history_inventory ON inventory_history(inventory_id, created_at DESC);
@@ -278,14 +234,12 @@ CREATE INDEX IF NOT EXISTS idx_projects_manager ON projects(project_manager_id);
 CREATE INDEX IF NOT EXISTS idx_projects_members_gin ON projects USING GIN (assigned_members);
 CREATE INDEX IF NOT EXISTS idx_projects_tags_gin ON projects USING GIN (tags);
 
--- Hierarchical Tree GIST Index & Keycloak User Index
 CREATE INDEX IF NOT EXISTS idx_employees_hierarchy_gist ON employees USING GIST (hierarchy_path);
 CREATE INDEX IF NOT EXISTS idx_employees_user_id ON employees(user_id);
 CREATE INDEX IF NOT EXISTS idx_employees_manager ON employees(manager_id);
 CREATE INDEX IF NOT EXISTS idx_employees_department ON employees(department_id);
 CREATE INDEX IF NOT EXISTS idx_employees_status ON employees(employment_status);
 
--- Unified Inventories Indexes
 CREATE INDEX IF NOT EXISTS idx_inventories_scope_type ON inventories(asset_scope, asset_type, status);
 CREATE INDEX IF NOT EXISTS idx_inventories_client_project ON inventories(client_id, project_id);
 CREATE INDEX IF NOT EXISTS idx_inventories_provider ON inventories(provider);
@@ -294,16 +248,12 @@ CREATE INDEX IF NOT EXISTS idx_inventories_specs_gin ON inventories USING GIN (s
 CREATE INDEX IF NOT EXISTS idx_inventories_conn_gin ON inventories USING GIN (connection_info);
 CREATE INDEX IF NOT EXISTS idx_inventories_tags_gin ON inventories USING GIN (tags);
 
--- Unified Access Management Indexes
 CREATE INDEX IF NOT EXISTS idx_access_grants_status_emp ON access_grants(status, employee_id);
 CREATE INDEX IF NOT EXISTS idx_access_grants_active ON access_grants(employee_id, inventory_id, status) WHERE status = 'ACTIVE';
 CREATE INDEX IF NOT EXISTS idx_access_grants_pending ON access_grants(status, requested_start_time) WHERE status = 'PENDING';
 CREATE INDEX IF NOT EXISTS idx_access_grants_expiry ON access_grants(valid_until) WHERE status = 'ACTIVE' AND valid_until IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_access_audit_emp_inv ON access_audit_logs(employee_id, inventory_id, created_at DESC);
 
--- =============================================================================
--- 12. Apply Trigger Functions
--- =============================================================================
 DROP TRIGGER IF EXISTS trg_clients_updated ON clients;
 CREATE TRIGGER trg_clients_updated BEFORE UPDATE ON clients FOR EACH ROW EXECUTE FUNCTION trigger_set_timestamp();
 
@@ -325,9 +275,6 @@ CREATE TRIGGER trg_inventories_updated BEFORE UPDATE ON inventories FOR EACH ROW
 DROP TRIGGER IF EXISTS trg_access_grants_updated ON access_grants;
 CREATE TRIGGER trg_access_grants_updated BEFORE UPDATE ON access_grants FOR EACH ROW EXECUTE FUNCTION trigger_set_timestamp();
 
--- =============================================================================
--- 13. Analytical Views
--- =============================================================================
 CREATE OR REPLACE VIEW v_active_access_matrix AS
 SELECT 
     ag.id AS grant_id,
@@ -399,21 +346,3 @@ WITH RECURSIVE org_tree AS (
     WHERE sub.employment_status = 'ACTIVE'
 )
 SELECT * FROM org_tree ORDER BY level, reporting_chain;
-
--- =============================================================================
--- 14. Seed Initial Demonstration Data
--- =============================================================================
-INSERT INTO departments (id, code, name) VALUES 
-('d1111111-1111-1111-1111-111111111111', 'EXEC', 'Executive Management'),
-('d2222222-2222-2222-2222-222222222222', 'CLOUD_OPS', 'Cloud Infrastructure & SRE'),
-('d3333333-3333-3333-3333-333333333333', 'SEC_ENG', 'Security Engineering & Compliance')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO clients (id, code, name, industry, billing_email, country, city, address, timezone) VALUES 
-('a9876543-b123-4567-8901-cdef01234567', 'CLI-FINTECH-ID', 'PT Nusantara Fintech Mandiri', 'Financial Services', 'finance@nusantarafintech.id', 'Indonesia', 'Jakarta Selatan', 'Pacific Century Place Level 21, SCBD', 'Asia/Jakarta'),
-('b9876543-b123-4567-8901-cdef01234568', 'CLI-LOGISTICS-SG', 'Asean Express Logistics Pte Ltd', 'Supply Chain', 'billing@aseanexpress.com', 'Singapore', 'Singapore', '71 Robinson Road #14-01', 'Asia/Singapore')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO contracts (id, client_id, contract_number, title, contract_type, start_date, end_date, sla_level, status, value, currency) VALUES
-('c1234567-8901-2345-6789-012345678901', 'a9876543-b123-4567-8901-cdef01234567', 'CTR-2026-GCP-009', 'Managed Cloud Infrastructure & 24/7 SRE', 'MANAGED_SERVICE', '2026-01-01', '2026-12-31', '99.99% Critical SLA', 'ACTIVE', 180000.00, 'USD')
-ON CONFLICT (id) DO NOTHING;

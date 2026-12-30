@@ -1,11 +1,21 @@
-# ==============================================================================
-# V-CAMS Master .gitignore
-# ==============================================================================
-
 # Dependencies
 node_modules/
 .pnp
 .pnp.js
+
+# Rust & Cargo Build Outputs
+target/
+**/target/
+Cargo.lock.lock
+**/*.rs.bk
+*.pdb
+*.exe
+*.dll
+*.so
+*.dylib
+*.d
+*.rlib
+*.rmeta
 
 # Build Outputs & Bundles
 dist/
@@ -17,16 +27,19 @@ out/
 
 # Environment & Local Secrets
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.*.example
 *.pem
 *.key
 *.crt
-
-# Keep example environment files
-!.env.example
+*.p12
+*.pfx
+*.jks
+*.keystore
+*service-account*.json
+*-credentials.json
+gcloud-*.json
 
 # Docker Local Volumes & Data Mounts
 postgres_data/
@@ -70,3 +83,12 @@ Thumbs.db
 .stylelintcache
 *.tmp
 *.temp
+
+# Local stack runner state (./dev.sh)
+.run/
+
+# Daily timesheet exports (real names and client work)
+backend/exports/
+
+# Local design tool, not part of the app
+ui-ux-pro-max-skill/

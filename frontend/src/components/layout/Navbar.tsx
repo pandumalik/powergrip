@@ -1,60 +1,45 @@
-import React from 'react';
-import { useAuth, DEMO_USERS } from '@/context/AuthContext';
-import { Shield, UserCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { LogOut } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { Avatar, Badge, IconButton, type Tone } from '@/components/ui';
+import { ProfileModal } from './ProfileModal';
 
-export const Navbar: React.FC = () => {
-  const { currentUser, switchUserRole } = useAuth();
+const ROLE_TONE: Record<string, Tone> = { Admin: 'primary', Manager: 'info', Employee: 'neutral' };
+
+interface NavbarProps {
+  title: string;
+  onSignOut: () => void;
+}
+
+export const Navbar: React.FC<NavbarProps> = ({ title, onSignOut }) => {
+  const { currentUser, permissions } = useAuth();
+  const [profileOpen, setProfileOpen] = useState(false);
 
   return (
-    <header className="h-16 border-b border-slate-800/80 bg-[#0B0F17]/80 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-30">
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-slate-400">PostgreSQL 17:</span>
-          <span className="font-semibold text-emerald-400">Connected</span>
-        </div>
+    <header className="glass sticky top-0 z-30 h-14 flex items-center justify-between gap-3 px-4 sm:px-6 border-x-0 border-t-0 lg:top-3 lg:mt-3 lg:mx-8 lg:border lg:rounded-2xl">
+      <p key={title} className="fade-in text-sm font-semibold text-fg truncate">{title}</p>
 
-        <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-          <Shield className="w-3.5 h-3.5 text-blue-400" />
-          <span className="text-slate-400">Keycloak IAM:</span>
-          <span className="font-semibold text-blue-400">powergrip-realm</span>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-4">
-        {/* Role Persona Switcher for Quick Live Testing */}
-        <div className="flex items-center gap-2 text-xs">
-          <span className="text-slate-400 font-medium hidden sm:inline flex items-center gap-1">
-            <UserCheck className="w-3.5 h-3.5 text-brand-400" /> Role Persona:
-          </span>
-          <select
-            value={currentUser.role}
-            onChange={(e) => switchUserRole(e.target.value as any)}
-            className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-500 font-semibold"
+      {currentUser && (
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            title="My profile"
+            aria-haspopup="dialog"
+            onClick={() => setProfileOpen(true)}
+            className="flex items-center gap-2 sm:gap-3 min-w-0 h-10 px-1.5 rounded-lg cursor-pointer hover:bg-surface-2 transition-colors duration-150"
           >
-            {DEMO_USERS.map((u) => (
-              <option key={u.id} value={u.role}>
-                {u.role} ({u.name.split(' ')[0]})
-              </option>
-            ))}
-          </select>
+            <span className="sr-only">My profile:</span>
+            <span className="hidden sm:flex flex-col items-end min-w-0">
+              <span className="text-sm font-medium text-fg leading-tight truncate max-w-[220px]">{currentUser.name}</span>
+              <span className="text-xs text-fg-subtle truncate max-w-[220px]">{currentUser.email}</span>
+            </span>
+            <Badge tone={ROLE_TONE[permissions.role] ?? 'neutral'}>{permissions.role}</Badge>
+            <Avatar name={currentUser.name || currentUser.email} src={currentUser.avatar || null} size="sm" />
+          </button>
+          <IconButton icon={LogOut} label="Sign out" onClick={onSignOut} />
+          {profileOpen && <ProfileModal user={currentUser} onClose={() => setProfileOpen(false)} />}
         </div>
-
-        <div className="h-6 w-[1px] bg-slate-800" />
-
-        {/* User Profile Avatar */}
-        <div className="flex items-center gap-3">
-          <img
-            src={currentUser.avatar}
-            alt={currentUser.name}
-            className="w-8 h-8 rounded-full border border-slate-700 object-cover"
-          />
-          <div className="hidden lg:block text-left">
-            <p className="text-xs font-bold text-white leading-tight">{currentUser.name}</p>
-            <p className="text-[10px] text-slate-400 font-mono">{currentUser.jobTitle}</p>
-          </div>
-        </div>
-      </div>
+      )}
     </header>
   );
 };

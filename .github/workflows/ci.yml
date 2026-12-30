@@ -1,0 +1,171 @@
+name: CI & DevSecOps Checks
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Rust fmt, clippy, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy lints
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+  frontend:
+    name: Frontend (TypeScript, tests, Vite build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+  infra-and-containers:
+    name: Infra, Compose & Container Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Keycloak realm JSON
+        run: python3 -m json.tool additional/keycloak/realm-powergrip.json > /dev/null
+
+      - name: Validate dev.sh syntax and shellcheck
+        run: |
+          bash -n dev.sh
+          shellcheck -S warning dev.sh
+
+      - name: Validate Docker Compose (dev config)
+        env:
+          JWT_SECRET: ci_placeholder_jwt_secret_minimum_32_characters
+          CREDENTIALS_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: docker compose -f additional/docker-compose.yml config -q
+
+      - name: Validate Docker Compose (prod overlay config)
+        env:
+          POSTGRES_PASSWORD: ci_placeholder_postgres_password
+          KEYCLOAK_ADMIN: ci_admin
+          KEYCLOAK_ADMIN_PASSWORD: ci_placeholder_keycloak_password
+          KC_HOSTNAME: https://auth.powergrip.example.com
+          CORS_ORIGINS: https://powergrip.example.com
+          JWT_SECRET: ci_placeholder_jwt_secret_minimum_32_characters
+          CREDENTIALS_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: docker compose -f additional/docker-compose.yml -f additional/docker-compose.prod.yml config -q
+
+      - name: Lint Dockerfiles with Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: backend/Dockerfile
+          failure-threshold: warning
+
+      - name: Lint frontend Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: frontend/Dockerfile
+          failure-threshold: warning
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build frontend container image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          push: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Build backend container image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  security:
+    name: Security Scans (Secrets, IaC & Dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for leaked secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scan Dockerfiles & Compose for misconfigurations (Trivy)
+        # Pinned by commit: this action's tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23).
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          skip-dirs: frontend/node_modules,backend/target
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+      - name: Audit Rust dependencies (cargo-audit)
+        working-directory: backend
+        run: cargo install cargo-audit --locked && cargo audit
+
+      - name: Audit frontend npm dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high

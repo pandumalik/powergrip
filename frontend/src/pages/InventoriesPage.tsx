@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { api } from '@/services/api';
-import { InventoryItem, Client, Project, AssetScope, AssetType, CloudProvider, CloudCredential } from '@/types';
+import React, { useState } from 'react';
+import { api, errorMessage } from '@/services/api';
+import { useAuth } from '@/context/AuthContext';
+import { useInventoryData } from '@/hooks/useInventoryData';
+import type { InventoryItem } from '@/types';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { JsonModal } from '@/components/common/JsonModal';
 import { CloudImportModal } from '@/components/common/CloudImportModal';
@@ -8,127 +10,72 @@ import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { ServiceAccountManagerModal } from '@/components/common/ServiceAccountManagerModal';
 import { InventoryHistoryModal } from '@/components/common/InventoryHistoryModal';
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
+import { CreateInventoryModal } from '@/components/inventory/CreateInventoryModal';
+import { EditInventoryModal } from '@/components/inventory/EditInventoryModal';
+import { assetTypeLabel, providerLabel } from '@/components/inventory/labels';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  IconButton,
+  Input,
+  LoadingState,
+  PageHeader,
+  Select,
+  TableContainer,
+  Toolbar,
+  cn,
+  table,
+} from '@/components/ui';
 import {
   Server,
   Plus,
   Search,
   Code2,
   Globe,
-  Edit3,
-  X,
-  Save,
   Cloud,
   Trash2,
   KeyRound,
   History,
   RefreshCw,
-  Zap,
-  CheckCircle2,
-  Loader2,
   Clock,
 } from 'lucide-react';
 
 export const InventoriesPage: React.FC = () => {
-  const [inventories, setInventories] = useState<InventoryItem[]>([]);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [savedCredentials, setSavedCredentials] = useState<CloudCredential[]>([]);
+  const { permissions } = useAuth();
+  const { inventories, savedCredentials, isLoading, loadError, reload } = useInventoryData(
+    permissions.canSyncCloudCredentials,
+  );
   const [search, setSearch] = useState('');
 
-  // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
-  // Filters
   const [scopeFilter, setScopeFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [providerFilter, setProviderFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
-  // Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCloudImportOpen, setIsCloudImportOpen] = useState(false);
   const [isSaManagerOpen, setIsSaManagerOpen] = useState(false);
   const [historyTargetItem, setHistoryTargetItem] = useState<InventoryItem | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
-  const [selectedJson, setSelectedJson] = useState<{ title: string; data: any } | null>(null);
+  const [selectedJson, setSelectedJson] = useState<{ title: string; data: unknown } | null>(null);
 
-  // Custom Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Fleet Scan State
   const [isFleetScanning, setIsFleetScanning] = useState(false);
   const [fleetNotice, setFleetNotice] = useState<string | null>(null);
-
-  // Form State
-  const [name, setName] = useState('');
-  const [assetTag, setAssetTag] = useState('');
-  const [assetScope, setAssetScope] = useState<AssetScope>('CLIENT');
-  const [assetType, setAssetType] = useState<AssetType>('VIRTUAL_MACHINE');
-  const [provider, setProvider] = useState<CloudProvider>('GCP');
-  const [region, setRegion] = useState('asia-southeast2');
-  const [primaryIp, setPrimaryIp] = useState('10.140.0.10');
-  const [clientId, setClientId] = useState('');
-
-  const resetCreateForm = () => {
-    setName('');
-    setAssetTag('');
-    setAssetScope('CLIENT');
-    setAssetType('VIRTUAL_MACHINE');
-    setProvider('GCP');
-    setRegion('asia-southeast2');
-    setPrimaryIp('10.140.0.10');
-    setClientId(clients[0]?.id || '');
-  };
-
-  const loadData = async () => {
-    api.getInventories().then(setInventories);
-    api.getClients().then(setClients);
-    api.getProjects().then(setProjects);
-    api.getCloudCredentials().then(setSavedCredentials);
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name || !assetTag) return;
-
-    const created = await api.createInventory({
-      name,
-      assetTag,
-      assetScope,
-      assetType,
-      provider,
-      region,
-      primaryIp,
-      clientId: assetScope === 'CLIENT' ? clientId || clients[0]?.id : undefined,
-      specs: { cpu_cores: 8, ram_gb: 32, disk_gb: 200, os: 'Ubuntu 24.04 LTS' },
-      connectionInfo: { ssh_port: 22, bastion_required: true },
-    });
-
-    setInventories((prev) => [created, ...prev]);
-    setIsCreateOpen(false);
-    resetCreateForm();
-    await loadData();
-  };
-
-  const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingItem) return;
-    const updated = await api.updateInventory(editingItem.id, editingItem);
-    setInventories((prev) =>
-      prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
-    );
-    setEditingItem(null);
-    await loadData();
-  };
+  const [fleetError, setFleetError] = useState<string | null>(null);
+  const [fleetWarnings, setFleetWarnings] = useState<string[]>([]);
 
   const handleDeleteClick = (item: InventoryItem, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -143,22 +90,19 @@ export const InventoriesPage: React.FC = () => {
     const res = await api.deleteInventory(deleteTarget.id);
     setIsDeleting(false);
     if (res.success) {
-      setInventories((prev) => prev.filter((i) => i.id !== deleteTarget.id));
       if (editingItem?.id === deleteTarget.id) {
         setEditingItem(null);
       }
+      setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
       setDeleteTarget(null);
-      await loadData();
+      await reload();
     } else {
       setDeleteError(res.error || 'Failed to delete inventory asset');
     }
   };
 
-  const handleToggleSelect = (id: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
   const handleSelectAll = () => {
@@ -169,30 +113,15 @@ export const InventoriesPage: React.FC = () => {
     setSelectedIds([]);
   };
 
-  const handleConfirmBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
-    setIsBulkDeleting(true);
-    setBulkDeleteError(null);
-    const res = await api.deleteInventories(selectedIds);
-    setIsBulkDeleting(false);
-    if (res.success) {
-      setInventories((prev) => prev.filter((i) => !selectedIds.includes(i.id)));
-      setSelectedIds([]);
-      setIsBulkDeleteModalOpen(false);
-      await loadData();
-    } else {
-      setBulkDeleteError(res.errors?.join(', ') || 'Failed to delete selected assets');
-      await loadData();
-    }
-  };
-
-  // Fleet Quick Re-Scan
   const handleFleetReScan = async () => {
     setIsFleetScanning(true);
     setFleetNotice(null);
+    setFleetError(null);
+    setFleetWarnings([]);
     try {
       const results = await api.scanAllCloudCredentials();
-      await loadData();
+      setFleetWarnings(results.flatMap((r) => (r.warnings || []).map((w) => `${r.credentialName}: ${w}`)));
+      await reload();
 
       const totalDiscovered = results.reduce((acc, r) => acc + (r.totalDiscovered || 0), 0);
       const totalDrifts = results.reduce((acc, r) => acc + (r.driftEvents?.length || 0), 0);
@@ -200,8 +129,8 @@ export const InventoriesPage: React.FC = () => {
       setFleetNotice(
         `Fleet scan completed: Scanned ${results.length} active service account(s), verified ${totalDiscovered} cloud resources, recorded ${totalDrifts} drift update(s).`,
       );
-    } catch (err: any) {
-      console.error('Fleet scan error', err);
+    } catch (err) {
+      setFleetError(errorMessage(err, 'Fleet re-scan failed'));
     } finally {
       setIsFleetScanning(false);
     }
@@ -220,519 +149,449 @@ export const InventoriesPage: React.FC = () => {
         (inv.name.toLowerCase().includes(s) ||
           inv.assetTag.toLowerCase().includes(s) ||
           inv.region.toLowerCase().includes(s) ||
-          (inv.primaryIp || '').includes(s));
+          (inv.primaryIp || '').toLowerCase().includes(s));
     }
     return match;
   });
 
+  const visibleIds = new Set(filtered.map((i) => i.id));
+  const activeSelectedIds = selectedIds.filter((id) => visibleIds.has(id));
+  const canSelect = permissions.canDeleteInventory;
+  const isAllSelected = activeSelectedIds.length === filtered.length && filtered.length > 0;
+  const isSomeSelected = activeSelectedIds.length > 0 && !isAllSelected;
+  const hasFilters =
+    search !== '' || scopeFilter !== 'ALL' || typeFilter !== 'ALL' || providerFilter !== 'ALL' || statusFilter !== 'ALL';
+
+  const clearFilters = () => {
+    setSearch('');
+    setScopeFilter('ALL');
+    setTypeFilter('ALL');
+    setProviderFilter('ALL');
+    setStatusFilter('ALL');
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (activeSelectedIds.length === 0) return;
+    setIsBulkDeleting(true);
+    setBulkDeleteError(null);
+    const res = await api.deleteInventories(activeSelectedIds);
+    setIsBulkDeleting(false);
+    if (res.success) {
+      setSelectedIds([]);
+      setIsBulkDeleteModalOpen(false);
+      await reload();
+    } else {
+      setBulkDeleteError(res.errors.join(', ') || 'Failed to delete selected assets');
+      await reload();
+    }
+  };
+
   const activeSaCount = savedCredentials.filter((c) => c.isActive && c.autoScanInterval !== 'OFF').length;
+
+  const showSpecs = (item: InventoryItem) =>
+    setSelectedJson({
+      title: `JSON specs: ${item.name}`,
+      data: { specs: item.specs, connectionInfo: item.connectionInfo, tags: item.tags },
+    });
 
   return (
     <div className="space-y-6">
-      {/* Header & Fleet Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-              <Server className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                Infrastructure Inventory & CMDB
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  {inventories.length} Resources
-                </span>
-              </h2>
-              <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
-                <span>Multi-cloud instances, Kubernetes clusters, and databases</span>
-                <span>•</span>
-                <span className="flex items-center gap-1 text-emerald-400 font-mono text-[11px]">
-                  <Clock className="w-3 h-3" /> Auto-Scan: {activeSaCount} Active
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          {/* Service Account Manager Button */}
-          <button
-            onClick={() => setIsSaManagerOpen(true)}
-            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold shadow-sm flex items-center gap-2 transition-all hover:border-brand-500"
-          >
-            <KeyRound className="w-4 h-4 text-brand-400" />
-            <span>Cloud Keys</span>
-            <span className="px-1.5 py-0.2 rounded bg-slate-800 text-brand-300 text-[10px] font-mono border border-slate-700">
-              {savedCredentials.length}
-            </span>
-          </button>
-
-          {/* Quick Fleet Re-Scan Button */}
-          <button
-            onClick={handleFleetReScan}
-            disabled={isFleetScanning || savedCredentials.length === 0}
-            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold shadow-sm flex items-center gap-2 transition-all hover:border-emerald-500"
-            title="Trigger immediate re-scan across all active service accounts"
-          >
-            {isFleetScanning ? (
+      <PageHeader
+        title="Infrastructure inventory"
+        meta={
+          <>
+            <Badge tone="neutral">{inventories.length}</Badge>
+            {permissions.canSyncCloudCredentials && (
+              <Badge tone={activeSaCount > 0 ? 'success' : 'neutral'}>
+                <Clock className="w-3 h-3" aria-hidden />
+                Auto-scan: {activeSaCount} active
+              </Badge>
+            )}
+          </>
+        }
+        description="Multi-cloud instances, Kubernetes clusters, databases and storage assets."
+        actions={
+          <>
+            {permissions.canSyncCloudCredentials && (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                <span>Re-scanning...</span>
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-4 h-4 text-emerald-400" />
-                <span>Re-scan Fleet</span>
+                <Button variant="secondary" icon={KeyRound} onClick={() => setIsSaManagerOpen(true)}>
+                  Cloud keys
+                  <span className="text-fg-subtle tabular-nums">{savedCredentials.length}</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  icon={RefreshCw}
+                  loading={isFleetScanning}
+                  disabled={savedCredentials.length === 0}
+                  onClick={() => void handleFleetReScan()}
+                  title="Trigger immediate re-scan across all active service accounts"
+                >
+                  {isFleetScanning ? 'Re-scanning (up to 30 s)…' : 'Re-scan fleet'}
+                </Button>
               </>
             )}
-          </button>
 
-          {/* Import from Cloud */}
-          <button
-            onClick={() => setIsCloudImportOpen(true)}
-            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold shadow-sm flex items-center gap-2 transition-all"
-          >
-            <Cloud className="w-4 h-4 text-brand-400" />
-            Import Cloud
-          </button>
-
-          {/* Register Asset */}
-          <button
-            onClick={() => setIsCreateOpen(true)}
-            className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-brand-600/20 flex items-center gap-2 transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            Register Asset
-          </button>
-        </div>
-      </div>
-
-      {/* Fleet Scan Notice Banner */}
-      {fleetNotice && (
-        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center justify-between gap-3 animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{fleetNotice}</span>
-          </div>
-          <button
-            onClick={() => setFleetNotice(null)}
-            className="text-emerald-400/70 hover:text-emerald-300 text-xs font-bold"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Filter Toolbar */}
-      <div className="glass-panel p-4 rounded-2xl flex flex-col md:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <input
-            type="text"
-            placeholder="Search by hostname, IP address, tag, or region..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value)}
-            className="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
-          >
-            <option value="ALL">All Scopes</option>
-            <option value="CLIENT">Client Assets</option>
-            <option value="INTERNAL">Internal Assets</option>
-          </select>
-
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
-          >
-            <option value="ALL">All Types</option>
-            <option value="VIRTUAL_MACHINE">Virtual Machine</option>
-            <option value="KUBERNETES">Kubernetes</option>
-            <option value="DATABASE">Database</option>
-            <option value="VPN_GATEWAY">VPN Gateway</option>
-            <option value="CLOUD_ACCOUNT">Cloud Account</option>
-          </select>
-
-          <select
-            value={providerFilter}
-            onChange={(e) => setProviderFilter(e.target.value)}
-            className="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
-          >
-            <option value="ALL">All Providers</option>
-            <option value="GCP">Google Cloud (GCP)</option>
-            <option value="AWS">Amazon AWS</option>
-            <option value="ALI_CLOUD">Alibaba Cloud</option>
-            <option value="DIGITAL_OCEAN">DigitalOcean</option>
-            <option value="ON_PREMISE">On-Premise / Bare Metal</option>
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">ACTIVE</option>
-            <option value="MAINTENANCE">MAINTENANCE</option>
-            <option value="PROVISIONING">PROVISIONING</option>
-            <option value="DECOMMISSIONED">DECOMMISSIONED</option>
-            <option value="ISOLATED">ISOLATED</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Bulk Selection Toolbar */}
-      <BulkActionToolbar
-        selectedCount={selectedIds.length}
-        totalCount={filtered.length}
-        onSelectAll={handleSelectAll}
-        onDeselectAll={handleDeselectAll}
-        onDeleteSelected={() => setIsBulkDeleteModalOpen(true)}
-        isAllSelected={selectedIds.length === filtered.length && filtered.length > 0}
-        resourceName="assets"
-        deleteLabel={`Delete Selected (${selectedIds.length})`}
+            {permissions.canCreateInventory ? (
+              <>
+                <Button variant="secondary" icon={Cloud} onClick={() => setIsCloudImportOpen(true)}>
+                  Import cloud
+                </Button>
+                <Button variant="primary" icon={Plus} onClick={() => setIsCreateOpen(true)}>
+                  Register asset
+                </Button>
+              </>
+            ) : (
+              <Badge tone="neutral">{permissions.roleDisplayName} · read only</Badge>
+            )}
+          </>
+        }
       />
 
-      {/* Inventory Table */}
-      <div className="glass-panel rounded-2xl overflow-hidden border border-slate-800">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900/80 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
-              <tr>
-                <th className="px-4 py-3.5 w-10 text-center">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.length === filtered.length && filtered.length > 0}
-                    onChange={(e) => {
-                      if (e.target.checked) handleSelectAll();
-                      else handleDeselectAll();
-                    }}
-                    className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-brand-500 focus:ring-brand-500/30 cursor-pointer"
-                    title={selectedIds.length === filtered.length && filtered.length > 0 ? 'Deselect All' : 'Select All'}
-                  />
-                </th>
-                <th className="px-4 py-3.5">Asset Tag & Hostname</th>
-                <th className="px-4 py-3.5">Scope & Owner</th>
-                <th className="px-4 py-3.5">Type & Provider</th>
-                <th className="px-4 py-3.5">Network & Region</th>
-                <th className="px-4 py-3.5">Status</th>
-                <th className="px-4 py-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60 text-slate-300">
-              {filtered.length === 0 ? (
+      {fleetNotice && (
+        <Alert tone="success" onDismiss={() => setFleetNotice(null)}>
+          {fleetNotice}
+        </Alert>
+      )}
+
+      {fleetError && (
+        <Alert tone="danger" onDismiss={() => setFleetError(null)}>
+          {fleetError}
+        </Alert>
+      )}
+
+      {fleetWarnings.length > 0 && (
+        <Alert tone="warning" title="Scan warnings" onDismiss={() => setFleetWarnings([])}>
+          <ul className="list-disc pl-4 space-y-1">
+            {fleetWarnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
+      {loadError && (
+        <Alert tone="danger">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void reload()}>
+              Retry
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      <div className="space-y-3">
+        <Toolbar>
+          <div className="relative flex-1 min-w-0 md:min-w-[16rem]">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              aria-label="Search inventory"
+              placeholder="Search hostname, IP, tag or region"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <Select aria-label="Filter by scope" value={scopeFilter} onChange={(e) => setScopeFilter(e.target.value)}>
+              <option value="ALL">All scopes</option>
+              <option value="CLIENT">Client assets</option>
+              <option value="INTERNAL">Internal assets</option>
+            </Select>
+
+            <Select aria-label="Filter by asset type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+              <option value="ALL">All types</option>
+              <option value="VIRTUAL_MACHINE">Virtual machine</option>
+              <option value="KUBERNETES">Kubernetes</option>
+              <option value="DATABASE">Database</option>
+              <option value="STORAGE_BUCKET">Storage bucket</option>
+              <option value="VPN_GATEWAY">VPN gateway</option>
+              <option value="NETWORK_VPC">Network VPC</option>
+              <option value="CLOUD_ACCOUNT">Cloud account</option>
+              <option value="OTHER">Other</option>
+            </Select>
+
+            <Select
+              aria-label="Filter by cloud provider"
+              value={providerFilter}
+              onChange={(e) => setProviderFilter(e.target.value)}
+            >
+              <option value="ALL">All providers</option>
+              <option value="GCP">Google Cloud (GCP)</option>
+              <option value="AWS">Amazon AWS</option>
+              <option value="AZURE">Azure</option>
+              <option value="ALI_CLOUD">Alibaba Cloud</option>
+              <option value="DIGITAL_OCEAN">DigitalOcean</option>
+              <option value="ON_PREMISE">On-premise</option>
+              <option value="HYBRID">Hybrid</option>
+            </Select>
+
+            <Select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="ALL">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="MAINTENANCE">Maintenance</option>
+              <option value="PROVISIONING">Provisioning</option>
+              <option value="DECOMMISSIONED">Decommissioned</option>
+              <option value="ISOLATED">Isolated</option>
+            </Select>
+          </div>
+        </Toolbar>
+
+        {canSelect && (
+          <BulkActionToolbar
+            selectedCount={activeSelectedIds.length}
+            totalCount={filtered.length}
+            onSelectAll={handleSelectAll}
+            onDeselectAll={handleDeselectAll}
+            onDeleteSelected={() => setIsBulkDeleteModalOpen(true)}
+            isAllSelected={isAllSelected}
+            resourceName="assets"
+            deleteLabel={`Delete selected (${activeSelectedIds.length})`}
+          />
+        )}
+
+        {isLoading && inventories.length === 0 ? (
+          <Card>
+            <LoadingState label="Loading infrastructure inventory…" />
+          </Card>
+        ) : filtered.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={Server}
+              title={hasFilters ? 'No assets match your filters' : 'No infrastructure assets yet'}
+              description={
+                hasFilters
+                  ? 'Try clearing or adjusting your search and filter criteria.'
+                  : 'Register an asset manually or import resources from your cloud provider.'
+              }
+              action={
+                hasFilters ? (
+                  <Button variant="secondary" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : permissions.canCreateInventory ? (
+                  <Button variant="primary" icon={Plus} onClick={() => setIsCreateOpen(true)}>
+                    Register asset
+                  </Button>
+                ) : undefined
+              }
+            />
+          </Card>
+        ) : (
+          <TableContainer>
+            <table className={cn(table.table, 'hidden md:table')}>
+              <thead className={table.thead}>
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-slate-500 text-xs">
-                    No infrastructure assets found matching current filters.
-                  </td>
+                  {canSelect && (
+                    <th className={cn(table.th, 'w-10 pr-0')}>
+                      <Checkbox
+                        aria-label="Select all assets"
+                        checked={isAllSelected}
+                        indeterminate={isSomeSelected}
+                        onChange={() => (isAllSelected ? handleDeselectAll() : handleSelectAll())}
+                      />
+                    </th>
+                  )}
+                  <th className={table.th}>Asset</th>
+                  <th className={table.th}>Scope & owner</th>
+                  <th className={table.th}>Provider & type</th>
+                  <th className={table.th}>Network & region</th>
+                  <th className={table.th}>Status</th>
+                  <th className={cn(table.th, 'text-right')}>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ) : (
-                filtered.map((item) => {
-                  const isSelected = selectedIds.includes(item.id);
+              </thead>
+              <tbody>
+                {filtered.map((item) => {
+                  const isSelected = activeSelectedIds.includes(item.id);
                   return (
                     <tr
                       key={item.id}
                       onClick={() => setEditingItem({ ...item })}
-                      className={`hover:bg-slate-900/60 cursor-pointer transition-colors group ${
-                        isSelected ? 'bg-brand-500/5' : ''
-                      }`}
+                      className={cn(table.tr, 'cursor-pointer', isSelected && 'bg-brand-500/5')}
                     >
-                      <td
-                        className="px-4 py-4 w-10 text-center"
-                        onClick={(e) => handleToggleSelect(item.id, e)}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => {}}
-                          className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-brand-500 focus:ring-brand-500/30 cursor-pointer"
-                        />
-                      </td>
+                      {canSelect && (
+                        <td className={cn(table.td, 'pr-0')} onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            aria-label={`Select ${item.name}`}
+                            checked={isSelected}
+                            onChange={() => handleToggleSelect(item.id)}
+                          />
+                        </td>
+                      )}
 
-                      <td className="px-4 py-4">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[10px] text-emerald-400 font-bold">
-                            {item.assetTag}
-                          </span>
-                          <span className="text-[10px] text-brand-400 opacity-0 group-hover:opacity-100 transition-opacity font-semibold flex items-center gap-1">
-                            <Edit3 className="w-3 h-3" /> Edit
-                          </span>
-                        </div>
-                        <span className="font-bold text-white text-xs block mt-0.5 group-hover:text-emerald-400 transition-colors">
+                      <td className={cn(table.td, 'max-w-xs')}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingItem({ ...item });
+                          }}
+                          className="block max-w-full text-left text-sm font-medium text-fg hover:text-primary-fg truncate cursor-pointer"
+                        >
                           {item.name}
-                        </span>
+                        </button>
+                        <span className="block text-xs font-mono text-fg-subtle truncate">{item.assetTag}</span>
                       </td>
 
-                      <td className="px-4 py-4">
+                      <td className={table.td}>
                         <div className="flex flex-col items-start gap-1">
-                          <StatusBadge status={item.assetScope} />
-                          <span className="text-slate-400 text-xs truncate max-w-[160px]">
+                          <StatusBadge status={item.assetScope} dot={false} />
+                          <span className="text-xs text-fg-subtle truncate max-w-[160px]">
                             {item.client?.name || 'Internal MSP'}
                           </span>
                         </div>
                       </td>
 
-                      <td className="px-4 py-4">
+                      <td className={table.td}>
                         <div className="flex flex-col items-start gap-1">
-                          <StatusBadge status={item.provider} />
-                          <span className="font-mono text-slate-300 text-xs">
-                            {item.assetType.replace(/_/g, ' ')}
-                          </span>
+                          <StatusBadge status={item.provider} dot={false} />
+                          <span className="text-xs text-fg-muted">{assetTypeLabel(item.assetType)}</span>
                         </div>
                       </td>
 
-                      <td className="px-4 py-4">
-                        <p className="font-mono text-slate-200 text-xs font-semibold">{item.primaryIp || 'N/A'}</p>
-                        <p className="text-[11px] text-slate-400 flex items-center gap-1">
-                          <Globe className="w-3 h-3 text-slate-500" />
-                          {item.region}
+                      <td className={table.td}>
+                        <p className="font-mono text-xs text-fg">{item.primaryIp || '—'}</p>
+                        <p className="text-xs text-fg-subtle flex items-center gap-1 mt-0.5">
+                          <Globe className="w-3 h-3 shrink-0" aria-hidden />
+                          <span className="truncate max-w-[160px]">{item.region}</span>
                         </p>
                       </td>
 
-                      <td className="px-4 py-4">
+                      <td className={table.td}>
                         <StatusBadge status={item.status} />
                       </td>
 
-                      <td className="px-4 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* History & Drift Timeline Button */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setHistoryTargetItem(item);
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
-                            title="View Historical Changes & Drift Log"
+                      <td className={cn(table.td, 'text-right')} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={History}
+                            onClick={() => setHistoryTargetItem(item)}
+                            title="View change history and drift log"
                           >
-                            <History className="w-3.5 h-3.5 text-amber-400" />
                             History
-                          </button>
-
-                          {/* Specs JSON Button */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedJson({
-                                title: `JSON Specs: ${item.name}`,
-                                data: {
-                                  specs: item.specs,
-                                  connectionInfo: item.connectionInfo,
-                                  tags: item.tags,
-                                },
-                              });
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
-                            title="View JSON Specs"
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={Code2}
+                            onClick={() => showSpecs(item)}
+                            title="View JSON specs"
                           >
-                            <Code2 className="w-3.5 h-3.5 text-brand-400" />
                             Specs
-                          </button>
-
-                          {/* Delete Asset Button */}
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteClick(item, e)}
-                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/30 text-xs inline-flex items-center transition-colors"
-                            title={`Delete asset ${item.name}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </Button>
+                          {canSelect && (
+                            <IconButton
+                              icon={Trash2}
+                              label={`Delete ${item.name}`}
+                              variant="danger-ghost"
+                              size="sm"
+                              onClick={(e) => handleDeleteClick(item, e)}
+                            />
+                          )}
                         </div>
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
+
+            <ul className="md:hidden divide-y divide-line">
+              {filtered.map((item) => {
+                const isSelected = activeSelectedIds.includes(item.id);
+                return (
+                  <li key={item.id} className={cn('p-4', isSelected && 'bg-brand-500/5')}>
+                    <div className="flex items-start gap-3">
+                      {canSelect && (
+                        <Checkbox
+                          aria-label={`Select ${item.name}`}
+                          checked={isSelected}
+                          onChange={() => handleToggleSelect(item.id)}
+                          className="mt-1"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingItem({ ...item })}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <span className="block text-sm font-medium text-fg break-words">{item.name}</span>
+                        <span className="block text-xs font-mono text-fg-subtle break-all">
+                          {item.assetTag} · {item.primaryIp || 'No IP'}
+                        </span>
+                        <span className="block text-xs text-fg-muted mt-1">
+                          {assetTypeLabel(item.assetType)} · {providerLabel(item.provider)} · {item.region}
+                        </span>
+                        <span className="block text-xs text-fg-subtle">{item.client?.name || 'Internal MSP'}</span>
+                      </button>
+                      <StatusBadge status={item.status} />
+                    </div>
+                    <div className={cn('mt-3 flex items-center gap-2', canSelect && 'pl-7')}>
+                      <Button icon={History} onClick={() => setHistoryTargetItem(item)}>
+                        History
+                      </Button>
+                      <Button icon={Code2} onClick={() => showSpecs(item)}>
+                        Specs
+                      </Button>
+                      {canSelect && (
+                        <IconButton
+                          icon={Trash2}
+                          label={`Delete ${item.name}`}
+                          variant="danger-ghost"
+                          onClick={(e) => handleDeleteClick(item, e)}
+                          className="ml-auto -mr-2"
+                        />
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </TableContainer>
+        )}
       </div>
 
-      {/* Service Accounts & Cloud Keys Vault Modal */}
       <ServiceAccountManagerModal
         isOpen={isSaManagerOpen}
         onClose={() => setIsSaManagerOpen(false)}
-        clients={clients}
-        onUpdated={loadData}
+        onUpdated={() => void reload()}
       />
 
-      {/* Historical Change Audit & Drift Timeline Modal */}
       <InventoryHistoryModal
         isOpen={!!historyTargetItem}
         onClose={() => setHistoryTargetItem(null)}
         inventoryItem={historyTargetItem}
       />
 
-      {/* Cloud Provider Import Wizard Dialog */}
       <CloudImportModal
         isOpen={isCloudImportOpen}
         onClose={() => setIsCloudImportOpen(false)}
-        clients={clients}
-        onImportComplete={loadData}
+        onImportComplete={() => void reload()}
       />
 
-      {/* Edit Inventory Modal */}
       {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="glass-panel w-full max-w-xl rounded-2xl p-6 border border-slate-700 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-emerald-400" />
-                Edit Asset: {editingItem.name}
-              </h3>
-              <button
-                onClick={() => setEditingItem(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUpdate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Hostname / Identifier</label>
-                <input
-                  type="text"
-                  required
-                  value={editingItem.name}
-                  onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Tag</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingItem.assetTag}
-                    onChange={(e) => setEditingItem({ ...editingItem, assetTag: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Status</label>
-                  <select
-                    value={editingItem.status}
-                    onChange={(e) => setEditingItem({ ...editingItem, status: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="MAINTENANCE">MAINTENANCE</option>
-                    <option value="PROVISIONING">PROVISIONING</option>
-                    <option value="DECOMMISSIONED">DECOMMISSIONED</option>
-                    <option value="ISOLATED">ISOLATED</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Scope</label>
-                  <select
-                    value={editingItem.assetScope}
-                    onChange={(e) => setEditingItem({ ...editingItem, assetScope: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="CLIENT">Client Dedicated</option>
-                    <option value="INTERNAL">Internal MSP Asset</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Type</label>
-                  <select
-                    value={editingItem.assetType}
-                    onChange={(e) => setEditingItem({ ...editingItem, assetType: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="VIRTUAL_MACHINE">Virtual Machine</option>
-                    <option value="KUBERNETES">Kubernetes Cluster</option>
-                    <option value="DATABASE">Database Cluster</option>
-                    <option value="VPN_GATEWAY">VPN Gateway</option>
-                    <option value="CLOUD_ACCOUNT">Cloud Account</option>
-                    <option value="STORAGE_BUCKET">Storage Bucket</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Provider</label>
-                  <select
-                    value={editingItem.provider}
-                    onChange={(e) => setEditingItem({ ...editingItem, provider: e.target.value as any })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="GCP">Google Cloud (GCP)</option>
-                    <option value="AWS">Amazon AWS</option>
-                    <option value="ALI_CLOUD">Alibaba Cloud</option>
-                    <option value="DIGITAL_OCEAN">DigitalOcean</option>
-                    <option value="ON_PREMISE">On-Premise / Metal</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Region</label>
-                  <input
-                    type="text"
-                    value={editingItem.region}
-                    onChange={(e) => setEditingItem({ ...editingItem, region: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Primary IP Address</label>
-                <input
-                  type="text"
-                  value={editingItem.primaryIp || ''}
-                  onChange={(e) => setEditingItem({ ...editingItem, primaryIp: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => handleDeleteClick(editingItem)}
-                  className="px-3 py-2 text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 rounded-xl flex items-center gap-1.5 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete Asset
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingItem(null)}
-                    className="px-4 py-2 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-xl"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-500 rounded-xl shadow-lg shadow-brand-600/20"
-                  >
-                    Save Asset
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
+        <EditInventoryModal
+          key={editingItem.id}
+          item={editingItem}
+          permissions={permissions}
+          onClose={() => setEditingItem(null)}
+          onSaved={() => {
+            setEditingItem(null);
+            void reload();
+          }}
+          onDeleteClick={(item) => handleDeleteClick(item)}
+        />
       )}
 
-      {/* JSON Specs Viewer Modal */}
       {selectedJson && (
         <JsonModal
           isOpen={true}
@@ -742,147 +601,16 @@ export const InventoriesPage: React.FC = () => {
         />
       )}
 
-      {/* Create Asset Modal */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="glass-panel w-full max-w-lg rounded-2xl p-6 border border-slate-700 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Server className="w-5 h-5 text-emerald-400" />
-                Register Inventory Asset
-              </h3>
-              <button onClick={() => { setIsCreateOpen(false); resetCreateForm(); }} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Hostname / Identifier</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. k8s-worker-prod-01"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Tag</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="INV-GCP-VM-01"
-                    value={assetTag}
-                    onChange={(e) => setAssetTag(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Scope</label>
-                  <select
-                    value={assetScope}
-                    onChange={(e) => setAssetScope(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    <option value="CLIENT">Client Dedicated</option>
-                    <option value="INTERNAL">Internal MSP Asset</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Asset Type</label>
-                  <select
-                    value={assetType}
-                    onChange={(e) => setAssetType(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    <option value="VIRTUAL_MACHINE">Virtual Machine (VM)</option>
-                    <option value="KUBERNETES">Kubernetes Cluster</option>
-                    <option value="DATABASE">Database Cluster</option>
-                    <option value="VPN_GATEWAY">VPN Gateway</option>
-                    <option value="CLOUD_ACCOUNT">Cloud Account</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Cloud Provider</label>
-                  <select
-                    value={provider}
-                    onChange={(e) => setProvider(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    <option value="GCP">Google Cloud Platform (GCP)</option>
-                    <option value="AWS">Amazon Web Services (AWS)</option>
-                    <option value="ALI_CLOUD">Alibaba Cloud</option>
-                    <option value="DIGITAL_OCEAN">DigitalOcean</option>
-                    <option value="ON_PREMISE">On-Premise / Datacenter</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Region</label>
-                  <input
-                    type="text"
-                    value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Primary IP</label>
-                  <input
-                    type="text"
-                    value={primaryIp}
-                    onChange={(e) => setPrimaryIp(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-              </div>
-
-              {assetScope === 'CLIENT' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Client Owner</label>
-                  <select
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
-                  >
-                    {clients.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => { setIsCreateOpen(false); resetCreateForm(); }}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white bg-slate-800 rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-500 rounded-xl shadow-lg shadow-brand-600/20"
-                >
-                  Save Asset
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <CreateInventoryModal
+          onClose={() => setIsCreateOpen(false)}
+          onCreated={() => {
+            setIsCreateOpen(false);
+            void reload();
+          }}
+        />
       )}
 
-      {/* Reusable Enterprise Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!deleteTarget}
         onClose={() => {
@@ -892,27 +620,26 @@ export const InventoriesPage: React.FC = () => {
           }
         }}
         onConfirm={handleConfirmDelete}
-        title="Delete Inventory Asset"
-        message="Are you sure you want to permanently delete this infrastructure resource from the CMDB? This action cannot be undone."
+        title="Delete inventory asset"
+        message="This permanently deletes the infrastructure resource from the CMDB. This action cannot be undone."
         itemName={deleteTarget?.name}
         itemTag={deleteTarget?.assetTag}
         itemDetails={
           deleteTarget
             ? [
                 { label: 'Provider', value: deleteTarget.provider },
-                { label: 'Primary IP', value: deleteTarget.primaryIp || 'N/A' },
-                { label: 'Asset Type', value: deleteTarget.assetType },
+                { label: 'Primary IP', value: deleteTarget.primaryIp || '—' },
+                { label: 'Asset type', value: assetTypeLabel(deleteTarget.assetType) },
                 { label: 'Environment', value: deleteTarget.environment },
               ]
             : []
         }
-        confirmLabel="Delete Asset"
+        confirmLabel="Delete asset"
         isLoading={isDeleting}
         errorMessage={deleteError}
         variant="danger"
       />
 
-      {/* Bulk Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={isBulkDeleteModalOpen}
         onClose={() => {
@@ -922,11 +649,9 @@ export const InventoriesPage: React.FC = () => {
           }
         }}
         onConfirm={handleConfirmBulkDelete}
-        title={`Delete ${selectedIds.length} Selected Assets`}
-        message={`Are you sure you want to permanently delete all ${selectedIds.length} selected infrastructure assets from the CMDB? All linked access grants and drift history will also be permanently purged.`}
-        itemName={`${selectedIds.length} Infrastructure Assets Selected`}
-        itemTag="BULK_DELETE"
-        confirmLabel={`Delete ${selectedIds.length} Assets`}
+        title={`Delete ${activeSelectedIds.length} selected asset${activeSelectedIds.length === 1 ? '' : 's'}`}
+        message={`This permanently deletes ${activeSelectedIds.length} selected infrastructure asset${activeSelectedIds.length === 1 ? '' : 's'} from the CMDB along with linked access grants and history.`}
+        confirmLabel={`Delete ${activeSelectedIds.length} asset${activeSelectedIds.length === 1 ? '' : 's'}`}
         isLoading={isBulkDeleting}
         errorMessage={bulkDeleteError}
         variant="danger"

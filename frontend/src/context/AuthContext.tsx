@@ -1,75 +1,132 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { clearCache } from '@/hooks/useCachedState';
+import { api, isAbortError } from '@/services/api';
+import type { GoogleLoginPayload, ProfileUpdate } from '@/services/api';
+import { clearToken, getToken, setToken, setUnauthorizedHandler } from '@/services/http';
+import { getRolePermissions, normalizeRole, RolePermissions } from '@/utils/permissions';
+import type { AuthResponse, AuthUser } from '@/types';
 
-export interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: 'ADMIN' | 'SRE_LEAD' | 'PROJECT_MANAGER' | 'DEVOPS_ENGINEER' | 'SECURITY_OFFICER';
-  jobTitle: string;
-  avatar: string;
-}
-
-export const DEMO_USERS: UserProfile[] = [
-  {
-    id: 'e111',
-    name: 'Victor Kurniawan',
-    email: 'victor.k@vendor.internal',
-    role: 'ADMIN',
-    jobTitle: 'Chief Technology Officer (Admin)',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'e222',
-    name: 'Alex Mercer',
-    email: 'alex.mercer@vendor.internal',
-    role: 'SRE_LEAD',
-    jobTitle: 'Head of Cloud Operations & SRE',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'e333',
-    name: 'Jane Doe',
-    email: 'jane.doe@vendor.internal',
-    role: 'DEVOPS_ENGINEER',
-    jobTitle: 'Senior Cloud Platform Engineer',
-    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'e444',
-    name: 'Farhan Rizky',
-    email: 'farhan.r@vendor.internal',
-    role: 'SECURITY_OFFICER',
-    jobTitle: 'Principal Security Officer',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
-  },
-];
+/**
+ * - `checking`: a stored token exists and /auth/me is in flight.
+ * - `authenticated`: the server confirmed the token and returned the user.
+ * - `anonymous`: no (valid) token.
+ */
+export type AuthStatus = 'checking' | 'authenticated' | 'anonymous';
 
 interface AuthContextType {
-  currentUser: UserProfile;
-  setCurrentUser: (user: UserProfile) => void;
-  switchUserRole: (role: UserProfile['role']) => void;
-  isKeycloakActive: boolean;
+  currentUser: AuthUser | null;
+  status: AuthStatus;
+  isAuthenticated: boolean;
+  permissions: RolePermissions;
+  /** Incremented on every sign-in/sign-out so session-scoped UI state can be remounted. */
+  sessionKey: number;
+  loginWithCredentials: (email: string, password: string) => Promise<AuthUser>;
+  loginWithGoogle: (payload: GoogleLoginPayload) => Promise<AuthUser>;
+  updateProfile: (profile: ProfileUpdate) => Promise<void>;
+  logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<UserProfile>(DEMO_USERS[1]); // Default to SRE Lead
-  const [isKeycloakActive] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [status, setStatus] = useState<AuthStatus>(() => (getToken() ? 'checking' : 'anonymous'));
+  const [sessionKey, setSessionKey] = useState(0);
+  const bootControllerRef = useRef<AbortController | null>(null);
 
-  const switchUserRole = (role: UserProfile['role']) => {
-    const found = DEMO_USERS.find((u) => u.role === role) || DEMO_USERS[0];
-    setCurrentUser(found);
-  };
+  const logout = useCallback(() => {
+    bootControllerRef.current?.abort();
+    clearToken();
+    clearCache();
+    setCurrentUser(null);
+    setStatus('anonymous');
+    setSessionKey((k) => k + 1);
+    try {
+      window.google?.accounts?.id.disableAutoSelect();
+    } catch {
+      /* GIS not loaded */
+    }
+  }, []);
 
-  return (
-    <AuthContext.Provider value={{ currentUser, setCurrentUser, switchUserRole, isKeycloakActive }}>
-      {children}
-    </AuthContext.Provider>
+  // Any 401 from an authenticated call ends the session.
+  useEffect(() => {
+    setUnauthorizedHandler(logout);
+    return () => setUnauthorizedHandler(null);
+  }, [logout]);
+
+  // Never trust a stored user: resolve the identity from the server on load.
+  useEffect(() => {
+    if (!getToken()) return;
+    const controller = new AbortController();
+    bootControllerRef.current = controller;
+
+    api
+      .me(controller.signal)
+      .then((user) => {
+        if (controller.signal.aborted) return;
+        setCurrentUser(user);
+        setStatus('authenticated');
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted || isAbortError(err)) return;
+        // A 401 already cleared the token via the unauthorized handler; for other
+        // failures (backend unreachable) we fall back to the login screen.
+        setCurrentUser(null);
+        setStatus('anonymous');
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  const establishSession = useCallback((res: AuthResponse): AuthUser => {
+    bootControllerRef.current?.abort();
+    clearCache();
+    setToken(res.token);
+    setCurrentUser(res.user);
+    setStatus('authenticated');
+    setSessionKey((k) => k + 1);
+    return res.user;
+  }, []);
+
+  const loginWithCredentials = useCallback(
+    async (email: string, password: string) => establishSession(await api.login(email, password)),
+    [establishSession],
   );
+
+  const loginWithGoogle = useCallback(
+    async (payload: GoogleLoginPayload) => establishSession(await api.loginWithGoogle(payload)),
+    [establishSession],
+  );
+
+  const updateProfile = useCallback(async (profile: ProfileUpdate) => {
+    const user = await api.updateProfile(profile);
+    // Keep the same preferences object: a new one makes PreferencesContext drop unsaved settings.
+    setCurrentUser((prev) => (prev?.id === user.id ? { ...user, preferences: prev.preferences } : prev));
+  }, []);
+
+  const permissions = useMemo(() => getRolePermissions(normalizeRole(currentUser?.role)), [currentUser?.role]);
+
+  const value = useMemo<AuthContextType>(
+    () => ({
+      currentUser,
+      status,
+      isAuthenticated: status === 'authenticated' && currentUser !== null,
+      permissions,
+      sessionKey,
+      loginWithCredentials,
+      loginWithGoogle,
+      updateProfile,
+      logout,
+    }),
+    [currentUser, status, permissions, sessionKey, loginWithCredentials, loginWithGoogle, updateProfile, logout],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
-export const useAuth = () => {
+export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
   if (!context) {
     throw new Error('useAuth must be used within an AuthProvider');

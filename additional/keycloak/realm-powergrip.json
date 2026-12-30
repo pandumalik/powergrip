@@ -1,7 +1,7 @@
 {
   "id": "powergrip-realm",
   "realm": "powergrip-realm",
-  "displayName": "PowerGrip Asset Management & Zero-Trust PAM",
+  "displayName": "PowerGrip Privileged Access & Governance",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
@@ -10,27 +10,36 @@
   "resetPasswordAllowed": true,
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
+  "permanentLockout": false,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "waitIncrementSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "failureFactor": 5,
+  "passwordPolicy": "length(12) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
   "roles": {
     "realm": [
       {
-        "name": "ADMIN",
+        "name": "Admin",
         "description": "Full System Administrator with global privilege"
       },
       {
-        "name": "PROJECT_MANAGER",
-        "description": "Manages projects and endorses team access requests"
+        "name": "Manager",
+        "description": "Squad & Operations Manager with approval & delegation rights"
       },
       {
-        "name": "SRE_LEAD",
-        "description": "Approves technical access requests and infrastructure configurations"
-      },
-      {
-        "name": "DEVOPS_ENGINEER",
-        "description": "Standard engineer requesting temporary access to inventory"
-      },
-      {
-        "name": "SECURITY_OFFICER",
-        "description": "Authorizes elevated ROOT and SuperAdmin access grants"
+        "name": "Employee",
+        "description": "Standard Engineer with least-privilege zero-trust access"
       }
     ]
   },
@@ -50,8 +59,7 @@
       ],
       "webOrigins": [
         "http://localhost:5173",
-        "http://localhost:3000",
-        "+"
+        "http://localhost:3000"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"
@@ -66,11 +74,11 @@
   ],
   "users": [
     {
-      "id": "e1111111-1111-1111-1111-111111111111",
+      "id": "a1111111-1111-1111-1111-111111111111",
       "username": "admin@powergrip.internal",
       "email": "admin@powergrip.internal",
-      "firstName": "Super",
-      "lastName": "Admin",
+      "firstName": "Sarah",
+      "lastName": "Jenkins",
       "enabled": true,
       "emailVerified": true,
       "credentials": [
@@ -80,41 +88,62 @@
           "temporary": false
         }
       ],
-      "realmRoles": ["ADMIN", "SECURITY_OFFICER"]
+      "realmRoles": [
+        "Admin"
+      ],
+      "attributes": {
+        "jobTitle": [
+          "Principal Systems Director & Superadmin"
+        ]
+      }
     },
     {
-      "id": "e2222222-2222-2222-2222-222222222222",
-      "username": "lead.sre@powergrip.internal",
-      "email": "lead.sre@powergrip.internal",
-      "firstName": "Alex",
-      "lastName": "Mercer",
+      "id": "b2222222-2222-2222-2222-222222222222",
+      "username": "manager@powergrip.internal",
+      "email": "manager@powergrip.internal",
+      "firstName": "Marcus",
+      "lastName": "Vance",
       "enabled": true,
       "emailVerified": true,
       "credentials": [
         {
           "type": "password",
-          "value": "SrePass2026!",
+          "value": "ManagerPass2026!",
           "temporary": false
         }
       ],
-      "realmRoles": ["SRE_LEAD", "PROJECT_MANAGER"]
+      "realmRoles": [
+        "Manager"
+      ],
+      "attributes": {
+        "jobTitle": [
+          "Head of Cloud Operations & Squad Lead"
+        ]
+      }
     },
     {
-      "id": "e3333333-3333-3333-3333-333333333333",
-      "username": "dev.jane@powergrip.internal",
-      "email": "dev.jane@powergrip.internal",
-      "firstName": "Jane",
-      "lastName": "Doe",
+      "id": "c3333333-3333-3333-3333-333333333333",
+      "username": "employee@powergrip.internal",
+      "email": "employee@powergrip.internal",
+      "firstName": "Elena",
+      "lastName": "Rostova",
       "enabled": true,
       "emailVerified": true,
       "credentials": [
         {
           "type": "password",
-          "value": "DevPass2026!",
+          "value": "EmployeePass2026!",
           "temporary": false
         }
       ],
-      "realmRoles": ["DEVOPS_ENGINEER"]
+      "realmRoles": [
+        "Employee"
+      ],
+      "attributes": {
+        "jobTitle": [
+          "Cloud Platform & SRE Engineer"
+        ]
+      }
     }
   ]
 }

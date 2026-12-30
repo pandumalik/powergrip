@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 export type Theme = 'dark' | 'light' | 'system';
 
@@ -9,66 +9,57 @@ interface ThemeContextType {
   toggleTheme: () => void;
 }
 
+/** Kept per browser, not per account, so it works before sign-in. index.html reads it too, for the first paint. */
+const STORAGE_KEY = 'powergrip_theme';
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function readTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    /* storage unavailable */
+  }
+  return 'system';
+}
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    const saved = (localStorage.getItem('powergrip_theme') || localStorage.getItem('vcams_theme')) as Theme;
-    return saved || 'dark';
-  });
-
-  const [isDark, setIsDark] = useState<boolean>(true);
+  const [theme, setThemeState] = useState(readTheme);
+  const [isSystemDark, setIsSystemDark] = useState(systemDark.matches);
+  const isDark = theme === 'system' ? isSystemDark : theme === 'dark';
 
   useEffect(() => {
-    const root = document.documentElement;
+    const onChange = () => setIsSystemDark(systemDark.matches);
+    systemDark.addEventListener('change', onChange);
+    return () => systemDark.removeEventListener('change', onChange);
+  }, []);
 
-    const applyTheme = () => {
-      let resolvedDark = true;
-      if (theme === 'system') {
-        resolvedDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      } else {
-        resolvedDark = theme === 'dark';
-      }
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('light', !isDark);
+  }, [isDark]);
 
-      setIsDark(resolvedDark);
-
-      if (resolvedDark) {
-        root.classList.add('dark');
-        root.classList.remove('light');
-        document.body.style.backgroundColor = '#0B0F17';
-        document.body.style.color = '#F3F4F6';
-      } else {
-        root.classList.remove('dark');
-        root.classList.add('light');
-        document.body.style.backgroundColor = '#F9F6EE';
-        document.body.style.color = '#1C1917';
-      }
-    };
-
-    applyTheme();
-
-    if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      const listener = () => applyTheme();
-      mediaQuery.addEventListener('change', listener);
-      return () => mediaQuery.removeEventListener('change', listener);
+  const setTheme = useCallback((next: Theme) => {
+    setThemeState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      /* storage unavailable: applies until reload */
     }
-  }, [theme]);
+  }, []);
 
-  const setTheme = (newTheme: Theme) => {
-    setThemeState(newTheme);
-    localStorage.setItem('powergrip_theme', newTheme);
-  };
-
-  const toggleTheme = () => {
+  const toggleTheme = useCallback(() => {
     setTheme(isDark ? 'light' : 'dark');
-  };
+  }, [isDark, setTheme]);
 
-  return (
-    <ThemeContext.Provider value={{ theme, setTheme, isDark, toggleTheme }}>
-      {children}
-    </ThemeContext.Provider>
+  const value = useMemo(
+    () => ({ theme, setTheme, isDark, toggleTheme }),
+    [theme, setTheme, isDark, toggleTheme],
   );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 };
 
 export const useTheme = () => {

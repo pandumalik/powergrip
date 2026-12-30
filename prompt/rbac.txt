@@ -1,0 +1,11 @@
+i think you got troubled since no user is configured
+so, i think you might add dummy user in keycloak
+and the login should use that user.
+
+add hierachy to that certain user
+the role of user should follow or fill these hierachy:
+- Admin
+- Manager
+- Employee
+
+as for the privillage, you may adjust according to the role itself, including the rule of element of the role should and shouldnt have

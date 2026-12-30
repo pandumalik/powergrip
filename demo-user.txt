@@ -1,0 +1,14 @@
+PowerGrip demo users (local development only)
+Sign in at http://localhost:5173
+
+Admin
+  Username: admin@powergrip.internal
+  Password: AdminPass2026!
+
+Manager
+  Username: manager@powergrip.internal
+  Password: ManagerPass2026!
+
+Employee
+  Username: employee@powergrip.internal
+  Password: EmployeePass2026!

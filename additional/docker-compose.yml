@@ -1,18 +1,27 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
-  # ============================================================================
-  # 1. PostgreSQL 17 Primary Database
-  # ============================================================================
   postgres:
     image: postgres:17-alpine
     container_name: powergrip-postgres
     restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-powergrip_db}
       POSTGRES_USER: ${POSTGRES_USER:-powergrip_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-powergrip_secure_password_2026}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init-db:/docker-entrypoint-initdb.d:ro
@@ -21,20 +30,27 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
     networks:
       - powergrip-net
 
-  # ============================================================================
-  # 2. Keycloak 26 Identity & Access Management (OIDC & MFA)
-  # ============================================================================
+  # Local dev mode. For production, layer additional/docker-compose.prod.yml.
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.0
     container_name: powergrip-keycloak
     restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
     command: start-dev --import-realm
     environment:
-      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_secure_password_2026}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_secure_password_2026}
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-powergrip_db}
       KC_DB_USERNAME: ${POSTGRES_USER:-powergrip_user}
@@ -44,99 +60,106 @@ services:
       KC_METRICS_ENABLED: "true"
       KC_HTTP_PORT: 8080
     ports:
-      - "${KEYCLOAK_PORT:-8080}:8080"
+      - "${BIND_ADDR:-127.0.0.1}:${KEYCLOAK_PORT:-8080}:8080"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -qE '\"status\"[[:space:]]*:[[:space:]]*\"UP\"' <&3"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
     networks:
       - powergrip-net
 
-  # ============================================================================
-  # 3. HashiCorp Vault (SSH CA & Dynamic Secrets Engine)
-  # ============================================================================
-  vault:
-    image: hashicorp/vault:1.18.0
-    container_name: powergrip-vault
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: powergrip-backend
     restart: unless-stopped
-    cap_add:
-      - IPC_LOCK
+    init: true
+    stop_grace_period: 15s
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-4000}:4000"
     environment:
-      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_ROOT_TOKEN:-root_dev_token_powergrip_2026}
-      VAULT_DEV_LISTEN_ADDRESS: "0.0.0.0:8200"
-    ports:
-      - "${VAULT_PORT:-8200}:8200"
-    volumes:
-      - vault_data:/vault/data
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-powergrip_user}:${POSTGRES_PASSWORD:-powergrip_secure_password_2026}@postgres:5432/${POSTGRES_DB:-powergrip_db}
+      RUST_LOG: ${RUST_LOG:-powergrip_backend=info,tower_http=info,sqlx=warn}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in additional/.env (see .env.example)}
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?Set CREDENTIALS_ENCRYPTION_KEY in additional/.env (see .env.example)}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-8}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-powergrip-realm}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-powergrip-frontend}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
+      BOOTSTRAP_ADMIN_EMAILS: ${BOOTSTRAP_ADMIN_EMAILS:-}
+      TIMEBOT_TELEGRAM_TOKEN: ${TIMEBOT_TELEGRAM_TOKEN:-}
+      TIMEBOT_ADMIN_CHAT_IDS: ${TIMEBOT_ADMIN_CHAT_IDS:-}
+      TIMEBOT_RECAP_CHAT_ID: ${TIMEBOT_RECAP_CHAT_ID:-}
+      TIMEBOT_TIMEZONE: ${TIMEBOT_TIMEZONE:-Asia/Jakarta}
+      TIMEBOT_MORNING_CRON: ${TIMEBOT_MORNING_CRON:-0 30 11 * * Mon-Fri}
+      TIMEBOT_AFTERNOON_CRON: ${TIMEBOT_AFTERNOON_CRON:-0 30 16 * * Mon-Fri}
+      TIMEBOT_EOD_RECAP_CRON: ${TIMEBOT_EOD_RECAP_CRON:-0 0 18 * * Mon-Fri}
+      TIMEBOT_EXPORT_DIR: ${TIMEBOT_EXPORT_DIR:-/tmp/exports}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
     networks:
       - powergrip-net
 
-  # ============================================================================
-  # 4. Redis 7 (Cache, Distributed Locks & BullMQ Schedulers)
-  # ============================================================================
-  redis:
-    image: redis:7.4-alpine
-    container_name: powergrip-redis
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000/api/v1}
+    container_name: powergrip-frontend
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_secure_password_2026}
+    init: true
+    stop_grace_period: 10s
+    mem_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m
+      - /var/run:rw,noexec,nosuid,size=8m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
     ports:
-      - "${REDIS_PORT:-6379}:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secure_password_2026}", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - powergrip-net
-
-  # ============================================================================
-  # 5. MinIO Object Storage (Contract PDFs, SLAs, Invoices)
-  # ============================================================================
-  minio:
-    image: minio/minio:latest
-    container_name: powergrip-minio
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_admin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_secure_password_2026}
-    ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes:
-      - minio_data:/data
-    networks:
-      - powergrip-net
-
-  # ============================================================================
-  # 6. NATS JetStream (Asynchronous Lightweight Event Mesh)
-  # ============================================================================
-  nats:
-    image: nats:2.10-alpine
-    container_name: powergrip-nats
-    restart: unless-stopped
-    command: ["-js", "-m", "8222"]
-    ports:
-      - "${NATS_PORT:-4222}:4222"
-      - "${NATS_MONITOR_PORT:-8222}:8222"
-    volumes:
-      - nats_data:/data
+      - "${BIND_ADDR:-127.0.0.1}:${FRONTEND_PORT:-3000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
     networks:
       - powergrip-net
 
 volumes:
   postgres_data:
-    driver: local
-  vault_data:
-    driver: local
-  redis_data:
-    driver: local
-  minio_data:
-    driver: local
-  nats_data:
     driver: local
 
 networks:
