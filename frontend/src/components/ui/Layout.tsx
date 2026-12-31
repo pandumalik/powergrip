@@ -74,6 +74,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
             onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
               'relative inline-flex items-center gap-2 h-10 px-3 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors',
+              'focus-visible:-outline-offset-2', // the scrolling strip would cut off an outer outline
               'after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full',
               active ? 'text-fg after:bg-primary' : 'text-fg-subtle hover:text-fg-muted after:bg-transparent',
             )}

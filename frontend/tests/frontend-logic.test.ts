@@ -14,6 +14,7 @@ import {
 import { needsAttention, serverHealth, serviceAddress } from '../src/utils/monitoring.ts';
 import { brandPalette, contrast } from '../src/utils/palette.ts';
 import { applyOverrides } from '../src/utils/preferences.ts';
+import { describeScan } from '../src/utils/scan.ts';
 import { readSsoAnswer } from '../src/utils/sso.ts';
 import type { AccessGrant } from '../src/types/index.ts';
 
@@ -235,4 +236,20 @@ describe('single sign-on answer', () => {
     assert.throws(() => readSsoAnswer('?state=s1&code=c', null), /not started here/);
     assert.throws(() => readSsoAnswer('?state=s1&error=access_denied', stored), /cancelled/);
   });
+});
+
+it('a scan says which assets still have to be imported', () => {
+  const scan = (totalDiscovered: number, newAssetsCount = 0, updatedAssetsCount = 0, decommissionedAssetsCount = 0) => ({
+    totalDiscovered, newAssetsCount, updatedAssetsCount, decommissionedAssetsCount,
+  });
+  assert.deepEqual(describeScan([scan(6, 6)]), {
+    text: 'Scan finished: 6 cloud assets found, 6 not in the inventory yet.',
+    newCount: 6,
+  });
+  assert.equal(describeScan([scan(1)]).text, 'Scan finished: 1 cloud asset found, nothing changed.');
+  assert.equal(
+    describeScan([scan(3, 1, 1), scan(2, 0, 1, 1)]).text,
+    'Scan finished: 5 cloud assets found, 1 not in the inventory yet, 2 updated, 1 in the inventory but no longer in the cloud.',
+  );
+  assert.match(describeScan([]).text, /^Nothing was scanned/);
 });

@@ -10,8 +10,4 @@ export const tenantConfigApi = {
   saveTenantConfig(config: Omit<TenantConfig, 'version'>): Promise<unknown> {
     return request<unknown>('/tenant-config', { method: 'PUT', json: config });
   },
-
-  resetTenantConfig(): Promise<void> {
-    return request<void>('/tenant-config', { method: 'DELETE' });
-  },
 };

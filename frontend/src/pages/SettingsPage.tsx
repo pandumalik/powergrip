@@ -48,7 +48,7 @@ interface SettingsPageProps {
 export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrder }) => {
   const { theme, setTheme } = useTheme();
   const { saveFailed } = usePreferences();
-  const { config, sharedConfig, saveSharedConfig, resetSharedConfig, hasOwnColor, setOwnColor } = useTenantConfig();
+  const { config, sharedConfig, saveSharedConfig, defaultConfig, hasOwnColor, setOwnColor } = useTenantConfig();
   const canEditCompany = useAuth().permissions.canEditCompany;
   const sharedJson = JSON.stringify(sharedConfig, null, 2);
 
@@ -114,8 +114,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
 
   const handleSaveCompany = (e: React.FormEvent) => {
     e.preventDefault();
-    const { appName, tagline, company } = formData;
-    void saveForEveryone(() => saveSharedConfig({ appName, tagline, company }), 'Company details saved for everyone.');
+    void saveForEveryone(() => saveSharedConfig(formData), 'Company details saved for everyone.');
+  };
+
+  const handleResetCompany = () => {
+    setFormData(defaultConfig);
+    flashStatus('Defaults filled in. Save company details to apply them.', 'success', 5000);
   };
 
   const handleApplyColorPreset = (preset: { name?: string; primary: string }) => {
@@ -156,7 +160,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
     handleApplyColorPreset({ name: 'Custom', primary: value });
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6">
       <PageHeader title="Settings" description="Brand color, menu and Telegram are personal and follow your account. The theme is kept in this browser. Company details are shared by everyone." />
 
       <Tabs label="Settings sections" items={canEditCompany ? TAB_ITEMS : TAB_ITEMS.filter((tab) => tab.id !== 'json')} value={activeTab} onChange={setActiveTab} />
@@ -335,7 +339,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
 
               {canEditCompany && (
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-4 border-t border-line">
-                  <Button variant="ghost" icon={RotateCcw} disabled={isSaving} onClick={() => void saveForEveryone(resetSharedConfig, 'Default details restored for everyone.')}>
+                  <Button variant="ghost" icon={RotateCcw} disabled={isSaving} onClick={handleResetCompany}>
                     Reset to defaults
                   </Button>
                   <Button type="submit" variant="primary" icon={Save} loading={isSaving}>

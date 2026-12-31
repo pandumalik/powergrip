@@ -1,6 +1,5 @@
 use axum::{
     extract::State,
-    http::StatusCode,
     routing::{get, put},
     Json, Router,
 };
@@ -41,7 +40,7 @@ pub fn public_router() -> Router<AppState> {
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/tenant-config", put(save_config).delete(reset_config))
+    Router::new().route("/tenant-config", put(save_config))
 }
 
 fn validate(mut config: TenantConfig) -> Result<TenantConfig, AppError> {
@@ -95,17 +94,6 @@ async fn save_config(
     .execute(&pool)
     .await?;
     Ok(Json(config))
-}
-
-async fn reset_config(
-    State(pool): State<PgPool>,
-    user: CurrentUser,
-) -> Result<StatusCode, AppError> {
-    user.require(ADMIN)?;
-    sqlx::query("DELETE FROM tenant_config")
-        .execute(&pool)
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

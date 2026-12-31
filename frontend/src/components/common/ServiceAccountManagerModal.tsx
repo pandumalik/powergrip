@@ -22,6 +22,7 @@ import {
   Textarea,
 } from '@/components/ui';
 import { providerLabel } from '@/components/inventory/labels';
+import { describeScan } from '@/utils/scan';
 import { FileDropZone, SelectableRow, WarningList } from '@/components/inventory/importParts';
 import { CredentialRow, SCAN_INTERVALS } from '@/components/inventory/CredentialRow';
 
@@ -32,12 +33,15 @@ interface ServiceAccountManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdated: () => void;
+  /** Opens the cloud import, where new assets get their client. */
+  onImport: () => void;
 }
 
 export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProps> = ({
   isOpen,
   onClose,
   onUpdated,
+  onImport,
 }) => {
   const { permissions } = useAuth();
   // Credential deletion is Admin-only on the server.
@@ -72,6 +76,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [isScanningAll, setIsScanningAll] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
+  const [scanResult, setScanResult] = useState<ReturnType<typeof describeScan> | null>(null);
   const [scanWarnings, setScanWarnings] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CloudCredential | null>(null);
@@ -138,6 +143,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   useEffect(() => {
     if (isOpen) {
       setScanNotice(null);
+      setScanResult(null);
       setScanWarnings([]);
       setErrorMsg(null);
       void loadCredentials();
@@ -289,6 +295,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     setScanningId(cred.id);
     setErrorMsg(null);
     setScanNotice(null);
+    setScanResult(null);
     setScanWarnings([]);
 
     try {
@@ -297,13 +304,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
       await loadCredentials();
       onUpdated();
 
-      if (result.driftEvents.length > 0) {
-        setScanNotice(
-          `Scan completed for "${cred.name}". Detected ${result.driftEvents.length} change(s) & updated historical drift log.`,
-        );
-      } else {
-        setScanNotice(`Scan completed for "${cred.name}". Discovered ${result.totalDiscovered} assets with 0 drift changes.`);
-      }
+      setScanResult(describeScan([result]));
     } catch (err) {
       setErrorMsg(errorMessage(err, `Failed to scan credential "${cred.name}"`));
     } finally {
@@ -315,6 +316,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
     setIsScanningAll(true);
     setErrorMsg(null);
     setScanNotice(null);
+    setScanResult(null);
     setScanWarnings([]);
 
     try {
@@ -323,12 +325,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
       await loadCredentials();
       onUpdated();
 
-      const totalDrifts = results.reduce((acc, r) => acc + (r.driftEvents?.length || 0), 0);
-      const totalAssets = results.reduce((acc, r) => acc + (r.totalDiscovered || 0), 0);
-
-      setScanNotice(
-        `Fleet Re-scan finished across ${results.length} active Service Account(s). Verified ${totalAssets} cloud resources, recorded ${totalDrifts} drift update(s).`,
-      );
+      setScanResult(describeScan(results));
     } catch (err) {
       setErrorMsg(errorMessage(err, 'Failed to execute fleet re-scan'));
     } finally {
@@ -463,6 +460,18 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
         {scanNotice && (
           <Alert tone="success" onDismiss={() => setScanNotice(null)}>
             {scanNotice}
+          </Alert>
+        )}
+        {scanResult && (
+          <Alert tone="success" onDismiss={() => setScanResult(null)}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{scanResult.text}</span>
+              {scanResult.newCount > 0 && (
+                <Button size="sm" variant="secondary" icon={Cloud} onClick={onImport}>
+                  Import new assets
+                </Button>
+              )}
+            </div>
           </Alert>
         )}
         <WarningList warnings={scanWarnings} />

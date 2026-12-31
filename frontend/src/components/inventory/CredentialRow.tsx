@@ -75,7 +75,7 @@ export const CredentialRow: React.FC<CredentialRowProps> = ({
           </Badge>
           {summary && summary.totalDiscovered !== undefined && (
             <span className="tabular-nums">
-              {summary.totalDiscovered} assets · {summary.updatedAssetsCount || 0} changed
+              {summary.totalDiscovered} assets · {summary.newAssetsCount || 0} to import · {summary.updatedAssetsCount || 0} changed
             </span>
           )}
         </p>

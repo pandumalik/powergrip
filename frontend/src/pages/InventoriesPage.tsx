@@ -13,6 +13,7 @@ import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { CreateInventoryModal } from '@/components/inventory/CreateInventoryModal';
 import { EditInventoryModal } from '@/components/inventory/EditInventoryModal';
 import { assetTypeLabel, providerLabel } from '@/components/inventory/labels';
+import { describeScan } from '@/utils/scan';
 import {
   Alert,
   Badge,
@@ -73,7 +74,7 @@ export const InventoriesPage: React.FC = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [isFleetScanning, setIsFleetScanning] = useState(false);
-  const [fleetNotice, setFleetNotice] = useState<string | null>(null);
+  const [fleetNotice, setFleetNotice] = useState<ReturnType<typeof describeScan> | null>(null);
   const [fleetError, setFleetError] = useState<string | null>(null);
   const [fleetWarnings, setFleetWarnings] = useState<string[]>([]);
 
@@ -123,12 +124,7 @@ export const InventoriesPage: React.FC = () => {
       setFleetWarnings(results.flatMap((r) => (r.warnings || []).map((w) => `${r.credentialName}: ${w}`)));
       await reload();
 
-      const totalDiscovered = results.reduce((acc, r) => acc + (r.totalDiscovered || 0), 0);
-      const totalDrifts = results.reduce((acc, r) => acc + (r.driftEvents?.length || 0), 0);
-
-      setFleetNotice(
-        `Fleet scan completed: Scanned ${results.length} active service account(s), verified ${totalDiscovered} cloud resources, recorded ${totalDrifts} drift update(s).`,
-      );
+      setFleetNotice(describeScan(results));
     } catch (err) {
       setFleetError(errorMessage(err, 'Fleet re-scan failed'));
     } finally {
@@ -249,7 +245,14 @@ export const InventoriesPage: React.FC = () => {
 
       {fleetNotice && (
         <Alert tone="success" onDismiss={() => setFleetNotice(null)}>
-          {fleetNotice}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{fleetNotice.text}</span>
+            {fleetNotice.newCount > 0 && permissions.canCreateInventory && (
+              <Button size="sm" variant="secondary" icon={Cloud} onClick={() => setIsCloudImportOpen(true)}>
+                Import new assets
+              </Button>
+            )}
+          </div>
         </Alert>
       )}
 
@@ -560,6 +563,10 @@ export const InventoriesPage: React.FC = () => {
         isOpen={isSaManagerOpen}
         onClose={() => setIsSaManagerOpen(false)}
         onUpdated={() => void reload()}
+        onImport={() => {
+          setIsSaManagerOpen(false);
+          setIsCloudImportOpen(true);
+        }}
       />
 
       <InventoryHistoryModal
