@@ -2,6 +2,7 @@
   "id": "powergrip-realm",
   "realm": "powergrip-realm",
   "displayName": "PowerGrip Privileged Access & Governance",
+  "loginTheme": "powergrip",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

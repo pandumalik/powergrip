@@ -149,7 +149,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 Or run everything in Docker, once `additional/.env` is filled in (step 1): `docker compose -f additional/docker-compose.yml up -d --build`, then open <http://localhost:3000>.
 
-For production, add [docker-compose.prod.yml](additional/docker-compose.prod.yml): it requires your own secrets, hides the database and Keycloak ports, and does not import the demo Keycloak realm, so you create your own.
+For production, add [docker-compose.prod.yml](additional/docker-compose.prod.yml): it requires your own secrets, hides the database and Keycloak ports, and does not import the demo Keycloak realm, so you create your own. To give that realm the PowerGrip sign-in page, choose the `powergrip` login theme under *Realm settings > Themes*.
 
 ### Demo accounts (local Keycloak only)
 
@@ -179,7 +179,7 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 ## Authentication and roles
 
 - **Password sign-in:** the backend checks the email and password against the Keycloak realm, then issues its own signed session token (HS256, 8 h by default). The user's Keycloak realm role (`Admin`, `Manager`, `Employee`) is copied to their employee record at each sign-in. Someone with none of these becomes an `Employee`, unless they are in `BOOTSTRAP_ADMIN_EMAILS`.
-- **Single sign-on (optional):** with `KEYCLOAK_PUBLIC_URL` set, the login page also offers Keycloak's own sign-in page. Use it when Keycloak asks for a second factor, which the password form cannot do. Add the PowerGrip address to the client's valid redirect URIs. Outside localhost it needs https.
+- **Single sign-on (optional):** with `KEYCLOAK_PUBLIC_URL` set, the login page also offers Keycloak's own sign-in page. Use it when Keycloak asks for a second factor, which the password form cannot do. Add the PowerGrip address to the client's valid redirect URIs. Outside localhost it needs https. That page uses the theme in [keycloak-theme/](additional/keycloak-theme/); its name, texts and blue are fixed there and do not follow PowerGrip's Settings.
 - **Google sign-in (optional):** the backend verifies the Google token with Google. Existing employees can sign in. Unknown users are registered as `Employee` only if their email domain is in `GOOGLE_ALLOWED_DOMAINS`, or as `Admin` if listed in `BOOTSTRAP_ADMIN_EMAILS`.
 - Every `/api/v1` route except `/health`, `/tenant-config` (read only), `/auth/config`, `/auth/login`, `/auth/keycloak` and `/auth/google` requires `Authorization: Bearer <token>`. The caller is reloaded from the database on every request, so offboarded employees lose access immediately.
 - Roles are enforced on the server. The frontend's [permissions.ts](frontend/src/utils/permissions.ts) only decides what to show.
@@ -320,7 +320,7 @@ cd frontend && npm run typecheck && npm test && npm run build
 ## Repository layout
 
 ```text
-additional/     docker-compose (Postgres, Keycloak, backend, frontend), DB init scripts, Keycloak realm
+additional/     docker-compose (Postgres, Keycloak, backend, frontend), DB init scripts, Keycloak realm and login theme
 backend/        Rust API: src/routes (HTTP handlers), src/services (GCP discovery, monitoring,
                 Telegram bots, background jobs),
                 src/auth.rs (sessions, roles), migrations/

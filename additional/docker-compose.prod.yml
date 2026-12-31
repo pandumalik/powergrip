@@ -13,7 +13,9 @@ services:
 
   keycloak:
     ports: !reset []
-    volumes: !reset []
+    # Keeps the login theme, drops the demo realm
+    volumes: !override
+      - ./keycloak-theme:/opt/keycloak/themes/powergrip:ro
     command: start
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN for production}
