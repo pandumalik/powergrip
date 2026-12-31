@@ -53,6 +53,8 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const locked = (field: keyof EmployeeForm) => employee.directoryFields.includes(field);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const changes = buildEmployeeChanges(employee, form);
@@ -92,6 +94,9 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
     >
       <form id="edit-employee-form" onSubmit={handleSubmit} className="space-y-4">
         {error && <Alert tone="danger">{error}</Alert>}
+        {employee.directoryFields.length > 0 && (
+          <p className="text-xs text-fg-subtle">Greyed out fields come from Keycloak. Change them there.</p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="First name" required>
             {({ id }) => (
@@ -99,6 +104,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
                 id={id}
                 type="text"
                 required
+                disabled={locked('firstName')}
                 value={form.firstName}
                 onChange={(e) => setForm({ ...form, firstName: e.target.value })}
               />
@@ -110,6 +116,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
                 id={id}
                 type="text"
                 required
+                disabled={locked('lastName')}
                 value={form.lastName}
                 onChange={(e) => setForm({ ...form, lastName: e.target.value })}
               />
@@ -123,6 +130,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
               id={id}
               type="text"
               required
+              disabled={locked('jobTitle')}
               value={form.jobTitle}
               onChange={(e) => setForm({ ...form, jobTitle: e.target.value })}
             />
@@ -136,6 +144,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
                 id={id}
                 type="email"
                 required
+                disabled={locked('email')}
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
               />
@@ -163,6 +172,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={locked('departmentId')}
                 value={form.departmentId || ''}
                 onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
               >
@@ -179,6 +189,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
             {({ id }) => (
               <Select
                 id={id}
+                disabled={locked('managerId')}
                 value={form.managerId || ''}
                 onChange={(e) => setForm({ ...form, managerId: e.target.value })}
               >

@@ -22,6 +22,10 @@ pub struct AppConfig {
     pub keycloak_url: String,
     pub keycloak_realm: String,
     pub keycloak_client_id: String,
+    /// Keycloak address as browsers reach it; single sign-on is offered only when set.
+    pub keycloak_public_url: Option<String>,
+    /// Client ID and secret of the service account that reads users; sync is off when unset.
+    pub keycloak_sync_client: Option<(String, String)>,
     /// OAuth client ID for Google sign-in; Google sign-in is disabled when unset.
     pub google_client_id: Option<String>,
     /// Email domains whose Google users are auto-registered as employees on first sign-in.
@@ -58,6 +62,11 @@ impl fmt::Debug for AppConfig {
             .field("keycloak_url", &self.keycloak_url)
             .field("keycloak_realm", &self.keycloak_realm)
             .field("keycloak_client_id", &self.keycloak_client_id)
+            .field("keycloak_public_url", &self.keycloak_public_url)
+            .field(
+                "keycloak_sync_client",
+                &self.keycloak_sync_client.as_ref().map(|(id, _)| id),
+            )
             .field("google_client_id", &self.google_client_id)
             .field("google_allowed_domains", &self.google_allowed_domains)
             .field("bootstrap_admin_emails", &self.bootstrap_admin_emails)
@@ -83,6 +92,13 @@ fn list(name: &str) -> Vec<String> {
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+fn optional(name: &str) -> Option<String> {
+    env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 fn required(name: &str) -> Result<String, String> {
@@ -211,6 +227,19 @@ impl AppConfig {
         let timebot_export_dir =
             PathBuf::from(env::var("TIMEBOT_EXPORT_DIR").unwrap_or_else(|_| "exports".to_string()));
 
+        let keycloak_sync_client =
+            match (
+                optional("KEYCLOAK_SYNC_CLIENT_ID"),
+                optional("KEYCLOAK_SYNC_CLIENT_SECRET"),
+            ) {
+                (Some(id), Some(secret)) => Some((id, secret)),
+                (None, None) => None,
+                _ => return Err(
+                    "Set both KEYCLOAK_SYNC_CLIENT_ID and KEYCLOAK_SYNC_CLIENT_SECRET, or neither"
+                        .to_string(),
+                ),
+            };
+
         Ok(Self {
             port,
             host,
@@ -227,6 +256,9 @@ impl AppConfig {
                 .unwrap_or_else(|_| "powergrip-realm".to_string()),
             keycloak_client_id: env::var("KEYCLOAK_CLIENT_ID")
                 .unwrap_or_else(|_| "powergrip-frontend".to_string()),
+            keycloak_public_url: optional("KEYCLOAK_PUBLIC_URL")
+                .map(|v| v.trim_end_matches('/').to_string()),
+            keycloak_sync_client,
             google_client_id: env::var("GOOGLE_CLIENT_ID")
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
@@ -242,6 +274,13 @@ impl AppConfig {
             timebot_eod_recap_cron,
             timebot_export_dir,
         })
+    }
+
+    pub fn keycloak_token_url(&self) -> String {
+        format!(
+            "{}/realms/{}/protocol/openid-connect/token",
+            self.keycloak_url, self.keycloak_realm
+        )
     }
 
     pub fn is_timebot_admin(&self, chat_id: i64) -> bool {
@@ -281,6 +320,8 @@ mod tests {
             keycloak_url: "http://localhost:8080".into(),
             keycloak_realm: "powergrip-realm".into(),
             keycloak_client_id: "powergrip-frontend".into(),
+            keycloak_public_url: None,
+            keycloak_sync_client: Some(("sync".into(), "sync-secret-value".into())),
             google_client_id: None,
             google_allowed_domains: vec![],
             bootstrap_admin_emails: vec![],
@@ -298,6 +339,7 @@ mod tests {
         assert!(!rendered.contains("super_secret_pw"));
         assert!(!rendered.contains("0123456789abcdef"));
         assert!(!rendered.contains("super_secret_bot_token"));
+        assert!(!rendered.contains("sync-secret-value"));
         assert!(!rendered.contains("171")); // 0xAB = 171
         assert!(rendered.contains("[REDACTED]"));
     }

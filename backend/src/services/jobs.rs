@@ -1,4 +1,4 @@
-//! Background maintenance: grant expiry and scheduled cloud-credential scans.
+//! Background maintenance: grant expiry, the Keycloak sync and scheduled cloud-credential scans.
 
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::crypto::CredentialCipher;
 use crate::routes::cloud_credential_routes::scan_credential_internal;
+use crate::services::directory_sync;
 use crate::state::AppState;
 
 const TICK: Duration = Duration::from_secs(60);
@@ -49,6 +50,12 @@ pub fn spawn_background_jobs(
                         Ok(0) => {}
                         Ok(n) => tracing::info!("Expired {} access grant(s)", n),
                         Err(e) => tracing::error!("Grant expiry job failed: {}", e),
+                    }
+                    if *shutdown_rx.borrow() {
+                        break;
+                    }
+                    if let Err(e) = directory_sync::run_if_due(&state).await {
+                        tracing::error!("Scheduled Keycloak sync failed: {:?}", e);
                     }
                     if *shutdown_rx.borrow() {
                         break;

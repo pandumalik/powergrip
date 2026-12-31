@@ -33,6 +33,7 @@ export const api = {
 
 export type { DeleteResult, BulkDeleteResult } from './types';
 export type { AuthConfig, GoogleLoginPayload, ProfileUpdate } from './auth';
+export type { DirectorySync } from './employees';
 export type { DiscoveredResource, DiscoverCloudResult, BulkImportItem } from './inventories';
 export type { CreateCloudCredentialInput, GcpLocalProject, GcpLocalSyncResult } from './cloudCredentials';
 export type { RequestAccessInput, AccessGrantUpdate } from './access';

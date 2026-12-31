@@ -18,6 +18,7 @@ use crate::models::{
 };
 use crate::patch::Patch;
 use crate::routes::access_routes::close_all_grants_for_employee;
+use crate::services::directory_sync;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -26,6 +27,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/employees/departments",
             get(list_departments).post(create_department),
+        )
+        .route(
+            "/employees/directory-sync",
+            get(directory_sync_status).post(run_directory_sync),
         )
         .route(
             "/employees/:id",
@@ -44,7 +49,7 @@ const EMPLOYEE_SELECT_SCOPED: &str = r#"
         e.first_name, e.last_name, e.email, e.job_title,
         e.hierarchy_path::text as hierarchy_path,
         e.employment_status::text as employment_status,
-        e.join_date, e.exit_date, e.metadata, e.created_at, e.updated_at,
+        e.join_date, e.exit_date, e.metadata, e.directory_fields, e.created_at, e.updated_at,
         COALESCE((
             SELECT to_json(d) FROM (
                 SELECT id, code, name FROM departments WHERE id = e.department_id
@@ -93,7 +98,7 @@ pub async fn fetch_employee_by_id(pool: &PgPool, id: Uuid) -> Result<Employee, A
 
 /// Recomputes every employee's `hierarchy_path` from `manager_id`. Labels are the
 /// employee number with characters outside [A-Za-z0-9_] replaced by '_'.
-async fn rebuild_hierarchy(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
+pub async fn rebuild_hierarchy(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
     sqlx::query(
         r#"
         WITH RECURSIVE tree AS (
@@ -306,6 +311,32 @@ async fn update_employee(
         }
     }
 
+    let sent: Vec<&str> = [
+        ("employeeNumber", employee_number.is_some()),
+        ("firstName", first_name.is_some()),
+        ("lastName", last_name.is_some()),
+        ("email", email.is_some()),
+        ("jobTitle", job_title.is_some()),
+        ("departmentId", dto.department_id.is_set()),
+        ("managerId", dto.manager_id.is_set()),
+    ]
+    .into_iter()
+    .filter_map(|(name, set)| set.then_some(name))
+    .collect();
+    let managed: Option<Vec<String>> = sqlx::query_scalar(
+        "SELECT ARRAY(SELECT unnest(directory_fields) INTERSECT SELECT unnest($2::text[])) FROM employees WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&sent)
+    .fetch_optional(&pool)
+    .await?;
+    if let Some(managed) = managed.filter(|m| !m.is_empty()) {
+        return Err(AppError::BadRequest(format!(
+            "Managed in Keycloak, change it there: {}.",
+            managed.join(", ")
+        )));
+    }
+
     let mut tx = pool.begin().await?;
     // Lock involved rows in deterministic UUID order to prevent deadlocks during concurrent moves.
     let (current_path, manager_path) = if let Patch::Value(manager_id) = dto.manager_id {
@@ -416,7 +447,7 @@ async fn update_employee(
         let closed = close_all_grants_for_employee(
             &mut tx,
             id,
-            &user,
+            Some(&user),
             "Employee status changed to inactive",
         )
         .await?;
@@ -465,7 +496,8 @@ async fn offboard_employee(
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", id)))?;
 
-    let closed = close_all_grants_for_employee(&mut tx, id, &user, "Employee offboarded").await?;
+    let closed =
+        close_all_grants_for_employee(&mut tx, id, Some(&user), "Employee offboarded").await?;
     tx.commit().await?;
     tracing::info!(
         "Offboarded employee {} ({} grant(s) revoked or cancelled)",
@@ -519,6 +551,23 @@ async fn delete_employee(
             Err(err.into())
         }
     }
+}
+
+async fn directory_sync_status(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN)?;
+    Ok(Json(directory_sync::status(&state).await?))
+}
+
+async fn run_directory_sync(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<impl IntoResponse, AppError> {
+    user.require(ADMIN)?;
+    directory_sync::run(&state).await?;
+    Ok(Json(directory_sync::status(&state).await?))
 }
 
 async fn list_departments(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {

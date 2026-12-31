@@ -22,6 +22,15 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+/// Result of the browser redirect to Keycloak (authorization code flow with PKCE).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeycloakCodeRequest {
+    pub code: String,
+    pub code_verifier: String,
+    pub redirect_uri: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoogleAuthRequest {
@@ -45,6 +54,7 @@ pub struct AuthUser {
     pub job_title: String,
     pub avatar: String,
     pub hierarchy_path: Option<String>,
+    pub directory_fields: Vec<String>,
     pub auth_provider: String,
     pub preferences: Value,
 }
@@ -53,7 +63,7 @@ impl AuthUser {
     async fn load(pool: &PgPool, u: &CurrentUser) -> Result<Self, AppError> {
         let row = sqlx::query(
             r#"
-            SELECT e.first_name, e.last_name, d.name AS department,
+            SELECT e.first_name, e.last_name, e.directory_fields, d.name AS department,
                    TRIM(m.first_name || ' ' || m.last_name) AS manager,
                    COALESCE(p.preferences, '{}'::jsonb) AS preferences
             FROM employees e
@@ -78,6 +88,7 @@ impl AuthUser {
             job_title: u.job_title.clone(),
             avatar: u.avatar.clone().unwrap_or_default(),
             hierarchy_path: u.hierarchy_path.clone(),
+            directory_fields: row.get("directory_fields"),
             auth_provider: u.auth_provider.clone(),
             preferences: row.get("preferences"),
         })
@@ -95,6 +106,7 @@ pub fn public_router() -> Router<AppState> {
     Router::new()
         .route("/auth/config", get(auth_config))
         .route("/auth/login", post(login_handler))
+        .route("/auth/keycloak", post(keycloak_code_handler))
         .route("/auth/google", post(google_auth_handler))
 }
 
@@ -105,7 +117,14 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn auth_config(State(state): State<AppState>) -> impl IntoResponse {
-    Json(json!({ "googleClientId": state.config.google_client_id }))
+    let cfg = &state.config;
+    let keycloak = cfg.keycloak_public_url.as_ref().map(|url| {
+        json!({
+            "authUrl": format!("{url}/realms/{}/protocol/openid-connect/auth", cfg.keycloak_realm),
+            "clientId": cfg.keycloak_client_id,
+        })
+    });
+    Json(json!({ "googleClientId": cfg.google_client_id, "keycloak": keycloak }))
 }
 
 async fn get_current_user(
@@ -168,8 +187,9 @@ async fn update_profile(
     sqlx::query(
         r#"
         UPDATE employees SET
-            first_name = $2,
-            last_name = $3,
+            -- Names that come from Keycloak stay as they are.
+            first_name = CASE WHEN 'firstName' = ANY(directory_fields) THEN first_name ELSE $2 END,
+            last_name = CASE WHEN 'lastName' = ANY(directory_fields) THEN last_name ELSE $3 END,
             metadata = CASE
                 WHEN NOT $4 THEN metadata
                 WHEN $5::text IS NULL THEN metadata - 'avatar'
@@ -252,6 +272,24 @@ async fn find_employee_by_email(
     Ok(row.map(|r| (r.get("id"), r.get("employment_status"))))
 }
 
+/// The Keycloak ID wins, so sign-in keeps working when someone's email changes.
+async fn find_keycloak_employee(
+    state: &AppState,
+    sub: Option<Uuid>,
+    email: &str,
+) -> Result<Option<(Uuid, String)>, AppError> {
+    let row = sqlx::query(
+        "SELECT id, employment_status::text AS employment_status FROM employees WHERE user_id = $1",
+    )
+    .bind(sub)
+    .fetch_optional(&state.pool)
+    .await?;
+    match row {
+        Some(r) => Ok(Some((r.get("id"), r.get("employment_status")))),
+        None => find_employee_by_email(state, email).await,
+    }
+}
+
 fn ensure_active_employee(status: &str) -> Result<(), AppError> {
     if is_active_employment_status(status) {
         Ok(())
@@ -326,21 +364,56 @@ async fn login_handler(
         ));
     }
 
-    let cfg = &state.config;
-    let token_url = format!(
-        "{}/realms/{}/protocol/openid-connect/token",
-        cfg.keycloak_url, cfg.keycloak_realm
-    );
-    let res = state
-        .http
-        .post(&token_url)
-        .form(&[
-            ("client_id", cfg.keycloak_client_id.as_str()),
+    let rejected = if state.config.keycloak_public_url.is_some() {
+        "Invalid email or password. If your account uses two-step verification, use single sign-on."
+    } else {
+        "Invalid email or password."
+    };
+    let claims = keycloak_claims(
+        &state,
+        &[
+            ("client_id", state.config.keycloak_client_id.as_str()),
             ("grant_type", "password"),
             ("scope", "openid"),
             ("username", email.as_str()),
             ("password", payload.password.as_str()),
-        ])
+        ],
+        rejected,
+    )
+    .await?;
+    sign_in_keycloak_user(&state, &claims, &email).await
+}
+
+async fn keycloak_code_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<KeycloakCodeRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    let claims = keycloak_claims(
+        &state,
+        &[
+            ("client_id", state.config.keycloak_client_id.as_str()),
+            ("grant_type", "authorization_code"),
+            ("code", payload.code.as_str()),
+            ("code_verifier", payload.code_verifier.as_str()),
+            ("redirect_uri", payload.redirect_uri.as_str()),
+        ],
+        "Single sign-on expired or was already used. Please try again.",
+    )
+    .await?;
+    sign_in_keycloak_user(&state, &claims, "").await
+}
+
+/// Calls Keycloak's token endpoint and returns the claims of the access token.
+async fn keycloak_claims(
+    state: &AppState,
+    form: &[(&str, &str)],
+    rejected: &str,
+) -> Result<Value, AppError> {
+    let token_url = state.config.keycloak_token_url();
+    let res = state
+        .http
+        .post(&token_url)
+        .form(form)
         .send()
         .await
         .map_err(|e| {
@@ -354,9 +427,7 @@ async fn login_handler(
     let status = res.status();
     let body: Value = res.json().await.unwrap_or_default();
     if status.as_u16() == 400 || status.as_u16() == 401 {
-        return Err(AppError::Unauthorized(
-            "Invalid email or password.".to_string(),
-        ));
+        return Err(AppError::Unauthorized(rejected.to_string()));
     }
     if !status.is_success() {
         tracing::error!("Keycloak token endpoint returned {}: {}", status, body);
@@ -365,27 +436,30 @@ async fn login_handler(
         ));
     }
 
-    let claims = body
-        .get("access_token")
+    body.get("access_token")
         .and_then(|t| t.as_str())
         .and_then(jwt_payload)
-        .ok_or_else(|| {
-            AppError::Internal("Keycloak returned no usable access token.".to_string())
-        })?;
+        .ok_or_else(|| AppError::Internal("Keycloak returned no usable access token.".to_string()))
+}
 
+async fn sign_in_keycloak_user(
+    state: &AppState,
+    claims: &Value,
+    typed_email: &str,
+) -> Result<Json<AuthResponse>, AppError> {
     let kc_email = claims
         .get("email")
         .and_then(|v| v.as_str())
-        .unwrap_or(&email)
+        .unwrap_or(typed_email)
         .to_lowercase();
     let kc_sub = claims
         .get("sub")
         .and_then(|v| v.as_str())
         .and_then(|s| Uuid::parse_str(s).ok());
     // Keycloak realm roles are authoritative for Keycloak users.
-    let kc_role = extract_keycloak_role(&claims);
+    let kc_role = extract_keycloak_role(claims);
 
-    let (employee_id, emp_status) = find_employee_by_email(&state, &kc_email).await?.ok_or_else(|| {
+    let (employee_id, emp_status) = find_keycloak_employee(state, kc_sub, &kc_email).await?.ok_or_else(|| {
         AppError::Forbidden(
             "Your Keycloak account has no PowerGrip employee profile. Ask an administrator to add you to the directory.".to_string(),
         )
@@ -393,7 +467,12 @@ async fn login_handler(
     ensure_active_employee(&emp_status)?;
 
     let mut tx = state.pool.begin().await?;
-    if let Some(role) = kc_role {
+    // Losing every role in Keycloak ends Admin/Manager here too, except for bootstrap Admins:
+    // a realm without these role names would lock everyone out.
+    let new_role = kc_role.or_else(|| {
+        (!state.config.bootstrap_admin_emails.contains(&kc_email)).then_some(Role::Employee)
+    });
+    if let Some(role) = new_role {
         sqlx::query(
             "UPDATE employees SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{role}', to_jsonb($2::text)) WHERE id = $1",
         )
@@ -419,7 +498,7 @@ async fn login_handler(
     .await?;
     tx.commit().await?;
 
-    finish_login(&state, employee_id, "keycloak").await
+    finish_login(state, employee_id, "keycloak").await
 }
 
 async fn google_auth_handler(

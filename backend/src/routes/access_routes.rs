@@ -117,16 +117,16 @@ async fn lock_grant(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Lock
     })
 }
 
-async fn audit(
+async fn audit<'a>(
     tx: &mut Transaction<'_, Postgres>,
     grant_id: Uuid,
     employee_id: Uuid,
     inventory_id: Uuid,
     action: &str,
-    actor: &CurrentUser,
+    actor: impl Into<Option<&'a CurrentUser>>,
     mut metadata: Value,
 ) -> Result<(), AppError> {
-    if let Some(obj) = metadata.as_object_mut() {
+    if let (Some(obj), Some(actor)) = (metadata.as_object_mut(), actor.into()) {
         obj.insert("actorId".to_string(), json!(actor.id));
         obj.insert("actorEmail".to_string(), json!(actor.email));
     }
@@ -729,10 +729,11 @@ async fn list_audit_logs(
 
 /// Revokes every ACTIVE grant and cancels every open request of an employee, inside the
 /// caller's transaction. Used by offboarding.
+/// `actor` is `None` when the system does it (Keycloak sync).
 pub async fn close_all_grants_for_employee(
     tx: &mut Transaction<'_, Postgres>,
     employee_id: Uuid,
-    actor: &CurrentUser,
+    actor: Option<&CurrentUser>,
     reason: &str,
 ) -> Result<u64, AppError> {
     let rows = sqlx::query(
@@ -747,7 +748,7 @@ pub async fn close_all_grants_for_employee(
         "#,
     )
     .bind(employee_id)
-    .bind(actor.id)
+    .bind(actor.map(|a| a.id))
     .bind(reason)
     .fetch_all(&mut **tx)
     .await?;

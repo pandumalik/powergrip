@@ -1,3 +1,4 @@
+pub mod directory_sync;
 pub mod gcp_discovery;
 pub mod jobs;
 pub mod monitoring;

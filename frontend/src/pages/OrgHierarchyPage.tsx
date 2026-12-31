@@ -5,6 +5,7 @@ import type { Employee, UpdatePayload } from '@/types';
 import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { EmployeeDetailsModal } from '@/components/employees/EmployeeDetailsModal';
+import { DirectorySyncCard } from '@/components/employees/DirectorySyncCard';
 import { EditEmployeeModal } from '@/components/employees/EditEmployeeModal';
 import { EmailLink } from '@/components/employees/EmailLink';
 import { EmployeeAvatar } from '@/components/employees/EmployeeAvatar';
@@ -211,6 +212,8 @@ export const OrgHierarchyPage: React.FC = () => {
           </div>
         </Alert>
       )}
+
+      {canManage && <DirectorySyncCard onSynced={reload} />}
 
       <div className="space-y-3">
         <Toolbar>
