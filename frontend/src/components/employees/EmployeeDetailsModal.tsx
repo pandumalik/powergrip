@@ -41,7 +41,7 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
   );
   const employeeGrants = accessGrants.data.filter((g) => g.employeeId === employee.id);
 
-  const manager = employees.find((e) => e.id === employee.managerId);
+  const manager = employees.find((e) => e.id === employee.managerId) ?? employee.manager;
 
   const department = departments.find((d) => d.id === employee.departmentId);
 

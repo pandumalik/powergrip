@@ -139,7 +139,7 @@ pub fn verify_token(token: &str, secret: &str) -> Result<(Uuid, String), AppErro
 }
 
 /// Statuses whose holders may still sign in and use the API.
-const ACTIVE_STATUSES: &[&str] = &["ACTIVE", "PROBATION", "ON_LEAVE"];
+pub const ACTIVE_STATUSES: &[&str] = &["ACTIVE", "PROBATION", "ON_LEAVE"];
 
 pub fn is_active_employment_status(status: &str) -> bool {
     ACTIVE_STATUSES.contains(&status)

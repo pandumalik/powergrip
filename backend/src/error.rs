@@ -19,33 +19,43 @@ pub enum AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(err: sqlx::Error) -> Self {
-        if let sqlx::Error::Database(ref db_err) = err {
-            let code = db_err.code().unwrap_or_default().to_string();
-            match code.as_str() {
-                // foreign_key_violation
-                "23503" => {
-                    return AppError::Conflict(
-                        "Operation violates foreign key constraints: linked resources exist in the database.".to_string(),
-                    )
-                }
-                // unique_violation
-                "23505" => {
-                    return AppError::Conflict(format!("Unique constraint violation: {}", db_err.message()))
-                }
-                // not_null_violation, check_violation
-                "23502" | "23514" => return AppError::BadRequest(db_err.message().to_string()),
-                // class 22: data exceptions (invalid enum value, malformed inet/date, ...)
-                c if c.starts_with("22") => return AppError::BadRequest(db_err.message().to_string()),
-                _ => {}
-            }
+        let sqlx::Error::Database(db_err) = &err else {
+            return AppError::Database(err);
+        };
+        let message = db_err.message();
+        match db_err.code().as_deref().unwrap_or_default() {
+            // foreign_key_violation
+            "23503" => AppError::Conflict(
+                "Operation violates foreign key constraints: linked resources exist in the database.".to_string(),
+            ),
+            // unique_violation
+            "23505" => AppError::Conflict(format!("Unique constraint violation: {message}")),
+            // not_null_violation, check_violation
+            "23502" | "23514" => AppError::BadRequest(message.to_string()),
+            // class 22: data exceptions (invalid enum value, malformed inet/date, ...)
+            c if c.starts_with("22") => AppError::BadRequest(message.to_string()),
+            _ => AppError::Database(err),
         }
-        AppError::Database(err)
     }
 }
 
-impl From<serde_json::Error> for AppError {
-    fn from(err: serde_json::Error) -> Self {
-        AppError::BadRequest(format!("Invalid JSON payload: {}", err))
+/// For `map_err` on a DELETE: says why the row is still needed.
+pub fn in_use(message: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
+    move |e| match &e {
+        sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
+            AppError::Conflict(message.to_string())
+        }
+        _ => e.into(),
+    }
+}
+
+/// For `map_err` on a write: replaces the raw unique-constraint text with a message people can act on.
+pub fn duplicate(message: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
+    move |e| match &e {
+        sqlx::Error::Database(db) if db.is_unique_violation() => {
+            AppError::Conflict(message.to_string())
+        }
+        _ => e.into(),
     }
 }
 

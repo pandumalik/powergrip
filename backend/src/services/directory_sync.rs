@@ -157,7 +157,24 @@ pub fn is_enabled(state: &AppState) -> bool {
     state.config.keycloak_sync_client.is_some()
 }
 
-async fn fetch_users(state: &AppState) -> Result<Vec<KeycloakUser>, AppError> {
+/// Whether the next sync would import this person (again).
+pub async fn has_enabled_account(
+    state: &AppState,
+    user_id: Option<Uuid>,
+    email: &str,
+) -> Result<bool, AppError> {
+    let mut found = query_users(state, &[("email", email), ("exact", "true")]).await?;
+    if let Some(id) = user_id {
+        found.extend(query_users(state, &[("search", &format!("id:{id}"))]).await?);
+    }
+    Ok(found.iter().any(|u| u.enabled))
+}
+
+/// All users that match `filter`; an empty filter lists everyone.
+async fn query_users(
+    state: &AppState,
+    filter: &[(&str, &str)],
+) -> Result<Vec<KeycloakUser>, AppError> {
     let cfg = &state.config;
     let (client_id, secret) = cfg.keycloak_sync_client.as_ref().ok_or_else(|| {
         AppError::ServiceUnavailable("Keycloak sync is not configured on this server.".to_string())
@@ -203,6 +220,7 @@ async fn fetch_users(state: &AppState) -> Result<Vec<KeycloakUser>, AppError> {
             .get(&base)
             .query(&[("first", page * PAGE_SIZE), ("max", PAGE_SIZE)])
             .query(&[("briefRepresentation", false)])
+            .query(filter)
             .bearer_auth(token["access_token"].as_str().unwrap_or_default())
             .send()
             .await
@@ -223,10 +241,15 @@ async fn fetch_users(state: &AppState) -> Result<Vec<KeycloakUser>, AppError> {
             break;
         }
     }
+    Ok(users)
+}
+
+async fn fetch_users(state: &AppState) -> Result<Vec<KeycloakUser>, AppError> {
+    let users = query_users(state, &[]).await?;
     if users.is_empty() {
-        return Err(failed(
-            "Keycloak returned no users. Check the realm and that the sync client's service account has the view-users role.",
-            "empty list".to_string(),
+        tracing::error!("Keycloak sync: empty user list");
+        return Err(AppError::ServiceUnavailable(
+            "Keycloak returned no users. Check the realm and that the sync client's service account has the view-users role.".to_string(),
         ));
     }
     Ok(users)
@@ -303,20 +326,13 @@ async fn department_id(
     Ok(id)
 }
 
-async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<SyncReport, AppError> {
-    let mut report = SyncReport::default();
-    let mut tx = pool.begin().await?;
-    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
-        .bind(LOCK_KEY)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !locked {
-        return Err(AppError::Conflict(
-            "A Keycloak sync is already running.".to_string(),
-        ));
-    }
-
-    let existing = load_existing(&mut tx).await?;
+/// Pairs every Keycloak user with an employee, by Keycloak ID and then by email, and gives new
+/// people an ID. Returns the pairs with the email to store, and all employees that were found.
+fn pair_users<'a>(
+    users: &'a [KeycloakUser],
+    existing: &HashMap<Uuid, Existing>,
+    issues: &mut Vec<String>,
+) -> (Vec<(&'a KeycloakUser, String, Uuid)>, HashSet<Uuid>) {
     let by_user_id: HashMap<Uuid, Uuid> = existing
         .iter()
         .filter_map(|(id, e)| Some((e.profile.user_id?, *id)))
@@ -325,52 +341,46 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<SyncReport, Ap
         .iter()
         .map(|(id, e)| (e.profile.email.to_lowercase(), *id))
         .collect();
-    let mut number_owner: HashMap<String, Uuid> = existing
-        .iter()
-        .map(|(id, e)| (e.profile.employee_number.clone(), *id))
-        .collect();
-
-    // 1. Pair every Keycloak user with an employee: by Keycloak ID, then by email.
     let mut claimed: HashSet<Uuid> = users
         .iter()
         .filter_map(|u| by_user_id.get(&u.id).copied())
         .collect();
-    let mut pairs: Vec<(&KeycloakUser, String, Uuid)> = Vec::new();
-    for user in &users {
+    let mut pairs = Vec::new();
+    for user in users {
         let email = user
             .email
             .as_deref()
             .map(|e| e.trim().to_lowercase())
             .filter(|e| e.contains('@') && e.chars().count() <= 255);
-        let linked = by_user_id.get(&user.id).copied();
-        let Some(email) = email else {
-            // Without an email there is no profile to create, but a disabled account still counts.
-            match linked {
-                Some(id) => pairs.push((user, existing[&id].profile.email.clone(), id)),
-                None if user.enabled => report.issues.push(format!(
-                    "{}: not imported, no usable email address.",
-                    user.label()
-                )),
-                None => {}
-            }
-            continue;
-        };
-        if let Some(id) = linked {
-            let owner = *email_owner.entry(email.clone()).or_insert(id);
-            if owner == id {
+
+        if let Some(&id) = by_user_id.get(&user.id) {
+            let current = &existing[&id].profile.email;
+            // Without an email in Keycloak the current one stays; a disabled account still counts.
+            let email = email.unwrap_or_else(|| current.clone());
+            if *email_owner.entry(email.clone()).or_insert(id) == id {
                 pairs.push((user, email, id));
             } else {
-                report.issues.push(format!(
+                issues.push(format!(
                     "{}: email not updated, another employee already uses it.",
                     user.label()
                 ));
-                pairs.push((user, existing[&id].profile.email.clone(), id));
+                pairs.push((user, current.clone(), id));
             }
             continue;
         }
+
+        let Some(email) = email else {
+            if user.enabled {
+                issues.push(format!(
+                    "{}: not imported, no usable email address.",
+                    user.label()
+                ));
+            }
+            continue;
+        };
         match email_owner.get(&email).copied() {
             Some(id) if claimed.insert(id) => pairs.push((user, email, id)),
-            Some(_) => report.issues.push(format!(
+            Some(_) => issues.push(format!(
                 "{}: not imported, another Keycloak user has the same email.",
                 user.label()
             )),
@@ -383,28 +393,25 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<SyncReport, Ap
             None => {}
         }
     }
+    (pairs, claimed)
+}
 
-    // 2. Resolve managers. Loops are judged on the whole result, so a reorganisation is applied at once.
+/// The managers that Keycloak names, for those who are found among the paired people.
+fn directory_managers(
+    pairs: &[(&KeycloakUser, String, Uuid)],
+    issues: &mut Vec<String>,
+) -> HashMap<Uuid, Uuid> {
     let mut people: HashMap<String, Uuid> = HashMap::new();
-    for (user, email, id) in &pairs {
-        for key in [
-            user.attr("LDAP_ENTRY_DN", usize::MAX),
-            Some(email.clone()),
-            Some(user.username.clone()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            people.entry(normalize_ref(&key)).or_insert(*id);
+    for (user, email, id) in pairs {
+        if let Some(dn) = user.attr("LDAP_ENTRY_DN", usize::MAX) {
+            people.entry(normalize_ref(&dn)).or_insert(*id);
+        }
+        for key in [email, &user.username] {
+            people.entry(normalize_ref(key)).or_insert(*id);
         }
     }
-    let mut current_managers: HashMap<Uuid, Option<Uuid>> = existing
-        .iter()
-        .map(|(id, e)| (*id, e.profile.manager_id))
-        .collect();
-    let mut directory_managers: HashMap<Uuid, Uuid> = HashMap::new();
-    for (user, _, id) in &pairs {
-        current_managers.entry(*id).or_insert(None);
+    let mut managers = HashMap::new();
+    for (user, _, id) in pairs {
         let Some(raw) = user.attr("manager", usize::MAX) else {
             continue;
         };
@@ -412,26 +419,52 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<SyncReport, Ap
             // Directories often list the head of the company as their own manager.
             Some(manager) if manager == id => {}
             Some(manager) => {
-                directory_managers.insert(*id, *manager);
+                managers.insert(*id, *manager);
             }
-            None if user.enabled => report.issues.push(format!(
+            None if user.enabled => issues.push(format!(
                 "{}: manager \"{raw}\" was not found among the imported people.",
                 user.label()
             )),
             None => {}
         }
     }
+    managers
+}
+
+/// `None` when another run is busy.
+async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<Option<SyncReport>, AppError> {
+    let mut report = SyncReport::default();
+    let mut tx = pool.begin().await?;
+    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
+        .bind(LOCK_KEY)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !locked {
+        return Ok(None);
+    }
+
+    let existing = load_existing(&mut tx).await?;
+    let mut number_owner: HashMap<String, Uuid> = existing
+        .iter()
+        .map(|(id, e)| (e.profile.employee_number.clone(), *id))
+        .collect();
+    let (pairs, claimed) = pair_users(&users, &existing, &mut report.issues);
+
+    // Loops are judged on the whole result, so a reorganisation is applied at once.
+    let mut current_managers: HashMap<Uuid, Option<Uuid>> =
+        pairs.iter().map(|(_, _, id)| (*id, None)).collect();
+    current_managers.extend(existing.iter().map(|(id, e)| (*id, e.profile.manager_id)));
+    let directory_managers = directory_managers(&pairs, &mut report.issues);
     let (managers, looping) = merge_managers(&current_managers, &directory_managers);
 
-    // 3. Write people first without managers: a manager may be created after their reports.
+    // Write people first without managers: a manager may be created after their reports.
     let mut departments = HashMap::new();
     let mut manager_changes: Vec<(Uuid, Option<Uuid>)> = Vec::new();
     for (user, email, id) in &pairs {
         let id = *id;
         let before = existing.get(&id);
         if let Some(e) = before {
-            let active = is_active_employment_status(&e.status);
-            if !active {
+            if !is_active_employment_status(&e.status) {
                 if user.enabled {
                     report.issues.push(format!(
                         "{}: enabled in Keycloak but {} in PowerGrip. Left unchanged.",
@@ -567,7 +600,7 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<SyncReport, Ap
     }
     rebuild_hierarchy(&mut tx).await?;
 
-    // 4. Accounts that vanished are only reported: a wrong LDAP filter must not offboard people.
+    // Accounts that vanished are only reported: a wrong LDAP filter must not offboard people.
     for (id, e) in &existing {
         if e.profile.user_id.is_some()
             && !claimed.contains(id)
@@ -582,7 +615,7 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<SyncReport, Ap
     report.issues.sort();
     report.no_manager.sort();
     tx.commit().await?;
-    Ok(report)
+    Ok(Some(report))
 }
 
 /// Runs one sync and stores its result, including a failure, for the Employees page.
@@ -592,7 +625,13 @@ pub async fn run(state: &AppState) -> Result<(), AppError> {
         Err(e) => Err(e),
     };
     let report = match &result {
-        Ok(report) => {
+        // The run that is busy will store its own result.
+        Ok(None) => {
+            return Err(AppError::Conflict(
+                "A Keycloak sync is already running.".to_string(),
+            ))
+        }
+        Ok(Some(report)) => {
             tracing::info!(
                 "Keycloak sync: {} created, {} updated, {} offboarded, {} issue(s)",
                 report.created,
@@ -602,8 +641,6 @@ pub async fn run(state: &AppState) -> Result<(), AppError> {
             );
             json!(report)
         }
-        // The run that holds the lock will store its own result.
-        Err(AppError::Conflict(_)) => return result.map(|_| ()),
         Err(AppError::ServiceUnavailable(msg)) => json!(SyncReport {
             error: Some(msg.clone()),
             ..Default::default()

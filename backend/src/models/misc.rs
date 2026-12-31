@@ -4,7 +4,7 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct MiscEntry {
     pub id: Uuid,
@@ -21,10 +21,4 @@ pub struct MiscEntry {
 pub struct SetMiscDto {
     pub value: Value,
     pub description: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppendMiscDto {
-    pub item: Value,
 }

@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::patch::Patch;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Client {
     pub id: Uuid,
@@ -22,15 +22,12 @@ pub struct Client {
     pub timezone: String,
     #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub contracts: Option<Vec<Contract>>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub projects: Option<Vec<Value>>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventories: Option<Vec<Value>>,

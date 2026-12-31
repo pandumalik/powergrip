@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::patch::Patch;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Inventory {
     pub id: Uuid,
@@ -27,19 +27,15 @@ pub struct Inventory {
     pub connection_info: Value,
     #[sqlx(json(nullable))]
     pub tags: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub client: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub project: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub access_grants: Option<Vec<Value>>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub history: Option<Vec<Value>>,
@@ -47,7 +43,7 @@ pub struct Inventory {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudCredential {
     pub id: Uuid,
@@ -65,7 +61,6 @@ pub struct CloudCredential {
     pub last_scan_error: Option<String>,
     #[sqlx(json(nullable))]
     pub last_scan_summary: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub client: Option<Value>,
@@ -73,7 +68,7 @@ pub struct CloudCredential {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct InventoryHistory {
     pub id: Uuid,
@@ -87,11 +82,9 @@ pub struct InventoryHistory {
     pub new_state: Option<Value>,
     pub source: String,
     pub created_at: DateTime<Utc>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventory: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub service_account: Option<Value>,
@@ -175,7 +168,7 @@ pub struct DiscoverCloudRequest {
     pub credential_id: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredResource {
     pub candidate_id: String,
@@ -189,7 +182,6 @@ pub struct DiscoveredResource {
     pub primary_ip: Option<String>,
     pub specs: Value,
     pub cloud_metadata: Value,
-    #[serde(default)]
     pub is_duplicate: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duplicate_reason: Option<String>,
@@ -199,7 +191,7 @@ pub struct DiscoveredResource {
     pub existing_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoverCloudResponse {
     pub provider: String,
@@ -233,7 +225,7 @@ pub struct BulkImportRequest {
     pub items: Vec<BulkImportItem>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriftEvent {
     pub inventory_id: String,
@@ -243,7 +235,7 @@ pub struct DriftEvent {
     pub change_summary: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReScanSummaryResult {
     pub credential_id: Uuid,

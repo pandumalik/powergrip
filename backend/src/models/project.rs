@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::patch::Patch;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: Uuid,
@@ -20,25 +20,20 @@ pub struct Project {
     pub start_date: NaiveDate,
     pub end_date: Option<NaiveDate>,
     pub description: Option<String>,
-    #[serde(default)]
     #[sqlx(json)]
     pub assigned_members: Value,
     #[sqlx(json(nullable))]
     pub tags: Option<Value>,
     pub version: i32,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub client: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub contract: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub project_manager: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventories: Option<Vec<Value>>,
@@ -82,11 +77,4 @@ pub struct UpdateProjectDto {
     pub description: Patch<String>,
     pub assigned_members: Option<Value>,
     pub tags: Option<Value>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AssignMemberDto {
-    pub employee_id: String,
-    pub role: String,
 }

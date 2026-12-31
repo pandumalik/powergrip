@@ -199,7 +199,7 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 | Approve ADMIN / ROOT_SUPERADMIN | ✓ | | |
 | Revoke grants | any | any | own |
 | Edit / delete grant records | ✓ | | |
-| Create, edit, offboard employees | ✓ | | |
+| Create, edit, offboard, delete employees | ✓ | | |
 | Log work, export own timesheets | ✓ | ✓ | ✓ |
 | See everyone's timesheets, send reminders and recaps | ✓ | ✓ | |
 | Add Telegram bots and choose what they do | ✓ | | |
@@ -216,7 +216,8 @@ Nobody can approve their own request.
 1. **Request:** asset, access level, duration (1–720 h) or permanent, and a justification. Status `PENDING`.
 2. **Review:** an approver (not the requester) approves (`ACTIVE`, valid from now for the requested duration) or rejects (`REJECTED`). The requester can cancel while it is pending (`CANCELLED`).
 3. **End:** an active grant is revoked manually (`REVOKED`) or expires automatically (`EXPIRED`). A background job checks every minute.
-4. **Offboarding** an employee revokes all their active grants and cancels their open requests in the same transaction.
+4. **Offboarding** an employee revokes all their active grants and cancels their open requests in the same transaction. Terminated and resigned people are listed under **Employees > Archived**, which is loaded only when opened.
+5. **Deleting** an employee does the same, then moves their record, access grants and project roles to the `deleted_employees` table. The app never shows that table; it is there for audits. Direct reports are left without a manager. Someone who is still enabled in Keycloak must be disabled there first, or the next sync would add them back.
 
 Every transition is written to `access_audit_logs` with the acting user.
 

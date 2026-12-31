@@ -11,6 +11,7 @@ import { EmailLink } from '@/components/employees/EmailLink';
 import { EmployeeAvatar } from '@/components/employees/EmployeeAvatar';
 import { RoleBadge } from '@/components/employees/RoleBadge';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { useOnDemand } from '@/hooks/useOnDemand';
 import { useOrgData } from '@/hooks/useOrgData';
 import {
   Alert,
@@ -25,6 +26,7 @@ import {
   PageHeader,
   Select,
   TableContainer,
+  Tabs,
   Toolbar,
   cn,
   table,
@@ -38,7 +40,18 @@ import {
 
 export const OrgHierarchyPage: React.FC = () => {
   const { permissions } = useAuth();
-  const { employees, departments, isLoading, loadError, reload } = useOrgData();
+  const org = useOrgData();
+  const { departments } = org;
+  const [tab, setTab] = useState<'current' | 'archived'>('current');
+  const isArchive = tab === 'archived';
+  const archive = useOnDemand('archivedEmployees', api.getArchivedEmployees, isArchive);
+  const { employees, isLoading, loadError } = isArchive
+    ? { employees: archive.data, isLoading: archive.isLoading, loadError: archive.error }
+    : org;
+  const reload = async () => {
+    archive.reload();
+    await org.reload();
+  };
 
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
@@ -112,6 +125,13 @@ export const OrgHierarchyPage: React.FC = () => {
     setSearch('');
     setDepartmentFilter('ALL');
     setStatusFilter('ALL');
+  };
+
+  const changeTab = (next: typeof tab) => {
+    setTab(next);
+    clearFilters();
+    setSelectedIds([]);
+    setCurrentPage(1);
   };
 
   // Throws on failure so the edit modal can show the backend message (e.g. 400 on a hierarchy cycle).
@@ -215,6 +235,16 @@ export const OrgHierarchyPage: React.FC = () => {
 
       {canManage && <DirectorySyncCard onSynced={reload} />}
 
+      <Tabs
+        label="Employee lists"
+        items={[
+          { id: 'current', label: 'Current' },
+          { id: 'archived', label: 'Archived' },
+        ]}
+        value={tab}
+        onChange={changeTab}
+      />
+
       <div className="space-y-3">
         <Toolbar>
           <div className="relative flex-1 min-w-0 md:min-w-[16rem]">
@@ -252,11 +282,18 @@ export const OrgHierarchyPage: React.FC = () => {
               onChange={(e) => setStatusFilter(e.target.value)}
             >
               <option value="ALL">All statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="PROBATION">Probation</option>
-              <option value="ON_LEAVE">On leave</option>
-              <option value="TERMINATED">Terminated</option>
-              <option value="RESIGNED">Resigned</option>
+              {isArchive ? (
+                <>
+                  <option value="TERMINATED">Terminated</option>
+                  <option value="RESIGNED">Resigned</option>
+                </>
+              ) : (
+                <>
+                  <option value="ACTIVE">Active</option>
+                  <option value="PROBATION">Probation</option>
+                  <option value="ON_LEAVE">On leave</option>
+                </>
+              )}
             </Select>
           </div>
         </Toolbar>
@@ -282,7 +319,7 @@ export const OrgHierarchyPage: React.FC = () => {
           <Card>
             <EmptyState
               icon={Users}
-              title={hasFilters ? 'No employees match your filters' : 'No employees yet'}
+              title={hasFilters ? 'No employees match your filters' : isArchive ? 'No archived employees' : 'No employees yet'}
               description={hasFilters ? 'Try a different search term, department or status.' : undefined}
               action={
                 hasFilters ? (
@@ -370,7 +407,7 @@ export const OrgHierarchyPage: React.FC = () => {
                       </td>
 
                       <td className={table.td}>
-                        {emp.employmentStatus !== 'ACTIVE' && <StatusBadge status={emp.employmentStatus} />}
+                        <StatusBadge status={emp.employmentStatus} />
                       </td>
 
                       <td className={cn(table.td, 'pl-0')}>
@@ -417,7 +454,7 @@ export const OrgHierarchyPage: React.FC = () => {
                           <span className="block text-xs text-fg-muted break-words">{dept?.name || 'No department'}</span>
                         </button>
                         <span className="flex flex-wrap justify-end gap-1.5 shrink-0 max-w-[50%]">
-                          {emp.employmentStatus !== 'ACTIVE' && <StatusBadge status={emp.employmentStatus} />}
+                          <StatusBadge status={emp.employmentStatus} />
                           <RoleBadge employee={emp} />
                         </span>
                       </div>
@@ -487,7 +524,7 @@ export const OrgHierarchyPage: React.FC = () => {
       {selectedEmployeeDetails && (
         <EmployeeDetailsModal
           employee={selectedEmployeeDetails}
-          employees={employees}
+          employees={org.employees}
           departments={departments}
           canEdit={permissions.canEditEmployee}
           canOffboard={permissions.canOffboardEmployee}
@@ -511,7 +548,7 @@ export const OrgHierarchyPage: React.FC = () => {
         <EditEmployeeModal
           key={editingEmployee.id}
           employee={editingEmployee}
-          employees={employees}
+          employees={org.employees}
           departments={departments}
           onClose={() => setEditingEmployee(null)}
           onSave={handleUpdate}
@@ -528,7 +565,7 @@ export const OrgHierarchyPage: React.FC = () => {
         }}
         onConfirm={handleConfirmOffboard}
         title="Initiate employee offboarding"
-        message="Are you sure you want to offboard this staff member? Their access grants are revoked and pending requests cancelled in PowerGrip. Accounts and keys on the assets themselves must be removed separately."
+        message="Are you sure you want to offboard this staff member? Their access grants are revoked and pending requests cancelled in PowerGrip. Accounts and keys on the assets themselves must be removed separately. They move to the Archived tab."
         itemName={offboardTarget ? `${offboardTarget.firstName} ${offboardTarget.lastName}` : undefined}
         itemTag={offboardTarget?.employeeNumber}
         itemDetails={
@@ -558,7 +595,7 @@ export const OrgHierarchyPage: React.FC = () => {
         }}
         onConfirm={handleConfirmDelete}
         title="Delete employee record"
-        message="This permanently deletes the employee from the directory. This cannot be undone."
+        message="This ends all their access and removes them from PowerGrip. Their record and access history are kept in the database for audits, but no longer shown. You cannot undo this here."
         itemName={deleteTarget ? `${deleteTarget.firstName} ${deleteTarget.lastName}` : undefined}
         itemTag={deleteTarget?.employeeNumber}
         itemDetails={
@@ -586,7 +623,7 @@ export const OrgHierarchyPage: React.FC = () => {
         }}
         onConfirm={handleConfirmBulkDelete}
         title="Delete selected employees"
-        message={`This permanently deletes ${activeSelectedIds.length} selected employee record${activeSelectedIds.length === 1 ? '' : 's'}. Deletion may fail if active access grants or managed projects exist.`}
+        message={`This ends all access of ${activeSelectedIds.length} selected employee${activeSelectedIds.length === 1 ? '' : 's'} and removes them from PowerGrip. Their records and access history are kept in the database for audits, but no longer shown. You cannot undo this here.`}
         confirmLabel={`Delete ${activeSelectedIds.length} employee${activeSelectedIds.length === 1 ? '' : 's'}`}
         isLoading={isBulkDeleting}
         errorMessage={bulkDeleteError}

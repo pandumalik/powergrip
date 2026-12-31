@@ -259,35 +259,25 @@ async fn update_preferences(
     Ok(Json(saved))
 }
 
-async fn find_employee_by_email(
+/// Finds the employee and their employment status. The Keycloak ID wins over the email, so
+/// sign-in keeps working when someone's email changes.
+async fn find_employee(
     state: &AppState,
+    keycloak_id: Option<Uuid>,
     email: &str,
 ) -> Result<Option<(Uuid, String)>, AppError> {
-    let row = sqlx::query(
-        "SELECT id, employment_status::text AS employment_status FROM employees WHERE LOWER(email) = LOWER($1)",
+    let found = sqlx::query_as(
+        r#"
+        SELECT id, employment_status::text FROM employees
+        WHERE user_id = $1 OR LOWER(email) = LOWER($2)
+        ORDER BY (user_id = $1) DESC NULLS LAST LIMIT 1
+        "#,
     )
+    .bind(keycloak_id)
     .bind(email)
     .fetch_optional(&state.pool)
     .await?;
-    Ok(row.map(|r| (r.get("id"), r.get("employment_status"))))
-}
-
-/// The Keycloak ID wins, so sign-in keeps working when someone's email changes.
-async fn find_keycloak_employee(
-    state: &AppState,
-    sub: Option<Uuid>,
-    email: &str,
-) -> Result<Option<(Uuid, String)>, AppError> {
-    let row = sqlx::query(
-        "SELECT id, employment_status::text AS employment_status FROM employees WHERE user_id = $1",
-    )
-    .bind(sub)
-    .fetch_optional(&state.pool)
-    .await?;
-    match row {
-        Some(r) => Ok(Some((r.get("id"), r.get("employment_status")))),
-        None => find_employee_by_email(state, email).await,
-    }
+    Ok(found)
 }
 
 fn ensure_active_employee(status: &str) -> Result<(), AppError> {
@@ -459,7 +449,7 @@ async fn sign_in_keycloak_user(
     // Keycloak realm roles are authoritative for Keycloak users.
     let kc_role = extract_keycloak_role(claims);
 
-    let (employee_id, emp_status) = find_keycloak_employee(state, kc_sub, &kc_email).await?.ok_or_else(|| {
+    let (employee_id, emp_status) = find_employee(state, kc_sub, &kc_email).await?.ok_or_else(|| {
         AppError::Forbidden(
             "Your Keycloak account has no PowerGrip employee profile. Ask an administrator to add you to the directory.".to_string(),
         )
@@ -472,15 +462,17 @@ async fn sign_in_keycloak_user(
     let new_role = kc_role.or_else(|| {
         (!state.config.bootstrap_admin_emails.contains(&kc_email)).then_some(Role::Employee)
     });
-    if let Some(role) = new_role {
-        sqlx::query(
-            "UPDATE employees SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{role}', to_jsonb($2::text)) WHERE id = $1",
-        )
-        .bind(employee_id)
-        .bind(role.as_str())
-        .execute(&mut *tx)
-        .await?;
-    }
+    sqlx::query(
+        r#"
+        UPDATE employees SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_strip_nulls(
+            jsonb_build_object('role', $2::text, 'last_login', now(), 'auth_provider', 'keycloak'))
+        WHERE id = $1
+        "#,
+    )
+    .bind(employee_id)
+    .bind(new_role.map(Role::as_str))
+    .execute(&mut *tx)
+    .await?;
     if let Some(sub) = kc_sub {
         sqlx::query(
             "UPDATE employees SET user_id = $2 WHERE id = $1 AND user_id IS NULL AND NOT EXISTS (SELECT 1 FROM employees WHERE user_id = $2)",
@@ -490,12 +482,6 @@ async fn sign_in_keycloak_user(
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query(
-        "UPDATE employees SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('last_login', now(), 'auth_provider', 'keycloak') WHERE id = $1",
-    )
-    .bind(employee_id)
-    .execute(&mut *tx)
-    .await?;
     tx.commit().await?;
 
     finish_login(state, employee_id, "keycloak").await
@@ -594,7 +580,7 @@ async fn google_auth_handler(
         .unwrap_or("")
         .to_string();
 
-    let employee_id = match find_employee_by_email(&state, &email).await? {
+    let employee_id = match find_employee(&state, None, &email).await? {
         Some((id, emp_status)) => {
             ensure_active_employee(&emp_status)?;
             sqlx::query(

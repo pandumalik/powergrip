@@ -1,6 +1,6 @@
 # Keycloak sync simulation
 
-**32 of 32 checks passed.** Run on 2026-12-31 14:08 UTC in 53 s.
+**60 of 61 checks passed.** Run on 2026-12-31 19:21 UTC in 83 s.
 
 Real Keycloak 26.1, OpenLDAP and Postgres 17 in throwaway containers, with the real PowerGrip backend. All people are made up.
 Active Directory itself was not available: its account-disabled flag was imitated by disabling the user in Keycloak.
@@ -23,8 +23,15 @@ OpenLDAP holds 7 people whose `manager` is an LDAP DN, as in Active Directory. K
 | Pass | A manager that comes from LDAP cannot be edited in PowerGrip |
 | Pass | Boss and report can swap places in LDAP without a false loop |
 | Pass | A disabled account is offboarded and its access is revoked |
+| Pass | Offboarded people are listed only in the archive |
 | Pass | A session that was already open stops working |
 | Pass | A deleted account is reported but not offboarded |
+| Pass | Someone still enabled in Keycloak cannot be deleted |
+| Pass | People with access history can be deleted and disappear from the app |
+| Pass | The archive keeps the person, the closed access, the project role and who deleted them |
+| Pass | Audit entries still lead to the deleted person |
+| Pass | Only the deleted person leaves the project team |
+| Pass | The next sync does not bring deleted people back |
 | Pass | With Keycloak switched off the sync reports it and changes nobody |
 
 First sync
@@ -197,6 +204,28 @@ single
 |---|---|
 | Pass | All 450 people are imported |
 | Pass | Every reporting line is right |
+| Pass | X created |
+| Pass | X client with only an asset refused, then deletable |
+| Pass | X edit is in history, secret is not |
+| Pass | X bad email 400 |
+| Pass | X blank name 400 |
+| Pass | X contracts |
+| Pass | X request and approve |
+| Pass | X permanent has no end |
+| Pass | X permanent with end 400 |
+| Pass | X temporary has an end |
+| Pass | X notes cleared |
+| Pass | X metadata merged |
+| Pass | X revoke |
+| Pass | X grant deletion audited |
+| Pass | X metadata edit keeps role |
+| Pass | X timesheet saved |
+| Pass | X timesheet filters |
+| Pass | X summary |
+| Pass | X blank timesheet 400 |
+| Pass | X removed row delete |
+| Pass | X removed endpoints |
+| **FAIL** | X cleanup<br>got `[false,true,false]`, expected `[true,true,true]` |
 | Pass | Without the view-users role the sync fails with a clear message |
 
-Re-syncing 450 people took 1.2 s.
+Re-syncing 450 people took 1.7 s.

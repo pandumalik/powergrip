@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::auth::{is_active_employment_status, CurrentUser, Role, ADMIN, ADMIN_MANAGER};
 use crate::error::AppError;
+use crate::input::{non_blank, required, required_if_sent};
 use crate::models::{
     AccessAuditLog, AccessGrant, RequestAccessDto, ReviewNotesDto, RevokeReasonDto,
     UpdateAccessGrantDto,
@@ -71,15 +72,20 @@ const GRANT_SELECT: &str = r#"
     FROM access_grants ag
 "#;
 
-pub async fn fetch_access_grant_by_id(pool: &PgPool, id: Uuid) -> Result<AccessGrant, AppError> {
+async fn fetch_access_grant_by_id(pool: &PgPool, id: Uuid) -> Result<AccessGrant, AppError> {
     sqlx::query_as::<_, AccessGrant>(&format!("{GRANT_SELECT} WHERE ag.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::NotFound(format!("Access grant {} not found", id)))
+        .ok_or_else(|| not_found(id))
+}
+
+fn not_found(id: Uuid) -> AppError {
+    AppError::NotFound(format!("Access grant {id} not found"))
 }
 
 /// The fields of a grant needed to validate a state transition, read under a row lock.
+#[derive(sqlx::FromRow)]
 struct LockedGrant {
     status: String,
     employee_id: Uuid,
@@ -92,7 +98,7 @@ struct LockedGrant {
 }
 
 async fn lock_grant(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<LockedGrant, AppError> {
-    let row = sqlx::query(
+    sqlx::query_as(
         r#"
         SELECT status::text AS status, employee_id, inventory_id,
                access_level::text AS access_level, grant_type::text AS grant_type,
@@ -103,18 +109,7 @@ async fn lock_grant(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Lock
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::NotFound(format!("Access grant {} not found", id)))?;
-
-    Ok(LockedGrant {
-        status: row.get("status"),
-        employee_id: row.get("employee_id"),
-        inventory_id: row.get("inventory_id"),
-        access_level: row.get("access_level"),
-        grant_type: row.get("grant_type"),
-        valid_from: row.get("valid_from"),
-        valid_until: row.get("valid_until"),
-        metadata: row.get("metadata"),
-    })
+    .ok_or_else(|| not_found(id))
 }
 
 async fn audit<'a>(
@@ -156,6 +151,40 @@ fn require_state(status: &str, allowed: &[&str], action: &str) -> Result<(), App
     }
 }
 
+/// Records a decision about a grant, commits it and returns the grant.
+async fn finish(
+    pool: &PgPool,
+    mut tx: Transaction<'_, Postgres>,
+    (id, grant): (Uuid, &LockedGrant),
+    action: &str,
+    actor: &CurrentUser,
+    metadata: Value,
+) -> Result<Json<AccessGrant>, AppError> {
+    audit(
+        &mut tx,
+        id,
+        grant.employee_id,
+        grant.inventory_id,
+        action,
+        actor,
+        metadata,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(fetch_access_grant_by_id(pool, id).await?))
+}
+
+async fn employment_status(
+    tx: &mut Transaction<'_, Postgres>,
+    employee_id: Uuid,
+) -> Result<String, AppError> {
+    sqlx::query_scalar("SELECT employment_status::text FROM employees WHERE id = $1")
+        .bind(employee_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Employee {employee_id} not found")))
+}
+
 fn validate_approval(
     actor: &CurrentUser,
     grant_employee_id: Uuid,
@@ -191,23 +220,49 @@ fn compute_approved_valid_until(
         })
         .and_then(|v| v.as_i64())
         .filter(|h| *h >= 1)
-        .map(|h| h.min(MAX_DURATION_HOURS))
-        .unwrap_or(DEFAULT_DURATION_HOURS);
+        .map_or(DEFAULT_DURATION_HOURS, |h| h.min(MAX_DURATION_HOURS));
     Some(now + Duration::hours(hours))
+}
+
+/// The end date after an edit, which has to fit the grant type.
+fn edited_valid_until(
+    now: DateTime<Utc>,
+    grant: &LockedGrant,
+    dto: &UpdateAccessGrantDto,
+) -> Result<Option<DateTime<Utc>>, AppError> {
+    let grant_type = dto.grant_type.as_deref().unwrap_or(&grant.grant_type);
+    if grant_type == "PERMANENT" {
+        if dto.valid_until.is_some() {
+            return Err(AppError::BadRequest(
+                "A permanent grant has no validUntil.".to_string(),
+            ));
+        }
+        // Without this, a grant that was made permanent would still expire.
+        let made_permanent = dto.grant_type.is_some();
+        return Ok(grant.valid_until.filter(|_| !made_permanent));
+    }
+    let until = dto.valid_until.or(grant.valid_until);
+    if until.is_none() && grant.status == "ACTIVE" {
+        // An active temporary grant without an end would never expire.
+        return Ok(compute_approved_valid_until(
+            now,
+            grant_type,
+            grant.metadata.as_ref(),
+        ));
+    }
+    Ok(until)
 }
 
 fn validate_valid_window(
     valid_from: Option<DateTime<Utc>>,
     valid_until: Option<DateTime<Utc>>,
 ) -> Result<(), AppError> {
-    if let (Some(from), Some(until)) = (valid_from, valid_until) {
-        if until <= from {
-            return Err(AppError::BadRequest(
-                "validUntil must be strictly after validFrom.".to_string(),
-            ));
-        }
+    match (valid_from, valid_until) {
+        (Some(from), Some(until)) if until <= from => Err(AppError::BadRequest(
+            "validUntil must be strictly after validFrom.".to_string(),
+        )),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 async fn list_accesses(
@@ -234,31 +289,31 @@ async fn get_access_grant(
 ) -> Result<impl IntoResponse, AppError> {
     let grant = fetch_access_grant_by_id(&pool, id).await?;
     if !user.is_privileged() && grant.employee_id != user.id {
-        return Err(AppError::NotFound(format!("Access grant {} not found", id)));
+        return Err(not_found(id));
     }
     Ok(Json(grant))
 }
 
 async fn resolve_inventory_id(pool: &PgPool, passed: &str) -> Result<Uuid, AppError> {
-    let passed = passed.trim();
-    if passed.is_empty() {
-        return Err(AppError::BadRequest("inventoryId is required.".to_string()));
-    }
-    let row = sqlx::query(
+    let passed = required(passed, "inventoryId")?;
+    let (id, status): (Uuid, String) = sqlx::query_as(
         "SELECT id, status::text AS status FROM inventories WHERE id::text = $1 OR asset_tag = $1 LIMIT 1",
     )
-    .bind(passed)
+    .bind(&passed)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::NotFound(format!("Inventory asset '{}' not found", passed)))?;
 
-    let status: String = row.get("status");
     if status == "DECOMMISSIONED" {
         return Err(AppError::Conflict(
             "Cannot request access to a decommissioned asset.".to_string(),
         ));
     }
-    Ok(row.get("id"))
+    Ok(id)
+}
+
+fn parse_id(raw: &str, field: &str) -> Result<Uuid, AppError> {
+    Uuid::parse_str(raw).map_err(|_| AppError::BadRequest(format!("{field} must be a valid UUID")))
 }
 
 async fn request_access(
@@ -266,49 +321,20 @@ async fn request_access(
     user: CurrentUser,
     Json(dto): Json<RequestAccessDto>,
 ) -> Result<impl IntoResponse, AppError> {
-    let emp_id = match dto.employee_id.as_deref().filter(|s| !s.trim().is_empty()) {
+    let emp_id = match non_blank(dto.employee_id) {
+        Some(raw) => parse_id(&raw, "employeeId")?,
         None => user.id,
-        Some(raw) => {
-            let id = Uuid::parse_str(raw.trim())
-                .map_err(|_| AppError::BadRequest("employeeId must be a valid UUID".to_string()))?;
-            if id != user.id && !user.is_privileged() {
-                return Err(AppError::Forbidden(
-                    "Employees can only request access for themselves.".to_string(),
-                ));
-            }
-            id
-        }
     };
-
-    let emp_status: String =
-        sqlx::query_scalar("SELECT employment_status::text FROM employees WHERE id = $1")
-            .bind(emp_id)
-            .fetch_optional(&pool)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", emp_id)))?;
-    if !is_active_employment_status(&emp_status) {
-        return Err(AppError::BadRequest(format!(
-            "Cannot request access for an employee who is {}.",
-            emp_status
-        )));
-    }
-
-    let inv_id = resolve_inventory_id(&pool, &dto.inventory_id).await?;
-
-    let proj_id = match dto.project_id.as_deref().filter(|s| !s.trim().is_empty()) {
-        None => None,
-        Some(raw) => Some(
-            Uuid::parse_str(raw.trim())
-                .map_err(|_| AppError::BadRequest("projectId must be a valid UUID".to_string()))?,
-        ),
-    };
-
-    let justification = dto.justification.trim();
-    if justification.is_empty() {
-        return Err(AppError::BadRequest(
-            "A business justification is required.".to_string(),
+    if emp_id != user.id && !user.is_privileged() {
+        return Err(AppError::Forbidden(
+            "Employees can only request access for themselves.".to_string(),
         ));
     }
+    let inv_id = resolve_inventory_id(&pool, &dto.inventory_id).await?;
+    let proj_id = non_blank(dto.project_id)
+        .map(|raw| parse_id(&raw, "projectId"))
+        .transpose()?;
+    let justification = required(&dto.justification, "justification")?;
 
     let access_level = dto.access_level.unwrap_or_else(|| "READ_ONLY".to_string());
     let grant_type = dto
@@ -327,6 +353,12 @@ async fn request_access(
         (grant_type == "TEMPORARY_TIMED").then(|| now + Duration::hours(duration_hours));
 
     let mut tx = pool.begin().await?;
+    let status = employment_status(&mut tx, emp_id).await?;
+    if !is_active_employment_status(&status) {
+        return Err(AppError::BadRequest(format!(
+            "Cannot request access for an employee who is {status}."
+        )));
+    }
     let new_id: Uuid = sqlx::query_scalar(
         r#"
         INSERT INTO access_grants (
@@ -378,24 +410,18 @@ async fn update_access_grant(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    let justification = match dto.justification {
-        Some(j) => {
-            let trimmed = j.trim().to_string();
-            if trimmed.is_empty() {
-                return Err(AppError::BadRequest(
-                    "justification cannot be empty.".to_string(),
-                ));
-            }
-            Some(trimmed)
-        }
-        None => None,
-    };
+    let justification = required_if_sent(dto.justification.clone(), "justification")?;
+    if dto.metadata.as_ref().is_some_and(|m| !m.is_object()) {
+        return Err(AppError::BadRequest(
+            "metadata must be a JSON object.".to_string(),
+        ));
+    }
 
     let mut tx = pool.begin().await?;
     let grant = lock_grant(&mut tx, id).await?;
 
     let effective_from = dto.valid_from.or(grant.valid_from);
-    let effective_until = dto.valid_until.or(grant.valid_until);
+    let effective_until = edited_valid_until(Utc::now(), &grant, &dto)?;
     validate_valid_window(effective_from, effective_until)?;
 
     // Status is intentionally not editable here; it only changes through the
@@ -406,10 +432,11 @@ async fn update_access_grant(
             grant_type = COALESCE($3::access_grant_type_enum, grant_type),
             justification = COALESCE($4, justification),
             valid_from = COALESCE($5, valid_from),
-            valid_until = COALESCE($6, valid_until),
-            review_notes = COALESCE($7, review_notes),
+            valid_until = $6,
+            review_notes = CASE WHEN $10 THEN $7 ELSE review_notes END,
             revocation_reason = COALESCE($8, revocation_reason),
-            metadata = COALESCE($9, metadata),
+            -- Merged: approval reads the requested duration from it.
+            metadata = COALESCE(metadata, '{}'::jsonb) || COALESCE($9, '{}'::jsonb),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
     "#;
@@ -420,18 +447,18 @@ async fn update_access_grant(
         .bind(&dto.grant_type)
         .bind(&justification)
         .bind(dto.valid_from)
-        .bind(dto.valid_until)
-        .bind(&dto.review_notes)
+        .bind(effective_until)
+        .bind(dto.review_notes.as_ref().value())
         .bind(&dto.revocation_reason)
         .bind(&dto.metadata)
+        .bind(dto.review_notes.is_set())
         .execute(&mut *tx)
         .await?;
 
-    audit(
-        &mut tx,
-        id,
-        grant.employee_id,
-        grant.inventory_id,
+    finish(
+        &pool,
+        tx,
+        (id, &grant),
         "ACCESS_UPDATED",
         &user,
         json!({
@@ -443,11 +470,7 @@ async fn update_access_grant(
             "validUntil": effective_until.map(|v| v.to_rfc3339()),
         }),
     )
-    .await?;
-    tx.commit().await?;
-
-    let full = fetch_access_grant_by_id(&pool, id).await?;
-    Ok(Json(full))
+    .await
 }
 
 async fn approve_access(
@@ -463,17 +486,10 @@ async fn approve_access(
     require_state(&grant.status, OPEN_STATES, "approve")?;
     validate_approval(&user, grant.employee_id, &grant.access_level)?;
 
-    let emp_status: String =
-        sqlx::query_scalar("SELECT employment_status::text FROM employees WHERE id = $1")
-            .bind(grant.employee_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| {
-                AppError::NotFound(format!("Employee {} not found", grant.employee_id))
-            })?;
-    if !is_active_employment_status(&emp_status) {
+    let status = employment_status(&mut tx, grant.employee_id).await?;
+    if !is_active_employment_status(&status) {
         return Err(AppError::Conflict(format!(
-            "Cannot approve access for an employee who is {emp_status}."
+            "Cannot approve access for an employee who is {status}."
         )));
     }
 
@@ -516,19 +532,15 @@ async fn approve_access(
     .execute(&mut *tx)
     .await?;
 
-    audit(
-        &mut tx,
-        id,
-        grant.employee_id,
-        grant.inventory_id,
+    finish(
+        &pool,
+        tx,
+        (id, &grant),
         "ACCESS_APPROVED_ACTIVATED",
         &user,
         json!({ "validUntil": valid_until.map(|v| v.to_rfc3339()), "notes": notes }),
     )
-    .await?;
-    tx.commit().await?;
-
-    Ok(Json(fetch_access_grant_by_id(&pool, id).await?))
+    .await
 }
 
 async fn reject_access(
@@ -563,19 +575,15 @@ async fn reject_access(
     .execute(&mut *tx)
     .await?;
 
-    audit(
-        &mut tx,
-        id,
-        grant.employee_id,
-        grant.inventory_id,
+    finish(
+        &pool,
+        tx,
+        (id, &grant),
         "ACCESS_REJECTED",
         &user,
         json!({ "notes": notes }),
     )
-    .await?;
-    tx.commit().await?;
-
-    Ok(Json(fetch_access_grant_by_id(&pool, id).await?))
+    .await
 }
 
 async fn revoke_access(
@@ -584,47 +592,10 @@ async fn revoke_access(
     Path(id): Path<Uuid>,
     Json(dto): Json<RevokeReasonDto>,
 ) -> Result<impl IntoResponse, AppError> {
-    let mut tx = pool.begin().await?;
-    let grant = lock_grant(&mut tx, id).await?;
-    if !user.is_privileged() && grant.employee_id != user.id {
-        return Err(AppError::Forbidden(
-            "You can only revoke your own access grants.".to_string(),
-        ));
-    }
-    require_state(&grant.status, &["ACTIVE"], "revoke")?;
-
     let reason = dto
         .reason
         .unwrap_or_else(|| "Manual administrative revocation".to_string());
-
-    sqlx::query(
-        r#"
-        UPDATE access_grants SET
-            status = 'REVOKED'::access_status_enum,
-            revoked_by = $2, revoked_at = CURRENT_TIMESTAMP, revocation_reason = $3,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = $1
-        "#,
-    )
-    .bind(id)
-    .bind(user.id)
-    .bind(&reason)
-    .execute(&mut *tx)
-    .await?;
-
-    audit(
-        &mut tx,
-        id,
-        grant.employee_id,
-        grant.inventory_id,
-        "ACCESS_REVOKED",
-        &user,
-        json!({ "reason": reason }),
-    )
-    .await?;
-    tx.commit().await?;
-
-    Ok(Json(fetch_access_grant_by_id(&pool, id).await?))
+    close_grant(&pool, &user, id, "revoke", &reason).await
 }
 
 async fn cancel_access(
@@ -633,23 +604,38 @@ async fn cancel_access(
     Path(id): Path<Uuid>,
     Json(dto): Json<RevokeReasonDto>,
 ) -> Result<impl IntoResponse, AppError> {
-    let mut tx = pool.begin().await?;
-    let grant = lock_grant(&mut tx, id).await?;
-    if !user.is_privileged() && grant.employee_id != user.id {
-        return Err(AppError::Forbidden(
-            "You can only cancel your own access requests.".to_string(),
-        ));
-    }
-    require_state(&grant.status, OPEN_STATES, "cancel")?;
-
     let reason = dto
         .reason
         .unwrap_or_else(|| "Cancelled by requester".to_string());
+    close_grant(&pool, &user, id, "cancel", &reason).await
+}
+
+/// Ends an active grant ("revoke") or an open request ("cancel"). People may close their own.
+async fn close_grant(
+    pool: &PgPool,
+    user: &CurrentUser,
+    id: Uuid,
+    verb: &str,
+    reason: &str,
+) -> Result<Json<AccessGrant>, AppError> {
+    let (allowed, status, action): (&[&str], _, _) = if verb == "revoke" {
+        (&["ACTIVE"], "REVOKED", "ACCESS_REVOKED")
+    } else {
+        (OPEN_STATES, "CANCELLED", "ACCESS_REQUEST_CANCELLED")
+    };
+    let mut tx = pool.begin().await?;
+    let grant = lock_grant(&mut tx, id).await?;
+    if !user.is_privileged() && grant.employee_id != user.id {
+        return Err(AppError::Forbidden(format!(
+            "You can only {verb} your own access."
+        )));
+    }
+    require_state(&grant.status, allowed, verb)?;
 
     sqlx::query(
         r#"
         UPDATE access_grants SET
-            status = 'CANCELLED'::access_status_enum,
+            status = $4::access_status_enum,
             revoked_by = $2, revoked_at = CURRENT_TIMESTAMP, revocation_reason = $3,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
@@ -657,23 +643,20 @@ async fn cancel_access(
     )
     .bind(id)
     .bind(user.id)
-    .bind(&reason)
+    .bind(reason)
+    .bind(status)
     .execute(&mut *tx)
     .await?;
 
-    audit(
-        &mut tx,
-        id,
-        grant.employee_id,
-        grant.inventory_id,
-        "ACCESS_REQUEST_CANCELLED",
-        &user,
+    finish(
+        pool,
+        tx,
+        (id, &grant),
+        action,
+        user,
         json!({ "reason": reason }),
     )
-    .await?;
-    tx.commit().await?;
-
-    Ok(Json(fetch_access_grant_by_id(&pool, id).await?))
+    .await
 }
 
 async fn delete_access_grant(
@@ -684,19 +667,22 @@ async fn delete_access_grant(
     user.require(ADMIN)?;
 
     let mut tx = pool.begin().await?;
-    // Detach audit logs first so the audit trail survives the grant's deletion.
-    sqlx::query("UPDATE access_audit_logs SET grant_id = NULL WHERE grant_id = $1")
+    let grant = lock_grant(&mut tx, id).await?;
+    // Deleting the grant only clears `grant_id` in the audit log, so the ID is kept here too.
+    audit(
+        &mut tx,
+        id,
+        grant.employee_id,
+        grant.inventory_id,
+        "ACCESS_DELETED",
+        &user,
+        json!({ "grantId": id, "accessLevel": grant.access_level, "previousStatus": grant.status }),
+    )
+    .await?;
+    sqlx::query("DELETE FROM access_grants WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await?;
-
-    let res = sqlx::query("DELETE FROM access_grants WHERE id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    if res.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Access grant {} not found", id)));
-    }
     tx.commit().await?;
 
     Ok(Json(json!({ "success": true, "id": id })))
@@ -849,6 +835,44 @@ mod tests {
             ),
             Some(now + Duration::hours(MAX_DURATION_HOURS))
         );
+    }
+
+    #[test]
+    fn edits_keep_the_end_date_in_line_with_the_grant_type() {
+        let now = Utc::now();
+        let later = Some(now + Duration::hours(9));
+        let edit = |status: &str, grant_type: &str, valid_until, change: Value| {
+            let grant = LockedGrant {
+                status: status.into(),
+                employee_id: Uuid::nil(),
+                inventory_id: Uuid::nil(),
+                access_level: "READ_ONLY".into(),
+                grant_type: grant_type.into(),
+                valid_from: Some(now),
+                valid_until,
+                metadata: Some(json!({ "durationHours": 2 })),
+            };
+            edited_valid_until(now, &grant, &serde_json::from_value(change).unwrap())
+        };
+        let (permanent, timed) = ("PERMANENT", "TEMPORARY_TIMED");
+        let to = |grant_type: &str| json!({ "grantType": grant_type });
+
+        assert_eq!(edit("ACTIVE", timed, later, to(permanent)).unwrap(), None);
+        assert_eq!(
+            edit("ACTIVE", permanent, None, to(timed)).unwrap(),
+            Some(now + Duration::hours(2)),
+            "a temporary grant must end"
+        );
+        assert_eq!(edit("PENDING", permanent, None, to(timed)).unwrap(), None);
+        for grant_type in [permanent, timed] {
+            let unrelated = json!({ "justification": "x" });
+            assert_eq!(edit("ACTIVE", grant_type, later, unrelated).unwrap(), later);
+        }
+        assert_eq!(
+            edit("ACTIVE", timed, None, json!({ "validUntil": later })).unwrap(),
+            later
+        );
+        assert!(edit("ACTIVE", permanent, None, json!({ "validUntil": later })).is_err());
     }
 
     #[test]

@@ -156,13 +156,6 @@ export const MonitoringPage: React.FC = () => {
             icon={Activity}
             title="No servers monitored yet"
             description="Add a server by its IP address, then add the services to check on it."
-            action={
-              canEdit && (
-                <Button variant="primary" icon={Plus} onClick={() => setDialog({ kind: 'server' })}>
-                  Add server
-                </Button>
-              )
-            }
           />
         </Card>
       ) : (

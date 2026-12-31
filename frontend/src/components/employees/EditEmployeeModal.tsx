@@ -194,6 +194,11 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
                 onChange={(e) => setForm({ ...form, managerId: e.target.value })}
               >
                 <option value="">No manager</option>
+                {employee.manager && !employees.some((e) => e.id === employee.managerId) && (
+                  <option value={employee.managerId}>
+                    {employee.manager.firstName} {employee.manager.lastName} (archived)
+                  </option>
+                )}
                 {employees
                   .filter((e) => e.id !== employee.id)
                   .map((m) => (

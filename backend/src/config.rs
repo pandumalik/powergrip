@@ -74,6 +74,10 @@ impl fmt::Debug for AppConfig {
                 "timebot_telegram_token",
                 &self.timebot_telegram_token.as_ref().map(|_| "[REDACTED]"),
             )
+            .field(
+                "telegram_api_url",
+                &self.telegram_api_url.as_ref().map(reqwest::Url::as_str),
+            )
             .field("timebot_admin_chat_ids", &self.timebot_admin_chat_ids)
             .field("timebot_recap_chat_id", &self.timebot_recap_chat_id)
             .field("timebot_timezone", &self.timebot_timezone)
@@ -101,13 +105,14 @@ fn optional(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+fn var_or(name: &str, default: &str) -> String {
+    optional(name).unwrap_or_else(|| default.to_string())
+}
+
 fn required(name: &str) -> Result<String, String> {
-    env::var(name)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| {
-            format!("Missing required environment variable {name} (see backend/.env.example)")
-        })
+    optional(name).ok_or_else(|| {
+        format!("Missing required environment variable {name} (see backend/.env.example)")
+    })
 }
 
 pub fn validate_jwt_secret(raw: &str) -> Result<String, String> {
@@ -159,73 +164,43 @@ impl AppConfig {
     pub fn from_env() -> Result<Self, String> {
         dotenvy::dotenv().ok();
 
-        let port = env::var("PORT")
-            .ok()
-            .and_then(|p| p.parse::<u16>().ok())
-            .unwrap_or(4000);
-
-        let host = env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
-
-        let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| {
-            "postgresql://powergrip_user:powergrip_secure_password_2026@localhost:5432/powergrip_db"
-                .to_string()
-        });
-
-        let mut cors_origins: Vec<String> = env::var("CORS_ORIGINS")
-            .unwrap_or_else(|_| "http://localhost:5173".to_string())
+        let port = var_or("PORT", "4000")
+            .parse()
+            .map_err(|_| "PORT must be a number between 0 and 65535".to_string())?;
+        let cors_origins = var_or("CORS_ORIGINS", "http://localhost:5173")
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        cors_origins.dedup();
 
         let jwt_secret = validate_jwt_secret(&required("JWT_SECRET")?)?;
         let credentials_key = parse_credentials_key(&required("CREDENTIALS_ENCRYPTION_KEY")?)?;
-        let session_ttl_hours =
-            parse_session_ttl_hours(env::var("SESSION_TTL_HOURS").ok().as_deref())?;
+        let session_ttl_hours = parse_session_ttl_hours(optional("SESSION_TTL_HOURS").as_deref())?;
 
-        let timebot_telegram_token = env::var("TIMEBOT_TELEGRAM_TOKEN")
-            .ok()
-            .or_else(|| env::var("TELOXIDE_TOKEN").ok())
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty());
-
-        let telegram_api_url = env::var("TELOXIDE_API_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .map(|v| v.trim().parse::<reqwest::Url>())
+        let telegram_api_url = optional("TELOXIDE_API_URL")
+            .map(|v| v.parse())
             .transpose()
             .map_err(|e| format!("Invalid TELOXIDE_API_URL: {e}"))?;
 
-        let timebot_admin_chat_ids: Vec<i64> = env::var("TIMEBOT_ADMIN_CHAT_IDS")
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(|s| s.trim().parse::<i64>().ok())
-            .collect();
+        let mut timebot_admin_chat_ids = Vec::new();
+        for raw in list("TIMEBOT_ADMIN_CHAT_IDS") {
+            match raw.parse() {
+                Ok(id) => timebot_admin_chat_ids.push(id),
+                Err(_) => {
+                    tracing::warn!("Ignoring '{raw}' in TIMEBOT_ADMIN_CHAT_IDS: not a number")
+                }
+            }
+        }
 
-        let timebot_recap_chat_id = env::var("TIMEBOT_RECAP_CHAT_ID")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .map(|s| {
-                s.parse::<i64>()
-                    .map_err(|_| "TIMEBOT_RECAP_CHAT_ID must be a valid integer".to_string())
-            })
-            .transpose()?;
+        let timebot_recap_chat_id = optional("TIMEBOT_RECAP_CHAT_ID")
+            .map(|s| s.parse())
+            .transpose()
+            .map_err(|_| "TIMEBOT_RECAP_CHAT_ID must be a valid integer".to_string())?;
 
-        let tz_raw = env::var("TIMEBOT_TIMEZONE").unwrap_or_else(|_| "Asia/Jakarta".to_string());
-        let timebot_timezone = Tz::from_str(tz_raw.trim()).map_err(|_| {
+        let tz_raw = var_or("TIMEBOT_TIMEZONE", "Asia/Jakarta");
+        let timebot_timezone = Tz::from_str(&tz_raw).map_err(|_| {
             format!("Invalid TIMEBOT_TIMEZONE '{tz_raw}'. Use an IANA name like Asia/Jakarta")
         })?;
-
-        let timebot_morning_cron =
-            env::var("TIMEBOT_MORNING_CRON").unwrap_or_else(|_| "0 30 11 * * Mon-Fri".to_string());
-        let timebot_afternoon_cron = env::var("TIMEBOT_AFTERNOON_CRON")
-            .unwrap_or_else(|_| "0 30 16 * * Mon-Fri".to_string());
-        let timebot_eod_recap_cron =
-            env::var("TIMEBOT_EOD_RECAP_CRON").unwrap_or_else(|_| "0 0 18 * * Mon-Fri".to_string());
-        let timebot_export_dir =
-            PathBuf::from(env::var("TIMEBOT_EXPORT_DIR").unwrap_or_else(|_| "exports".to_string()));
 
         let keycloak_sync_client =
             match (
@@ -242,37 +217,36 @@ impl AppConfig {
 
         Ok(Self {
             port,
-            host,
-            database_url,
+            host: var_or("HOST", "0.0.0.0"),
+            database_url: var_or(
+                "DATABASE_URL",
+                "postgresql://powergrip_user:powergrip_secure_password_2026@localhost:5432/powergrip_db",
+            ),
             cors_origins,
             jwt_secret,
             session_ttl_hours,
             credentials_key,
-            keycloak_url: env::var("KEYCLOAK_URL")
-                .unwrap_or_else(|_| "http://localhost:8080".to_string())
+            keycloak_url: var_or("KEYCLOAK_URL", "http://localhost:8080")
                 .trim_end_matches('/')
                 .to_string(),
-            keycloak_realm: env::var("KEYCLOAK_REALM")
-                .unwrap_or_else(|_| "powergrip-realm".to_string()),
-            keycloak_client_id: env::var("KEYCLOAK_CLIENT_ID")
-                .unwrap_or_else(|_| "powergrip-frontend".to_string()),
+            keycloak_realm: var_or("KEYCLOAK_REALM", "powergrip-realm"),
+            keycloak_client_id: var_or("KEYCLOAK_CLIENT_ID", "powergrip-frontend"),
             keycloak_public_url: optional("KEYCLOAK_PUBLIC_URL")
                 .map(|v| v.trim_end_matches('/').to_string()),
             keycloak_sync_client,
-            google_client_id: env::var("GOOGLE_CLIENT_ID")
-                .ok()
-                .filter(|v| !v.trim().is_empty()),
+            google_client_id: optional("GOOGLE_CLIENT_ID"),
             google_allowed_domains: list("GOOGLE_ALLOWED_DOMAINS"),
             bootstrap_admin_emails: list("BOOTSTRAP_ADMIN_EMAILS"),
-            timebot_telegram_token,
+            timebot_telegram_token: optional("TIMEBOT_TELEGRAM_TOKEN")
+                .or_else(|| optional("TELOXIDE_TOKEN")),
             telegram_api_url,
             timebot_admin_chat_ids,
             timebot_recap_chat_id,
             timebot_timezone,
-            timebot_morning_cron,
-            timebot_afternoon_cron,
-            timebot_eod_recap_cron,
-            timebot_export_dir,
+            timebot_morning_cron: var_or("TIMEBOT_MORNING_CRON", "0 30 11 * * Mon-Fri"),
+            timebot_afternoon_cron: var_or("TIMEBOT_AFTERNOON_CRON", "0 30 16 * * Mon-Fri"),
+            timebot_eod_recap_cron: var_or("TIMEBOT_EOD_RECAP_CRON", "0 0 18 * * Mon-Fri"),
+            timebot_export_dir: var_or("TIMEBOT_EXPORT_DIR", "exports").into(),
         })
     }
 

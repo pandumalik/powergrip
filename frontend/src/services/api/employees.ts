@@ -19,8 +19,14 @@ export interface DirectorySync {
 }
 
 export const employeesApi = {
+  /** Current staff only. */
   getEmployees(signal?: AbortSignal): Promise<Employee[]> {
     return request<Employee[]>('/employees', { signal });
+  },
+
+  /** People who left: terminated or resigned. */
+  getArchivedEmployees(signal?: AbortSignal): Promise<Employee[]> {
+    return request<Employee[]>('/employees?archived=true', { signal });
   },
 
   /** Changing `managerId` recomputes the hierarchy server-side (400 if it would create a cycle). */

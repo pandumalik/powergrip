@@ -158,7 +158,7 @@ async fn get_json(
 }
 
 /// "asia-southeast2-a" -> "asia-southeast2"
-fn region_of(location: &str) -> String {
+pub fn region_of(location: &str) -> String {
     location.split('-').take(2).collect::<Vec<_>>().join("-")
 }
 
@@ -213,17 +213,9 @@ async fn compute_instances(
     };
     for (zone_key, zone_data) in items {
         let zone = zone_key.trim_start_matches("zones/").to_string();
-        for inst in zone_data
-            .get("instances")
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-        {
-            let name = inst
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unnamed-instance");
-            let inst_id = inst.get("id").and_then(|v| v.as_str()).unwrap_or(name);
+        for inst in zone_data["instances"].as_array().into_iter().flatten() {
+            let name = inst["name"].as_str().unwrap_or("unnamed-instance");
+            let inst_id = inst["id"].as_str().unwrap_or(name);
             let nic = inst.pointer("/networkInterfaces/0");
             let private_ip = nic
                 .and_then(|n| n.get("networkIP"))
@@ -232,9 +224,8 @@ async fn compute_instances(
             let public_ip = nic
                 .and_then(|n| n.pointer("/accessConfigs/0/natIP"))
                 .and_then(|v| v.as_str());
-            let machine_type = inst
-                .get("machineType")
-                .and_then(|v| v.as_str())
+            let machine_type = inst["machineType"]
+                .as_str()
                 .and_then(|m| m.rsplit('/').next())
                 .unwrap_or("custom");
             let disk_gb = inst.pointer("/disks/0/diskSizeGb").and_then(|v| {
@@ -242,7 +233,7 @@ async fn compute_instances(
                     .and_then(|s| s.parse::<i64>().ok())
                     .or_else(|| v.as_i64())
             });
-            let status = inst.get("status").cloned().unwrap_or(Value::Null);
+            let status = &inst["status"];
 
             out.push(candidate(
                 format!("gcp-vm-{inst_id}"),
@@ -257,14 +248,14 @@ async fn compute_instances(
                     "disk_gb": disk_gb,
                     "status": status,
                     "public_ip": public_ip,
-                    "cpu_platform": inst.get("cpuPlatform"),
+                    "cpu_platform": inst["cpuPlatform"],
                 }),
                 json!({
                     "projectId": project,
                     "zone": zone,
                     "instanceId": inst_id,
                     "status": status,
-                    "creationTimestamp": inst.get("creationTimestamp"),
+                    "creationTimestamp": inst["creationTimestamp"],
                     "tags": inst.pointer("/tags/items").cloned().unwrap_or(json!([])),
                 }),
             ));
@@ -281,31 +272,19 @@ async fn cloud_sql_instances(
     let url = format!("https://sqladmin.googleapis.com/sql/v1beta4/projects/{project}/instances");
     let data = get_json(http, token, &url, "Cloud SQL Admin API").await?;
     let mut out = Vec::new();
-    for sql in data
-        .get("items")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-    {
-        let name = sql
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unnamed-sql");
-        let ips = sql.get("ipAddresses").and_then(|v| v.as_array());
+    for sql in data["items"].as_array().into_iter().flatten() {
+        let name = sql["name"].as_str().unwrap_or("unnamed-sql");
+        let ips = sql["ipAddresses"].as_array();
         let ip = ips
             .and_then(|a| {
                 a.iter()
-                    .find(|ip| ip.get("type").and_then(|t| t.as_str()) == Some("PRIVATE"))
+                    .find(|ip| ip["type"].as_str() == Some("PRIVATE"))
                     .or(a.first())
             })
             .and_then(|ip| ip.get("ipAddress"))
             .and_then(|v| v.as_str())
             .map(str::to_string);
-        let region = sql
-            .get("region")
-            .and_then(|v| v.as_str())
-            .unwrap_or("global")
-            .to_string();
+        let region = sql["region"].as_str().unwrap_or("global").to_string();
 
         out.push(candidate(
             format!("gcp-sql-{name}"),
@@ -313,21 +292,21 @@ async fn cloud_sql_instances(
             format!("AST-GCP-DB-{}", tag_suffix(name, 8)),
             "DATABASE",
             region,
-            sql.get("gceZone").and_then(|v| v.as_str()).map(str::to_string),
+            sql["gceZone"].as_str().map(str::to_string),
             ip,
             json!({
-                "engine": sql.get("databaseVersion"),
+                "engine": sql["databaseVersion"],
                 "tier": sql.pointer("/settings/tier"),
                 "disk_gb": sql.pointer("/settings/dataDiskSizeGb").and_then(|v| v.as_str()).and_then(|s| s.parse::<i64>().ok()),
                 "ha_enabled": sql.pointer("/settings/availabilityType").and_then(|v| v.as_str()) == Some("REGIONAL"),
-                "state": sql.get("state"),
+                "state": sql["state"],
             }),
             json!({
                 "projectId": project,
                 "instanceType": "CloudSQL",
-                "version": sql.get("databaseVersion"),
-                "state": sql.get("state"),
-                "backendType": sql.get("backendType"),
+                "version": sql["databaseVersion"],
+                "state": sql["state"],
+                "backendType": sql["backendType"],
             }),
         ));
     }
@@ -343,21 +322,10 @@ async fn gke_clusters(
         format!("https://container.googleapis.com/v1/projects/{project}/locations/-/clusters");
     let data = get_json(http, token, &url, "Kubernetes Engine API").await?;
     let mut out = Vec::new();
-    for cluster in data
-        .get("clusters")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-    {
-        let name = cluster
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unnamed-cluster");
-        let location = cluster
-            .get("location")
-            .and_then(|v| v.as_str())
-            .unwrap_or("global");
-        let node_pools = cluster.get("nodePools").and_then(|v| v.as_array());
+    for cluster in data["clusters"].as_array().into_iter().flatten() {
+        let name = cluster["name"].as_str().unwrap_or("unnamed-cluster");
+        let location = cluster["location"].as_str().unwrap_or("global");
+        let node_pools = cluster["nodePools"].as_array();
 
         out.push(candidate(
             format!("gcp-gke-{name}"),
@@ -372,20 +340,20 @@ async fn gke_clusters(
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
             json!({
-                "k8s_version": cluster.get("currentMasterVersion"),
-                "total_nodes": cluster.get("currentNodeCount"),
-                "node_pools": node_pools.map(|p| p.len()).unwrap_or(0),
-                "status": cluster.get("status"),
-                "autopilot": cluster.pointer("/autopilot/enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+                "k8s_version": cluster["currentMasterVersion"],
+                "total_nodes": cluster["currentNodeCount"],
+                "node_pools": node_pools.map_or(0, Vec::len),
+                "status": cluster["status"],
+                "autopilot": cluster.pointer("/autopilot/enabled").and_then(Value::as_bool).unwrap_or(false),
             }),
             json!({
                 "projectId": project,
-                "endpoint": cluster.get("endpoint"),
-                "status": cluster.get("status"),
+                "endpoint": cluster["endpoint"],
+                "status": cluster["status"],
                 "nodePools": node_pools.map(|pools| pools.iter().map(|np| json!({
-                    "name": np.get("name"),
+                    "name": np["name"],
                     "machineType": np.pointer("/config/machineType"),
-                    "count": np.get("initialNodeCount"),
+                    "count": np["initialNodeCount"],
                 })).collect::<Vec<_>>()).unwrap_or_default(),
             }),
         ));

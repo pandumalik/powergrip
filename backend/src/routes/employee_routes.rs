@@ -1,17 +1,19 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
     routing::{get, patch},
     Json, Router,
 };
 use chrono::Utc;
+use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::auth::{is_active_employment_status, CurrentUser, Role, ADMIN};
+use crate::auth::{is_active_employment_status, CurrentUser, Role, ACTIVE_STATUSES, ADMIN};
 use crate::error::AppError;
+use crate::input::{email, generated_code, non_blank, required, required_if_sent};
 use crate::models::{
     CreateDepartmentDto, CreateEmployeeDto, Department, Employee, OffboardEmployeeDto,
     UpdateEmployeeDto,
@@ -81,7 +83,7 @@ async fn fetch_employee_by_id_scoped(
     viewer: Option<&CurrentUser>,
 ) -> Result<Employee, AppError> {
     let own_only = viewer.is_some_and(|u| !u.is_privileged());
-    let viewer_id = viewer.map(|u| u.id).unwrap_or_else(Uuid::nil);
+    let viewer_id = viewer.map(|u| u.id);
 
     sqlx::query_as::<_, Employee>(&format!("{EMPLOYEE_SELECT_SCOPED} WHERE e.id = $3"))
         .bind(own_only)
@@ -89,10 +91,10 @@ async fn fetch_employee_by_id_scoped(
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", id)))
+        .ok_or_else(|| not_found(id))
 }
 
-pub async fn fetch_employee_by_id(pool: &PgPool, id: Uuid) -> Result<Employee, AppError> {
+async fn fetch_employee_by_id(pool: &PgPool, id: Uuid) -> Result<Employee, AppError> {
     fetch_employee_by_id_scoped(pool, id, None).await
 }
 
@@ -144,55 +146,41 @@ async fn has_manager_cycle(
     Ok(cycle)
 }
 
-/// Ensures `metadata.role` is exactly one of Admin / Manager / Employee.
-fn normalize_role_metadata(metadata: Option<Value>) -> Option<Value> {
-    metadata.map(|mut m| {
-        if let Some(obj) = m.as_object_mut() {
-            let role = Role::parse(obj.get("role").and_then(|v| v.as_str()));
-            obj.insert("role".to_string(), json!(role.as_str()));
-        }
-        m
-    })
+/// Metadata must be an object, and a role in it exactly one of Admin / Manager / Employee.
+fn normalize_metadata(mut metadata: Value) -> Result<Value, AppError> {
+    let fields = metadata
+        .as_object_mut()
+        .ok_or_else(|| AppError::BadRequest("metadata must be a JSON object.".to_string()))?;
+    if let Some(role) = fields.get_mut("role") {
+        *role = json!(Role::parse(role.as_str()).as_str());
+    }
+    Ok(metadata)
 }
 
-fn require_non_empty(value: &str, field: &str) -> Result<String, AppError> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        Err(AppError::BadRequest(format!("{field} is required.")))
-    } else {
-        Ok(trimmed.to_string())
-    }
+fn not_found(id: Uuid) -> AppError {
+    AppError::NotFound(format!("Employee {id} not found"))
 }
 
-fn validate_email(raw: &str) -> Result<String, AppError> {
-    let normalized = raw.trim().to_lowercase();
-    let Some((local, domain)) = normalized.split_once('@') else {
-        return Err(AppError::BadRequest(
-            "A valid email address is required.".to_string(),
-        ));
-    };
-    if local.is_empty()
-        || domain.is_empty()
-        || !domain.contains('.')
-        || normalized.chars().any(char::is_whitespace)
-    {
-        return Err(AppError::BadRequest(
-            "A valid email address is required.".to_string(),
-        ));
-    }
-    Ok(normalized)
+#[derive(Deserialize)]
+struct ListQuery {
+    /// `true` lists only people who left; the default lists only current staff.
+    #[serde(default)]
+    archived: bool,
 }
 
 async fn list_employees(
     State(pool): State<PgPool>,
     user: CurrentUser,
+    Query(query): Query<ListQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let own_only = !user.is_privileged();
     let rows = sqlx::query_as::<_, Employee>(&format!(
-        "{EMPLOYEE_SELECT_SCOPED} ORDER BY e.created_at DESC"
+        "{EMPLOYEE_SELECT_SCOPED} WHERE (e.employment_status::text = ANY($3)) <> $4 ORDER BY e.created_at DESC"
     ))
     .bind(own_only)
     .bind(user.id)
+    .bind(ACTIVE_STATUSES)
+    .bind(query.archived)
     .fetch_all(&pool)
     .await?;
 
@@ -215,27 +203,19 @@ async fn create_employee(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    let first_name = require_non_empty(&dto.first_name, "firstName")?;
-    let last_name = require_non_empty(&dto.last_name, "lastName")?;
-    let email = validate_email(&dto.email)?;
-    let job_title = require_non_empty(&dto.job_title, "jobTitle")?;
-
-    let emp_num = dto
-        .employee_number
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            format!(
-                "EMP-{}",
-                Uuid::new_v4().simple().to_string()[..6].to_uppercase()
-            )
-        });
-
+    let first_name = required(&dto.first_name, "firstName")?;
+    let last_name = required(&dto.last_name, "lastName")?;
+    let email = email(&dto.email, "email")?.to_lowercase();
+    let job_title = required(&dto.job_title, "jobTitle")?;
+    let emp_num = non_blank(dto.employee_number).unwrap_or_else(|| generated_code("EMP"));
     let status = dto
         .employment_status
         .unwrap_or_else(|| "ACTIVE".to_string());
     let join_date = dto.join_date.unwrap_or_else(|| Utc::now().date_naive());
-    let metadata = normalize_role_metadata(Some(dto.metadata.unwrap_or_else(|| json!({}))));
+    let metadata = normalize_metadata(
+        dto.metadata
+            .unwrap_or_else(|| json!({ "role": "Employee" })),
+    )?;
 
     let mut tx = pool.begin().await?;
     let new_id: Uuid = sqlx::query_scalar(
@@ -277,38 +257,30 @@ async fn update_employee(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    let employee_number = dto
-        .employee_number
-        .map(|v| require_non_empty(&v, "employeeNumber"))
-        .transpose()?;
-    let first_name = dto
-        .first_name
-        .map(|v| require_non_empty(&v, "firstName"))
-        .transpose()?;
-    let last_name = dto
-        .last_name
-        .map(|v| require_non_empty(&v, "lastName"))
-        .transpose()?;
-    let email = dto.email.map(|e| validate_email(&e)).transpose()?;
-    let job_title = dto
-        .job_title
-        .map(|v| require_non_empty(&v, "jobTitle"))
-        .transpose()?;
+    let employee_number = required_if_sent(dto.employee_number, "employeeNumber")?;
+    let first_name = required_if_sent(dto.first_name, "firstName")?;
+    let last_name = required_if_sent(dto.last_name, "lastName")?;
+    let email = dto
+        .email
+        .map(|raw| email(&raw, "email"))
+        .transpose()?
+        .map(|e| e.to_lowercase());
+    let job_title = required_if_sent(dto.job_title, "jobTitle")?;
+    let metadata = dto.metadata.map(normalize_metadata).transpose()?;
 
-    if let Some(ref next_status) = dto.employment_status {
-        if id == user.id && !is_active_employment_status(next_status) {
-            return Err(AppError::BadRequest(
-                "You cannot set your own employment status to inactive.".to_string(),
-            ));
-        }
+    let becoming_inactive = dto
+        .employment_status
+        .as_deref()
+        .is_some_and(|s| !is_active_employment_status(s));
+    if id == user.id && becoming_inactive {
+        return Err(AppError::BadRequest(
+            "You cannot set your own employment status to inactive.".to_string(),
+        ));
     }
-
-    if let Patch::Value(manager_id) = dto.manager_id {
-        if manager_id == id {
-            return Err(AppError::BadRequest(
-                "An employee cannot be their own manager.".to_string(),
-            ));
-        }
+    if dto.manager_id == Patch::Value(id) {
+        return Err(AppError::BadRequest(
+            "An employee cannot be their own manager.".to_string(),
+        ));
     }
 
     let sent: Vec<&str> = [
@@ -338,63 +310,24 @@ async fn update_employee(
     }
 
     let mut tx = pool.begin().await?;
-    // Lock involved rows in deterministic UUID order to prevent deadlocks during concurrent moves.
-    let (current_path, manager_path) = if let Patch::Value(manager_id) = dto.manager_id {
-        let (first_id, second_id) = if id < manager_id {
-            (id, manager_id)
-        } else {
-            (manager_id, id)
-        };
-        let rows = sqlx::query(
-            "SELECT id, hierarchy_path::text AS hierarchy_path FROM employees WHERE id IN ($1, $2) ORDER BY id FOR UPDATE",
-        )
-        .bind(first_id)
-        .bind(second_id)
-        .fetch_all(&mut *tx)
-        .await?;
-
-        let cur = rows
-            .iter()
-            .find(|r| r.get::<Uuid, _>("id") == id)
-            .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", id)))?;
-        let mgr = rows
-            .iter()
-            .find(|r| r.get::<Uuid, _>("id") == manager_id)
-            .ok_or_else(|| AppError::NotFound(format!("Manager {} not found", manager_id)))?;
-        (
-            cur.get::<Option<String>, _>("hierarchy_path"),
-            mgr.get::<Option<String>, _>("hierarchy_path"),
-        )
-    } else {
-        let current = sqlx::query(
-            "SELECT hierarchy_path::text AS hierarchy_path FROM employees WHERE id = $1 FOR UPDATE",
-        )
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", id)))?;
-        (current.get::<Option<String>, _>("hierarchy_path"), None)
-    };
-
-    if let (Patch::Value(_), Some(mp), Some(cp)) = (&dto.manager_id, &manager_path, &current_path) {
-        // The new manager must not sit inside this employee's own subtree.
-        let in_subtree: bool = sqlx::query_scalar("SELECT $1::ltree <@ $2::ltree")
-            .bind(mp)
-            .bind(cp)
-            .fetch_one(&mut *tx)
+    // Locking in ID order keeps two moves at the same time from blocking each other forever.
+    let manager_id = dto.manager_id.as_ref().value().copied();
+    let locked: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM employees WHERE id IN ($1, $2) ORDER BY id FOR UPDATE")
+            .bind(id)
+            .bind(manager_id)
+            .fetch_all(&mut *tx)
             .await?;
-        if in_subtree {
-            return Err(AppError::BadRequest(
-                "That manager reports (directly or indirectly) to this employee; the change would create a cycle.".to_string(),
-            ));
-        }
+    if !locked.contains(&id) {
+        return Err(not_found(id));
+    }
+    if let Some(manager_id) = manager_id.filter(|m| !locked.contains(m)) {
+        return Err(AppError::NotFound(format!(
+            "Manager {manager_id} not found"
+        )));
     }
 
     let hierarchy_changed = dto.manager_id.is_set() || employee_number.is_some();
-    let becoming_inactive = dto
-        .employment_status
-        .as_deref()
-        .is_some_and(|s| !is_active_employment_status(s));
     let query = r#"
         UPDATE employees SET
             user_id = CASE WHEN $2 THEN $3 ELSE user_id END,
@@ -408,7 +341,7 @@ async fn update_employee(
             employment_status = COALESCE($13::employment_status_enum, employment_status),
             join_date = COALESCE($14, join_date),
             exit_date = CASE WHEN $15 THEN $16 ELSE exit_date END,
-            metadata = COALESCE($17, metadata),
+            metadata = COALESCE(metadata, '{}'::jsonb) || COALESCE($17, '{}'::jsonb),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
     "#;
@@ -420,7 +353,7 @@ async fn update_employee(
         .bind(dto.department_id.is_set())
         .bind(dto.department_id.value())
         .bind(dto.manager_id.is_set())
-        .bind(dto.manager_id.value())
+        .bind(manager_id)
         .bind(&employee_number)
         .bind(&first_name)
         .bind(&last_name)
@@ -430,14 +363,14 @@ async fn update_employee(
         .bind(dto.join_date)
         .bind(dto.exit_date.is_set())
         .bind(dto.exit_date.value())
-        .bind(normalize_role_metadata(dto.metadata))
+        .bind(metadata)
         .execute(&mut *tx)
         .await?;
 
     if hierarchy_changed {
         if has_manager_cycle(&mut tx, id).await? {
             return Err(AppError::BadRequest(
-                "That manager change would create a reporting cycle.".to_string(),
+                "That manager reports (directly or indirectly) to this employee; the change would create a cycle.".to_string(),
             ));
         }
         rebuild_hierarchy(&mut tx).await?;
@@ -477,24 +410,24 @@ async fn offboard_employee(
             "You cannot offboard yourself.".to_string(),
         ));
     }
-    let exit_date = dto.exit_date.unwrap_or_else(|| Utc::now().date_naive());
-
     let mut tx = pool.begin().await?;
-    sqlx::query(
+    let updated = sqlx::query(
         r#"
         UPDATE employees SET
             employment_status = 'TERMINATED'::employment_status_enum,
-            exit_date = $2,
+            -- Someone who has not started yet leaves on their first day.
+            exit_date = COALESCE($2, GREATEST(CURRENT_DATE, join_date)),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
-        RETURNING id
         "#,
     )
     .bind(id)
-    .bind(exit_date)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("Employee {} not found", id)))?;
+    .bind(dto.exit_date)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(not_found(id));
+    }
 
     let closed =
         close_all_grants_for_employee(&mut tx, id, Some(&user), "Employee offboarded").await?;
@@ -509,8 +442,9 @@ async fn offboard_employee(
     Ok(Json(full))
 }
 
+/// Moves the employee and their access grants to `deleted_employees`, which the app never shows.
 async fn delete_employee(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
     user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -521,36 +455,68 @@ async fn delete_employee(
         ));
     }
 
-    let mut tx = pool.begin().await?;
-    let result = sqlx::query("DELETE FROM employees WHERE id = $1")
+    let (user_id, email): (Option<Uuid>, String) =
+        sqlx::query_as("SELECT user_id, email FROM employees WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| not_found(id))?;
+    if directory_sync::is_enabled(&state)
+        && directory_sync::has_enabled_account(&state, user_id, &email).await?
+    {
+        return Err(AppError::Conflict(format!(
+            "{email} is still enabled in Keycloak, so the next sync would add them back. Disable the account in Keycloak first."
+        )));
+    }
+
+    let mut tx = state.pool.begin().await?;
+    // The lock keeps new access requests out until the employee is gone.
+    sqlx::query("SELECT id FROM employees WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| not_found(id))?;
+    close_all_grants_for_employee(&mut tx, id, Some(&user), "Employee deleted").await?;
+    sqlx::query(
+        r#"
+        INSERT INTO deleted_employees (id, data, deleted_by)
+        SELECT e.id, jsonb_build_object(
+            'employee', to_jsonb(e),
+            'accessGrants', (SELECT COALESCE(jsonb_agg(to_jsonb(g)), '[]') FROM access_grants g WHERE g.employee_id = e.id),
+            'projects', (
+                SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'code', p.code, 'member', m)), '[]')
+                FROM projects p, jsonb_array_elements(p.assigned_members) m
+                WHERE LOWER(m->>'employeeId') = e.id::text
+            )
+        ), $2
+        FROM employees e WHERE e.id = $1
+        "#,
+    )
+    .bind(id)
+    .bind(json!({ "id": user.id, "email": user.email }))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        r#"
+        UPDATE projects SET assigned_members = (
+            SELECT COALESCE(jsonb_agg(m), '[]') FROM jsonb_array_elements(assigned_members) m
+            WHERE LOWER(m->>'employeeId') IS DISTINCT FROM $1::text
+        )
+        WHERE LOWER(assigned_members::text) LIKE '%' || $1::text || '%'
+        "#,
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM employees WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
-        .await;
-
-    match result {
-        Ok(res) => {
-            if res.rows_affected() == 0 {
-                return Err(AppError::NotFound(format!(
-                    "Employee with ID {} not found",
-                    id
-                )));
-            }
-            // Direct reports now have no manager; recompute their paths.
-            rebuild_hierarchy(&mut tx).await?;
-            tx.commit().await?;
-            Ok(Json(json!({ "success": true, "id": id })))
-        }
-        Err(err) => {
-            if let sqlx::Error::Database(ref db_err) = err {
-                if db_err.code().as_deref() == Some("23503") {
-                    return Err(AppError::Conflict(
-                        "Cannot delete employee because they are referenced by access grants, audit logs, or department structures. Offboard the employee instead.".to_string(),
-                    ));
-                }
-            }
-            Err(err.into())
-        }
-    }
+        .await?;
+    // Direct reports now have no manager; recompute their paths.
+    rebuild_hierarchy(&mut tx).await?;
+    tx.commit().await?;
+    tracing::info!("Deleted employee {} (archived)", id);
+    Ok(Json(json!({ "success": true, "id": id })))
 }
 
 async fn directory_sync_status(
@@ -591,8 +557,8 @@ async fn create_department(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    let code = require_non_empty(&dto.code, "code")?;
-    let name = require_non_empty(&dto.name, "name")?;
+    let code = required(&dto.code, "code")?;
+    let name = required(&dto.name, "name")?;
 
     let dept = sqlx::query_as::<_, Department>(
         r#"
@@ -616,28 +582,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalizes_role_metadata_safely() {
-        let normalized =
-            normalize_role_metadata(Some(json!({ "role": "  admin ", "dept": "SRE" }))).unwrap();
-        assert_eq!(normalized["role"], "Admin");
-        assert_eq!(normalized["dept"], "SRE");
-
-        let unknown = normalize_role_metadata(Some(json!({ "role": "root" }))).unwrap();
-        assert_eq!(unknown["role"], "Employee");
-
-        let missing = normalize_role_metadata(Some(json!({}))).unwrap();
-        assert_eq!(missing["role"], "Employee");
-    }
-
-    #[test]
-    fn validates_email_format() {
+    fn normalizes_the_role_only_when_it_is_sent() {
+        let clean = |v| normalize_metadata(v).unwrap();
         assert_eq!(
-            validate_email("  Alice@Example.COM ").unwrap(),
-            "alice@example.com"
+            clean(json!({ "role": "  admin ", "dept": "SRE" })),
+            json!({ "role": "Admin", "dept": "SRE" })
         );
-        assert!(validate_email("not-an-email").is_err());
-        assert!(validate_email("@example.com").is_err());
-        assert!(validate_email("alice@localhost").is_err());
-        assert!(validate_email("alice smith@example.com").is_err());
+        assert_eq!(clean(json!({ "role": "root" }))["role"], "Employee");
+        // Updates are merged, so adding a role here would take the current one away.
+        assert_eq!(clean(json!({ "dept": "SRE" })), json!({ "dept": "SRE" }));
+        assert!(normalize_metadata(json!("Admin")).is_err());
     }
 }

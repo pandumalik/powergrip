@@ -20,8 +20,6 @@ use crate::state::AppState;
 /// Shortest allowed interval; the loop wakes this often to see whether a check is due.
 const TICK: Duration = Duration::from_secs(5);
 const CERT_WARNING_DAYS: i64 = 14;
-/// Telegram rejects messages over 4096 characters.
-const MAX_MESSAGE_CHARS: usize = 4000;
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
@@ -314,7 +312,7 @@ impl Incident {
 /// Sends `text` to everyone connected to the alerts. Succeeds if at least one receives it.
 pub async fn send_alert(state: &AppState, text: &str) -> Result<(), AppError> {
     let bot = telegram::bot_for(state, Purpose::Monitoring).await?;
-    let text: String = text.chars().take(MAX_MESSAGE_CHARS).collect();
+    let text: String = text.chars().take(telegram::MAX_MESSAGE_CHARS).collect();
     let mut last_error =
         "Nobody has connected Telegram for monitoring alerts yet (Settings > Telegram)."
             .to_string();

@@ -46,42 +46,40 @@ impl PartialEntry {
             && self.status.is_none()
     }
 
+    fn field(&mut self, field: Field) -> &mut Option<String> {
+        match field {
+            Field::Client => &mut self.client,
+            Field::Activity => &mut self.activity,
+            Field::Duration => &mut self.duration,
+            Field::Status => &mut self.status,
+        }
+    }
+
     fn finalize(self, index: usize) -> Result<ParsedEntry, ParseError> {
         let mut missing = Vec::new();
-        let client = self.client.filter(|s| !s.is_empty());
-        let activity = self.activity.filter(|s| !s.is_empty());
-        let duration = self.duration.filter(|s| !s.is_empty());
-        let status = self.status.filter(|s| !s.is_empty());
-
-        if client.is_none() {
-            missing.push("Client");
-        }
-        if activity.is_none() {
-            missing.push("Activity");
-        }
-        if duration.is_none() {
-            missing.push("Duration");
-        }
-        if status.is_none() {
-            missing.push("Status");
-        }
-
+        let mut require = |label, value: Option<String>| {
+            let value = value.unwrap_or_default();
+            if value.is_empty() {
+                missing.push(label);
+            }
+            value
+        };
+        let client = require("Client", self.client);
+        let activity = require("Activity", self.activity);
+        let duration_raw = require("Duration", self.duration);
+        let status = require("Status", self.status);
         if !missing.is_empty() {
             return Err(ParseError::MissingFields {
                 index,
                 missing: missing.join(", "),
             });
         }
-
-        let duration_raw = duration.unwrap();
-        let duration_minutes = parse_duration_minutes(&duration_raw);
-
         Ok(ParsedEntry {
-            client: client.unwrap(),
-            activity: activity.unwrap(),
+            client,
+            activity,
+            duration_minutes: parse_duration_minutes(&duration_raw),
             duration_raw,
-            duration_minutes,
-            status: status.unwrap(),
+            status,
         })
     }
 }
@@ -241,28 +239,14 @@ fn parse_labelled(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, Par
                 current = PartialEntry::default();
             }
 
-            match field {
-                Field::Client => current.client = Some(value),
-                Field::Activity => current.activity = Some(value),
-                Field::Duration => current.duration = Some(value),
-                Field::Status => current.status = Some(value),
-            }
+            *current.field(field) = Some(value);
             last_field = Some(field);
-        } else if let Some(field) = last_field {
-            let target = match field {
-                Field::Client => &mut current.client,
-                Field::Activity => &mut current.activity,
-                Field::Duration => &mut current.duration,
-                Field::Status => &mut current.status,
-            };
-            if let Some(existing) = target {
-                if !existing.is_empty() {
-                    existing.push(' ');
-                }
-                existing.push_str(trimmed);
-            } else {
-                *target = Some(trimmed.to_string());
+        } else if let Some(text) = last_field.and_then(|f| current.field(f).as_mut()) {
+            // A line without a label continues the field above it.
+            if !text.is_empty() {
+                text.push(' ');
             }
+            text.push_str(trimmed);
         }
     }
 
@@ -280,92 +264,46 @@ fn parse_labelled(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, Par
 /// Parses human-readable durations into total minutes (`2h 30m`, `1.5h`, `45m`, `01:30`, `2 jam 15 menit`).
 pub fn parse_duration_minutes(raw: &str) -> Option<i32> {
     let s = raw.trim().to_ascii_lowercase();
-    if s.is_empty() {
-        return None;
-    }
 
     if let Some((h_str, m_str)) = s.split_once(':') {
-        if let (Ok(h), Ok(m)) = (h_str.trim().parse::<i32>(), m_str.trim().parse::<i32>()) {
-            if h >= 0 && (0..60).contains(&m) {
-                let total = h.saturating_mul(60).saturating_add(m);
-                return if total > 0 { Some(total) } else { None };
-            }
+        if let (Ok(h @ 0..), Ok(m @ 0..60)) =
+            (h_str.trim().parse::<i32>(), m_str.trim().parse::<i32>())
+        {
+            return Some(h.saturating_mul(60).saturating_add(m)).filter(|total| *total > 0);
         }
     }
 
-    let mut chars = s.chars().peekable();
-    let mut total_minutes: f64 = 0.0;
-    let mut matched_any = false;
-
-    while let Some(&ch) = chars.peek() {
-        if ch.is_ascii_digit() || ch == '.' || ch == ',' {
-            let mut num_str = String::new();
-            while let Some(&c) = chars.peek() {
-                if c.is_ascii_digit() || c == '.' || c == ',' {
-                    num_str.push(if c == ',' { '.' } else { c });
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-
-            while let Some(&c) = chars.peek() {
-                if c.is_whitespace() {
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-
-            let mut unit = String::new();
-            while let Some(&c) = chars.peek() {
-                if c.is_ascii_alphabetic() {
-                    unit.push(c);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-
-            let val: f64 = match num_str.parse() {
-                Ok(v) if v >= 0.0 => v,
+    let mut rest = s.as_str();
+    let mut total = 0.0;
+    loop {
+        take_while(&mut rest, |c| c.is_whitespace() || matches!(c, '+' | '&'));
+        if rest.is_empty() {
+            break;
+        }
+        let number = take_while(&mut rest, |c| c.is_ascii_digit() || matches!(c, '.' | ','));
+        if number.is_empty() {
+            match take_while(&mut rest, |c| c.is_ascii_alphabetic()) {
+                "and" | "dan" => continue,
                 _ => return None,
-            };
-
-            match unit.as_str() {
-                "h" | "hr" | "hrs" | "hour" | "hours" | "jam" | "j" => {
-                    total_minutes += val * 60.0;
-                    matched_any = true;
-                }
-                "m" | "min" | "mins" | "minute" | "minutes" | "menit" => {
-                    total_minutes += val;
-                    matched_any = true;
-                }
-                _ => return None,
-            }
-        } else if ch.is_whitespace() || ch == '+' || ch == '&' {
-            chars.next();
-        } else {
-            let mut word = String::new();
-            while let Some(&c) = chars.peek() {
-                if c.is_ascii_alphabetic() {
-                    word.push(c);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            if word != "and" && word != "dan" {
-                return None;
             }
         }
+        take_while(&mut rest, char::is_whitespace);
+        let minutes_per_unit = match take_while(&mut rest, |c| c.is_ascii_alphabetic()) {
+            "h" | "hr" | "hrs" | "hour" | "hours" | "jam" | "j" => 60.0,
+            "m" | "min" | "mins" | "minute" | "minutes" | "menit" => 1.0,
+            _ => return None,
+        };
+        total += number.replace(',', ".").parse::<f64>().ok()? * minutes_per_unit;
     }
+    (total > 0.0).then(|| total.round() as i32)
+}
 
-    if matched_any && total_minutes > 0.0 {
-        Some(total_minutes.round() as i32)
-    } else {
-        None
-    }
+/// Splits off the leading characters that match.
+fn take_while<'a>(rest: &mut &'a str, wanted: impl Fn(char) -> bool) -> &'a str {
+    let end = rest.find(|c| !wanted(c)).unwrap_or(rest.len());
+    let (taken, left) = rest.split_at(end);
+    *rest = left;
+    taken
 }
 
 pub fn format_minutes(minutes: i64) -> String {

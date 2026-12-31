@@ -360,7 +360,7 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
             <ul className="rounded-lg border border-line divide-y divide-line max-h-60 overflow-y-auto">
               {members.map((m, idx) => {
                 const emp = employees.find((e) => e.id === m.employeeId);
-                const name = emp ? `${emp.firstName} ${emp.lastName}` : m.employeeId;
+                const name = emp ? `${emp.firstName} ${emp.lastName}` : 'Archived employee';
                 return (
                   <li key={idx} className="flex items-center gap-3 pl-3 pr-1 py-1.5 min-h-[3rem]">
                     <Avatar name={name} size="sm" />

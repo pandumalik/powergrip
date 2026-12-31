@@ -121,7 +121,7 @@ async function startPowerGrip(realm, port, db) {
     db, api,
     login: (name, password = PASSWORD) => http('POST', `${base}/auth/login`, { json: { email: `${name}@company.test`, password } }),
     sync: async () => (await api('POST', '/employees/directory-sync')).body.report,
-    people: async () => (await api('GET', '/employees')).body,
+    people: async () => [...(await api('GET', '/employees')).body, ...(await api('GET', '/employees?archived=true')).body],
     find: async (name) => (await pg.people()).find((e) => e.email === `${name}@company.test`),
     /** { person: manager } by username. */
     managers: async () => {
@@ -253,10 +253,35 @@ async function scenarioA() {
   s.check('A disabled account is offboarded and its access is revoked',
     [leave.offboarded, (await pg.find('agus')).employmentStatus, sql(pg.db, 'SELECT status, revocation_reason FROM access_grants')],
     [1, 'TERMINATED', 'REVOKED|Account disabled in Keycloak']);
+  const emails = async (path) => (await pg.api('GET', path)).body.map((e) => e.email.split('@')[0]).sort();
+  s.check('Offboarded people are listed only in the archive', [await emails('/employees'), await emails('/employees?archived=true')],
+    [['admin', 'budi', 'dewi', 'rina', 'sari', 'tono'], ['agus']]);
   const me = await fetch('http://127.0.0.1:54001/api/v1/auth/me', { headers: { authorization: `Bearer ${agusLogin.body.token}` } });
   s.check('A session that was already open stops working', [agusLogin.status, me.status], [200, 403]);
   s.check('A deleted account is reported but not offboarded',
     [(await pg.find('tono')).employmentStatus, leave.issues], ['ACTIVE', ['tono@company.test: no longer in Keycloak. Offboard them here if they left.']]);
+
+  // Deleting: refused while the account is enabled, otherwise moved to the archive.
+  const [budi, dewi, tono] = [await pg.find('budi'), await pg.find('dewi'), await pg.find('tono')];
+  const refused = await pg.api('DELETE', `/employees/${dewi.id}`);
+  s.check('Someone still enabled in Keycloak cannot be deleted', [refused.status, refused.body.message],
+    [409, 'dewi@company.test is still enabled in Keycloak, so the next sync would add them back. Disable the account in Keycloak first.']);
+  sql(pg.db, `INSERT INTO access_grants (employee_id, inventory_id, status, justification) SELECT '${tono.id}', id, 'ACTIVE', 'sim' FROM inventories;
+    INSERT INTO clients (code, name, billing_email) VALUES ('SIM', 'Sim', 'sim@company.test');
+    INSERT INTO projects (client_id, code, name, assigned_members) SELECT id, 'SIM-P', 'Sim', '[{"employeeId":"${tono.id}","role":"QA"},{"employeeId":"${budi.id}","role":"PM"}]' FROM clients`);
+  const deleted = [(await pg.api('DELETE', `/employees/${agus.id}`)).status, (await pg.api('DELETE', `/employees/${tono.id}`)).status];
+  s.check('People with access history can be deleted and disappear from the app',
+    [deleted, await pg.find('agus') ?? null, await pg.find('tono') ?? null, sql(pg.db, 'SELECT count(*) FROM access_grants')], [[200, 200], null, null, '0']);
+  s.check('The archive keeps the person, the closed access, the project role and who deleted them',
+    sql(pg.db, `SELECT data->'employee'->>'email', data->'accessGrants'->0->>'status', data->'accessGrants'->0->>'revocation_reason',
+      data->'projects'->0->'member'->>'role', deleted_by->>'email' FROM deleted_employees WHERE id = '${tono.id}'`),
+    'tono@company.test|REVOKED|Employee deleted|QA|admin@company.test');
+  s.check('Audit entries still lead to the deleted person',
+    sql(pg.db, `SELECT d.data->'employee'->>'email', l.action FROM access_audit_logs l JOIN deleted_employees d ON d.id = l.employee_id ORDER BY 1`),
+    'agus@company.test|ACCESS_REVOKED\ntono@company.test|ACCESS_REVOKED');
+  s.check('Only the deleted person leaves the project team', sql(pg.db, `SELECT jsonb_agg(m->>'role') FROM projects, jsonb_array_elements(assigned_members) m`), '["PM"]');
+  const later = await pg.sync();
+  s.check('The next sync does not bring deleted people back', [later.created, later.issues], [0, []]);
   return { s, pg };
 }
 

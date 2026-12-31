@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::timebot;
 use crate::config::AppConfig;
-use crate::error::AppError;
+use crate::error::{in_use, AppError};
 use crate::state::AppState;
 
 /// SQL condition on `employees e`; keep in line with `auth::is_active_employment_status`.
@@ -28,6 +28,8 @@ pub const EMPLOYED: &str = "e.employment_status::text IN ('ACTIVE', 'PROBATION',
 /// SQL condition on `employees e`; keep in line with `auth::Role::parse`.
 pub const PRIVILEGED: &str = "LOWER(TRIM(e.metadata->>'role')) IN ('admin', 'manager')";
 
+/// Telegram rejects messages over 4096 characters.
+pub const MAX_MESSAGE_CHARS: usize = 4000;
 const LINK_MINUTES: i32 = 15;
 const RETRY: Duration = Duration::from_secs(30);
 
@@ -293,12 +295,9 @@ pub async fn remove_bot(state: &AppState, id: Uuid) -> Result<(), AppError> {
         .bind(id)
         .execute(&state.pool)
         .await
-        .map_err(|e| match &e {
-            sqlx::Error::Database(db) if db.is_foreign_key_violation() => AppError::Conflict(
-                "This bot is in use. Choose another bot or None for its messages first.".into(),
-            ),
-            _ => e.into(),
-        })?;
+        .map_err(in_use(
+            "This bot is in use. Choose another bot or None for its messages first.",
+        ))?;
     if done.rows_affected() == 0 {
         return Err(bot_not_found());
     }

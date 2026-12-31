@@ -36,41 +36,27 @@ pub fn spawn_background_jobs(
 
         loop {
             tokio::select! {
-                changed = shutdown_rx.changed() => {
-                    if changed.is_err() || *shutdown_rx.borrow() {
-                        tracing::info!("Stopping background maintenance loop...");
-                        break;
-                    }
-                }
-                _ = interval.tick() => {
-                    if *shutdown_rx.borrow() {
-                        break;
-                    }
-                    match expire_grants(&state.pool).await {
-                        Ok(0) => {}
-                        Ok(n) => tracing::info!("Expired {} access grant(s)", n),
-                        Err(e) => tracing::error!("Grant expiry job failed: {}", e),
-                    }
-                    if *shutdown_rx.borrow() {
-                        break;
-                    }
-                    if let Err(e) = directory_sync::run_if_due(&state).await {
-                        tracing::error!("Scheduled Keycloak sync failed: {:?}", e);
-                    }
-                    if *shutdown_rx.borrow() {
-                        break;
-                    }
-                    if let Err(e) = run_due_scans(&state, &shutdown_rx).await {
-                        tracing::error!("Scheduled scan job failed: {}", e);
-                    }
-                }
+                _ = shutdown_rx.wait_for(|stop| *stop) => break,
+                _ = interval.tick() => {}
+            }
+            match expire_grants(&state.pool).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("Expired {} access grant(s)", n),
+                Err(e) => tracing::error!("Grant expiry job failed: {}", e),
+            }
+            if let Err(e) = directory_sync::run_if_due(&state).await {
+                tracing::error!("Scheduled Keycloak sync failed: {:?}", e);
+            }
+            if let Err(e) = run_due_scans(&state, &shutdown_rx).await {
+                tracing::error!("Scheduled scan job failed: {}", e);
             }
         }
+        tracing::info!("Stopping background maintenance loop...");
     })
 }
 
 /// Moves ACTIVE grants past `valid_until` to EXPIRED and audits each one, atomically.
-pub async fn expire_grants(pool: &PgPool) -> Result<u64, sqlx::Error> {
+async fn expire_grants(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let res = sqlx::query(
         r#"
         WITH expired AS (
@@ -156,7 +142,7 @@ pub async fn encrypt_legacy_credentials(
     let mut migrated = 0;
     for row in rows {
         let blob: serde_json::Value = row.get("key_blob");
-        let is_empty = blob.as_object().is_some_and(|o| o.is_empty());
+        let is_empty = blob.as_object().is_some_and(serde_json::Map::is_empty);
         if CredentialCipher::is_encrypted(&blob) || is_empty {
             continue;
         }

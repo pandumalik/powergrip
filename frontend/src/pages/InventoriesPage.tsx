@@ -374,10 +374,6 @@ export const InventoriesPage: React.FC = () => {
                   <Button variant="secondary" onClick={clearFilters}>
                     Clear filters
                   </Button>
-                ) : permissions.canCreateInventory ? (
-                  <Button variant="primary" icon={Plus} onClick={() => setIsCreateOpen(true)}>
-                    Register asset
-                  </Button>
                 ) : undefined
               }
             />
