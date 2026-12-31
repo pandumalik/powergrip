@@ -1,0 +1,50 @@
+version: 2
+
+# Everything lands in one weekly pull request on one branch.
+multi-ecosystem-groups:
+  all-dependencies:
+    schedule:
+      interval: weekly
+
+# `ignore` holds back versions that failed CI on their own (December 2026) and would block the
+# whole pull request. Remove an entry when you do that upgrade.
+updates:
+  - package-ecosystem: cargo
+    directory: /backend
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
+    ignore:
+      - dependency-name: aes-gcm
+        versions: [">=0.11.0"]
+      - dependency-name: jsonwebtoken
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
+    ignore:
+      - dependency-name: vite
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /frontend
+      - /additional
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
+
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
+    ignore:
+      - dependency-name: hadolint/hadolint-action
+        versions: ["3.5.0"]

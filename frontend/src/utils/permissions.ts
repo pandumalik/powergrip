@@ -1,0 +1,175 @@
+import type { UserRole } from '@/types';
+
+export interface RolePermissions {
+  role: UserRole;
+  roleDisplayName: string;
+  roleBadgeClass: string;
+  hierarchyLevel: number; // 1 = Admin, 2 = Manager, 3 = Employee
+
+  canCreateClient: boolean;
+  canEditClient: boolean;
+  canDeleteClient: boolean;
+
+  canCreateProject: boolean;
+  canEditProject: boolean;
+  canDeleteProject: boolean;
+  canAssignSquadMembers: boolean;
+
+  canCreateInventory: boolean;
+  canEditInventory: boolean;
+  canDeleteInventory: boolean;
+  canSyncCloudCredentials: boolean;
+
+  canRequestAccess: boolean;
+  canViewAllAccessRequests: boolean;
+  canApproveStandardGrant: boolean; // OPERATOR, READ_WRITE
+  canApproveElevatedGrant: boolean; // ADMIN, ROOT_SUPERADMIN
+  canRevokeAnyGrant: boolean;
+  canRevokeOwnGrant: boolean;
+  canDeleteGrant: boolean;
+  canCancelOwnRequest: boolean;
+  canBulkManageGrants: boolean;
+
+  canCreateEmployee: boolean;
+  canEditEmployee: boolean;
+  canOffboardEmployee: boolean;
+
+  // Company details and config file, shared by everyone
+  canEditCompany: boolean;
+}
+
+/** Exact, case-insensitive role match. Anything unrecognised is treated as Employee. */
+export function normalizeRole(role?: string | null): UserRole {
+  switch ((role || '').trim().toLowerCase()) {
+    case 'admin':
+      return 'Admin';
+    case 'manager':
+      return 'Manager';
+    default:
+      return 'Employee';
+  }
+}
+
+export function getRolePermissions(role?: string | null): RolePermissions {
+  const norm = normalizeRole(role);
+
+  switch (norm) {
+    case 'Admin':
+      return {
+        role: 'Admin',
+        roleDisplayName: 'System Administrator (Level 1)',
+        roleBadgeClass: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30',
+        hierarchyLevel: 1,
+
+
+        canCreateClient: true,
+        canEditClient: true,
+        canDeleteClient: true,
+
+        canCreateProject: true,
+        canEditProject: true,
+        canDeleteProject: true,
+        canAssignSquadMembers: true,
+
+        canCreateInventory: true,
+        canEditInventory: true,
+        canDeleteInventory: true,
+        canSyncCloudCredentials: true,
+
+        canRequestAccess: true,
+        canViewAllAccessRequests: true,
+        canApproveStandardGrant: true,
+        canApproveElevatedGrant: true,
+        canRevokeAnyGrant: true,
+        canRevokeOwnGrant: true,
+        canDeleteGrant: true,
+        canCancelOwnRequest: true,
+        canBulkManageGrants: true,
+
+        canCreateEmployee: true,
+        canEditEmployee: true,
+        canOffboardEmployee: true,
+
+        canEditCompany: true,
+      };
+
+    case 'Manager':
+      return {
+        role: 'Manager',
+        roleDisplayName: 'Squad & Ops Manager (Level 2)',
+        roleBadgeClass: 'bg-blue-500/10 text-blue-400 border border-blue-500/30',
+        hierarchyLevel: 2,
+
+
+        canCreateClient: false,
+        canEditClient: true,
+        canDeleteClient: false,
+
+        canCreateProject: true,
+        canEditProject: true,
+        canDeleteProject: false,
+        canAssignSquadMembers: true,
+
+        canCreateInventory: true,
+        canEditInventory: true,
+        canDeleteInventory: false,
+        canSyncCloudCredentials: true,
+
+        canRequestAccess: true,
+        canViewAllAccessRequests: true,
+        canApproveStandardGrant: true,
+        canApproveElevatedGrant: false,
+        canRevokeAnyGrant: true,
+        canRevokeOwnGrant: true,
+        canDeleteGrant: false,
+        canCancelOwnRequest: true,
+        canBulkManageGrants: false,
+
+        canCreateEmployee: false,
+        canEditEmployee: false,
+        canOffboardEmployee: false,
+
+        canEditCompany: false,
+      };
+
+    case 'Employee':
+    default:
+      return {
+        role: 'Employee',
+        roleDisplayName: 'Standard Engineer (Level 3)',
+        roleBadgeClass: 'bg-purple-500/10 text-purple-400 border border-purple-500/30',
+        hierarchyLevel: 3,
+
+
+        canCreateClient: false,
+        canEditClient: false,
+        canDeleteClient: false,
+
+        canCreateProject: false,
+        canEditProject: false,
+        canDeleteProject: false,
+        canAssignSquadMembers: false,
+
+        canCreateInventory: false,
+        canEditInventory: false,
+        canDeleteInventory: false,
+        canSyncCloudCredentials: false,
+
+        canRequestAccess: true,
+        canViewAllAccessRequests: false,
+        canApproveStandardGrant: false,
+        canApproveElevatedGrant: false,
+        canRevokeAnyGrant: false,
+        canRevokeOwnGrant: true,
+        canDeleteGrant: false,
+        canCancelOwnRequest: true,
+        canBulkManageGrants: false,
+
+        canCreateEmployee: false,
+        canEditEmployee: false,
+        canOffboardEmployee: false,
+
+        canEditCompany: false,
+      };
+  }
+}

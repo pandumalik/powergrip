@@ -1,0 +1,30 @@
+# PowerGrip Production Hardening Overlay
+# Usage:
+#   docker compose -f additional/docker-compose.yml -f additional/docker-compose.prod.yml up -d
+#
+# Enforces non-default secrets, removes direct DB/Keycloak host port exposure,
+# switches Keycloak from start-dev to production mode, and disables dev realm
+# demo-user seeding. Terminate TLS in a reverse proxy (e.g. Caddy, Nginx, ALB).
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD for production}
+
+  keycloak:
+    ports: !reset []
+    volumes: !reset []
+    command: start
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN for production}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set a strong KEYCLOAK_ADMIN_PASSWORD for production}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD for production}
+      KC_HOSTNAME: ${KC_HOSTNAME:?Set KC_HOSTNAME (e.g. https://auth.example.com) for production}
+      KC_PROXY_HEADERS: ${KC_PROXY_HEADERS:-xforwarded}
+      KC_HTTP_ENABLED: "true"
+
+  backend:
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-powergrip_user}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD for production}@postgres:5432/${POSTGRES_DB:-powergrip_db}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set explicit production CORS_ORIGINS (https://...)}
+      RUST_LOG: ${RUST_LOG:-powergrip_backend=info,tower_http=info,sqlx=warn}

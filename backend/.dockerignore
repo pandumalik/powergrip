@@ -1,0 +1,14 @@
+target/
+.git/
+.cargo/
+.env
+.env.*
+!.env.example
+Dockerfile*
+.dockerignore
+README*
+*.exe
+*.pdb
+*.log
+.DS_Store
+Thumbs.db

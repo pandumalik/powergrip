@@ -1,0 +1,170 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: powergrip-postgres
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-powergrip_db}
+      POSTGRES_USER: ${POSTGRES_USER:-powergrip_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-powergrip_secure_password_2026}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-powergrip_user} -d ${POSTGRES_DB:-powergrip_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - powergrip-net
+
+  # Local dev mode. For production, layer additional/docker-compose.prod.yml.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1.0
+    container_name: powergrip-keycloak
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_secure_password_2026}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-powergrip_db}
+      KC_DB_USERNAME: ${POSTGRES_USER:-powergrip_user}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-powergrip_secure_password_2026}
+      KC_DB_SCHEMA: keycloak
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_HTTP_PORT: 8080
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -qE '\"status\"[[:space:]]*:[[:space:]]*\"UP\"' <&3"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - powergrip-net
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: powergrip-backend
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-4000}:4000"
+    environment:
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-powergrip_user}:${POSTGRES_PASSWORD:-powergrip_secure_password_2026}@postgres:5432/${POSTGRES_DB:-powergrip_db}
+      RUST_LOG: ${RUST_LOG:-powergrip_backend=info,tower_http=info,sqlx=warn}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in additional/.env (see .env.example)}
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?Set CREDENTIALS_ENCRYPTION_KEY in additional/.env (see .env.example)}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-8}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-powergrip-realm}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-powergrip-frontend}
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-}
+      KEYCLOAK_SYNC_CLIENT_ID: ${KEYCLOAK_SYNC_CLIENT_ID:-}
+      KEYCLOAK_SYNC_CLIENT_SECRET: ${KEYCLOAK_SYNC_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
+      BOOTSTRAP_ADMIN_EMAILS: ${BOOTSTRAP_ADMIN_EMAILS:-}
+      TIMEBOT_TELEGRAM_TOKEN: ${TIMEBOT_TELEGRAM_TOKEN:-}
+      TIMEBOT_ADMIN_CHAT_IDS: ${TIMEBOT_ADMIN_CHAT_IDS:-}
+      TIMEBOT_RECAP_CHAT_ID: ${TIMEBOT_RECAP_CHAT_ID:-}
+      TIMEBOT_TIMEZONE: ${TIMEBOT_TIMEZONE:-Asia/Jakarta}
+      TIMEBOT_MORNING_CRON: ${TIMEBOT_MORNING_CRON:-0 30 11 * * Mon-Fri}
+      TIMEBOT_AFTERNOON_CRON: ${TIMEBOT_AFTERNOON_CRON:-0 30 16 * * Mon-Fri}
+      TIMEBOT_EOD_RECAP_CRON: ${TIMEBOT_EOD_RECAP_CRON:-0 0 18 * * Mon-Fri}
+      TIMEBOT_EXPORT_DIR: ${TIMEBOT_EXPORT_DIR:-/tmp/exports}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    networks:
+      - powergrip-net
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000/api/v1}
+    container_name: powergrip-frontend
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 10s
+    mem_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m
+      - /var/run:rw,noexec,nosuid,size=8m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${FRONTEND_PORT:-3000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - powergrip-net
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  powergrip-net:
+    driver: bridge
