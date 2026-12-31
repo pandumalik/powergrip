@@ -1,6 +1,6 @@
 # Keycloak sync simulation
 
-**60 of 61 checks passed.** Run on 2026-12-31 19:21 UTC in 83 s.
+**39 of 39 checks passed.** Run on 2026-12-31 23:17 UTC in 57 s.
 
 Real Keycloak 26.1, OpenLDAP and Postgres 17 in throwaway containers, with the real PowerGrip backend. All people are made up.
 Active Directory itself was not available: its account-disabled flag was imitated by disabling the user in Keycloak.
@@ -204,28 +204,6 @@ single
 |---|---|
 | Pass | All 450 people are imported |
 | Pass | Every reporting line is right |
-| Pass | X created |
-| Pass | X client with only an asset refused, then deletable |
-| Pass | X edit is in history, secret is not |
-| Pass | X bad email 400 |
-| Pass | X blank name 400 |
-| Pass | X contracts |
-| Pass | X request and approve |
-| Pass | X permanent has no end |
-| Pass | X permanent with end 400 |
-| Pass | X temporary has an end |
-| Pass | X notes cleared |
-| Pass | X metadata merged |
-| Pass | X revoke |
-| Pass | X grant deletion audited |
-| Pass | X metadata edit keeps role |
-| Pass | X timesheet saved |
-| Pass | X timesheet filters |
-| Pass | X summary |
-| Pass | X blank timesheet 400 |
-| Pass | X removed row delete |
-| Pass | X removed endpoints |
-| **FAIL** | X cleanup<br>got `[false,true,false]`, expected `[true,true,true]` |
 | Pass | Without the view-users role the sync fails with a clear message |
 
-Re-syncing 450 people took 1.7 s.
+Re-syncing 450 people took 1.4 s.

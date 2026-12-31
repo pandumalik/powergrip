@@ -16,7 +16,6 @@ html.login-pf {
   --canvas: 249 246 238;
   --surface: 255 255 255;
   --surface-3: 234 227 212;
-  --line: 229 222 201;
   --line-strong: 214 204 180;
   --fg: 28 25 23;
   --fg-muted: 68 64 60;
@@ -26,6 +25,7 @@ html.login-pf {
   --danger: 190 18 60;
   --info: 30 64 175;
   --glass-fill: 255 255 255;
+  --glass-alpha: 0.72;
   --glass-line: rgb(255 255 255 / 0.5);
   --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.08);
   --mesh-brand: 0.2;
@@ -50,7 +50,6 @@ html.login-pf.pf-v5-theme-dark {
   --canvas: 11 15 23;
   --surface: 17 23 34;
   --surface-3: 33 42 59;
-  --line: 36 45 63;
   --line-strong: 58 70 92;
   --fg: 241 245 249;
   --fg-muted: 176 188 204;
@@ -164,7 +163,7 @@ html.login-pf.pf-v5-theme-dark {
   max-width: 26rem;
   margin: -4rem auto 2rem;
   padding: 1.5rem;
-  background: rgb(var(--glass-fill) / 0.72);
+  background: rgb(var(--glass-fill) / var(--glass-alpha));
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid var(--glass-line);
@@ -464,6 +463,16 @@ html.login-pf.pf-v5-theme-dark {
   }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  html.login-pf {
+    --glass-alpha: 0.95;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.login-pf {
+    --glass-alpha: 0.95;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .login-pf * {
     transition: none !important;

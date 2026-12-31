@@ -163,8 +163,8 @@ cmd_start() {
   done
 
   need cargo "Install Rust from https://rustup.rs"
-  need node "Install Node.js 20 or newer."
-  need npm "Install Node.js 20 or newer."
+  need node "Install Node.js 22.18 or newer."
+  need npm "Install Node.js 22.18 or newer."
   need curl "Install curl."
   [ "$use_docker" -eq 1 ] && { need docker "Install Docker, or pass --no-docker."; docker info >/dev/null 2>&1 || die "Docker is installed but not running."; }
 

@@ -69,7 +69,7 @@ Pick a brand color and the order of the menu; both follow your account. Light or
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/appearance.webp" alt="Appearance settings with theme and brand color"></td>
-    <td width="50%"><img src="docs/screenshots/sign-in.webp" alt="Animation: signing in fills the screen with the brand color, then reveals the app"></td>
+    <td width="50%"><img src="docs/screenshots/sign-in.webp" alt="Animation: after signing in the rocket takes off, the brand color fills the screen, then the app appears"></td>
   </tr>
   <tr>
     <td align="center"><sub>Theme and brand color</sub></td>
@@ -149,7 +149,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 Or run everything in Docker, once `additional/.env` is filled in (step 1): `docker compose -f additional/docker-compose.yml up -d --build`, then open <http://localhost:3000>.
 
-For production, add [docker-compose.prod.yml](additional/docker-compose.prod.yml): it requires your own secrets, hides the database and Keycloak ports, and does not import the demo Keycloak realm, so you create your own. To give that realm the PowerGrip sign-in page, choose the `powergrip` login theme under *Realm settings > Themes*.
+For production, add [docker-compose.prod.yml](additional/docker-compose.prod.yml): it requires your own secrets, hides the database and Keycloak ports, and does not import the demo Keycloak realm, so you create your own. It also needs `KC_HOSTNAME`, `CORS_ORIGINS` and `VITE_API_URL` set to your public addresses. The three demo employees below are still added to a new database: delete them in PowerGrip. To give that realm the PowerGrip sign-in page, choose the `powergrip` login theme under *Realm settings > Themes*.
 
 ### Demo accounts (local Keycloak only)
 
@@ -298,7 +298,8 @@ More detail: [context/timebot.md](context/timebot.md).
 | `KEYCLOAK_SYNC_CLIENT_ID` / `KEYCLOAK_SYNC_CLIENT_SECRET` | | | Enables the [employee import](#employees-from-keycloak-ldapad) |
 | `GOOGLE_CLIENT_ID` | | | Enables Google sign-in |
 | `GOOGLE_ALLOWED_DOMAINS` | | | Domains auto-registered as Employee |
-| `BOOTSTRAP_ADMIN_EMAILS` | | | Emails registered as Admin on first Google sign-in |
+| `BOOTSTRAP_ADMIN_EMAILS` | | | Emails registered as Admin on first Google sign-in; they also stay Admin when Keycloak gives them no role |
+| `VITE_API_URL` | | `http://localhost:4000/api/v1` | API address the browser uses; read when the frontend is built |
 | `TIMEBOT_TELEGRAM_TOKEN` | | | Bot used when none is chosen in Settings > Telegram |
 | `TIMEBOT_ADMIN_CHAT_IDS` | | | Extra Telegram user IDs that act as bot admins and get recaps and alerts |
 | `TIMEBOT_RECAP_CHAT_ID` | | | Send the daily recap to this chat instead |
