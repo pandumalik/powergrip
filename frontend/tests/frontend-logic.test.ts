@@ -14,6 +14,7 @@ import {
 import { needsAttention, serverHealth, serviceAddress } from '../src/utils/monitoring.ts';
 import { brandPalette, contrast } from '../src/utils/palette.ts';
 import { applyOverrides } from '../src/utils/preferences.ts';
+import { readSsoAnswer } from '../src/utils/sso.ts';
 import type { AccessGrant } from '../src/types/index.ts';
 
 describe('permissions', () => {
@@ -218,5 +219,20 @@ describe('saved preferences', () => {
     for (const bad of [null, 'x', [], { appName: 5, branding: 'red', extra: 1 }, { branding: { primaryColor: null } }]) {
       assert.deepEqual(applyOverrides(defaults, bad), defaults);
     }
+  });
+});
+
+describe('single sign-on answer', () => {
+  const stored = JSON.stringify({ state: 's1', codeVerifier: 'v', redirectUri: 'https://pg.example/' });
+  it('accepts only an answer to the request made in this tab', () => {
+    assert.equal(readSsoAnswer('', stored), null);
+    assert.deepEqual(readSsoAnswer('?state=s1&code=c', stored), {
+      code: 'c',
+      codeVerifier: 'v',
+      redirectUri: 'https://pg.example/',
+    });
+    assert.throws(() => readSsoAnswer('?state=other&code=c', stored), /not started here/);
+    assert.throws(() => readSsoAnswer('?state=s1&code=c', null), /not started here/);
+    assert.throws(() => readSsoAnswer('?state=s1&error=access_denied', stored), /cancelled/);
   });
 });

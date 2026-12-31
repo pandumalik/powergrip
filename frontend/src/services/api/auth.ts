@@ -1,9 +1,12 @@
 import { request } from '../http';
 import type { AuthResponse, AuthUser } from '@/types';
 import type { Preferences } from '@/utils/preferences';
+import type { KeycloakConfig, SsoResult } from '@/utils/sso';
 
 export interface AuthConfig {
   googleClientId: string | null;
+  /** `null` when single sign-on is not set up. */
+  keycloak: KeycloakConfig | null;
 }
 
 /** `avatar`: a JPEG data URL, `null` to remove the picture, omitted to keep it. */
@@ -26,6 +29,10 @@ export const authApi = {
       anonymous: true,
       json: { email, password },
     });
+  },
+
+  loginWithSso(result: SsoResult): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/keycloak', { method: 'POST', anonymous: true, json: result });
   },
 
   loginWithGoogle(payload: GoogleLoginPayload): Promise<AuthResponse> {

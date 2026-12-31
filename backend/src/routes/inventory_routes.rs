@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
-    routing::{get, patch, post},
+    routing::{get, post},
     Json, Router,
 };
 use ipnetwork::IpNetwork;
@@ -14,7 +14,8 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
-use crate::error::AppError;
+use crate::error::{in_use, AppError};
+use crate::input::{generated_code, non_blank, required, required_if_sent};
 use crate::models::{
     BulkImportRequest, CreateInventoryDto, DiscoverCloudRequest, DiscoverCloudResponse,
     DiscoveredResource, Inventory, InventoryHistory, UpdateInventoryDto,
@@ -51,8 +52,6 @@ pub fn router() -> Router<AppState> {
                 .put(update_inventory)
                 .delete(delete_inventory),
         )
-        .route("/inventories/:id/specs", patch(update_specs))
-        .route("/inventories/:id/status", patch(update_status))
         .route("/inventories/:id/history", get(get_inventory_history))
 }
 
@@ -109,16 +108,18 @@ fn inventory_select(history_limit: u32) -> String {
     INVENTORY_SELECT.replace("{history_limit}", &history_limit.to_string())
 }
 
+fn not_found(id: Uuid) -> AppError {
+    AppError::NotFound(format!("Inventory item {id} not found"))
+}
+
 fn validate_optional_ip(raw: Option<String>) -> Result<Option<String>, AppError> {
-    let Some(ip) = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    IpNetwork::from_str(&ip).map_err(|_| {
-        AppError::BadRequest(format!(
+    let ip = non_blank(raw);
+    if let Some(ip) = ip.as_deref().filter(|ip| IpNetwork::from_str(ip).is_err()) {
+        return Err(AppError::BadRequest(format!(
             "primaryIp '{ip}' is not a valid IP address or CIDR."
-        ))
-    })?;
-    Ok(Some(ip))
+        )));
+    }
+    Ok(ip)
 }
 
 async fn list_inventories(
@@ -156,7 +157,7 @@ async fn fetch_inventory_by_id_scoped(
     viewer: Option<&CurrentUser>,
 ) -> Result<Inventory, AppError> {
     let own_only = viewer.is_some_and(|u| !u.is_privileged());
-    let viewer_id = viewer.map(|u| u.id).unwrap_or_else(Uuid::nil);
+    let viewer_id = viewer.map(|u| u.id);
 
     sqlx::query_as::<_, Inventory>(&format!("{} WHERE i.id = $3", inventory_select(25)))
         .bind(own_only)
@@ -164,10 +165,10 @@ async fn fetch_inventory_by_id_scoped(
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))
+        .ok_or_else(|| not_found(id))
 }
 
-pub async fn fetch_inventory_by_id(pool: &PgPool, id: Uuid) -> Result<Inventory, AppError> {
+async fn fetch_inventory_by_id(pool: &PgPool, id: Uuid) -> Result<Inventory, AppError> {
     fetch_inventory_by_id_scoped(pool, id, None).await
 }
 
@@ -230,21 +231,8 @@ async fn create_inventory(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
 
-    let name = dto.name.trim();
-    if name.is_empty() {
-        return Err(AppError::BadRequest("name is required".to_string()));
-    }
-    let asset_tag = dto
-        .asset_tag
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            format!(
-                "INV-{}",
-                Uuid::new_v4().simple().to_string()[..8].to_uppercase()
-            )
-        });
-
+    let name = required(&dto.name, "name")?;
+    let asset_tag = non_blank(dto.asset_tag).unwrap_or_else(|| generated_code("INV"));
     let asset_scope = dto.asset_scope.unwrap_or_else(|| "CLIENT".to_string());
     let client_id = resolve_client_scope(&asset_scope, dto.client_id)?;
     let asset_type = dto
@@ -252,16 +240,8 @@ async fn create_inventory(
         .unwrap_or_else(|| "VIRTUAL_MACHINE".to_string());
     let environment = dto.environment.unwrap_or_else(|| "PROD".to_string());
     let status = dto.status.unwrap_or_else(|| "ACTIVE".to_string());
-    let provider = dto
-        .provider
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::BadRequest("provider is required".to_string()))?;
-    let region = dto
-        .region
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unspecified".to_string());
+    let provider = required(&dto.provider.unwrap_or_default(), "provider")?;
+    let region = non_blank(dto.region).unwrap_or_else(|| "unspecified".to_string());
     let primary_ip = validate_optional_ip(dto.primary_ip)?;
     let specs = dto.specs.unwrap_or_else(|| json!({}));
     let connection_info = dto.connection_info.unwrap_or_else(|| json!({}));
@@ -286,7 +266,7 @@ async fn create_inventory(
     .bind(client_id)
     .bind(dto.project_id)
     .bind(&asset_tag)
-    .bind(name)
+    .bind(&name)
     .bind(&asset_scope)
     .bind(&asset_type)
     .bind(&environment)
@@ -339,49 +319,23 @@ async fn update_inventory(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
 
-    let asset_tag = match dto.asset_tag {
-        Some(t) => {
-            let trimmed = t.trim().to_string();
-            if trimmed.is_empty() {
-                return Err(AppError::BadRequest(
-                    "assetTag cannot be empty.".to_string(),
-                ));
-            }
-            Some(trimmed)
-        }
-        None => None,
-    };
-    let name = match dto.name {
-        Some(n) => {
-            let trimmed = n.trim().to_string();
-            if trimmed.is_empty() {
-                return Err(AppError::BadRequest("name cannot be empty.".to_string()));
-            }
-            Some(trimmed)
-        }
-        None => None,
-    };
+    let asset_tag = required_if_sent(dto.asset_tag, "assetTag")?;
+    let name = required_if_sent(dto.name, "name")?;
     let primary_ip_set = dto.primary_ip.is_set();
-    let primary_ip = match dto.primary_ip {
-        Patch::Value(v) => validate_optional_ip(Some(v))?,
-        Patch::Null | Patch::Missing => None,
-    };
+    let primary_ip = validate_optional_ip(dto.primary_ip.value())?;
 
     let mut tx = pool.begin().await?;
-    let cur = sqlx::query(
-        "SELECT asset_scope::text AS asset_scope, client_id FROM inventories WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))?;
+    let before: Value =
+        sqlx::query_scalar("SELECT to_jsonb(i) FROM inventories i WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| not_found(id))?;
 
-    let cur_scope: String = cur.get("asset_scope");
-    let cur_client_id: Option<Uuid> = cur.get("client_id");
-
-    let effective_scope = dto.asset_scope.as_deref().unwrap_or(&cur_scope);
+    let cur_scope = before["asset_scope"].as_str().unwrap_or_default();
+    let effective_scope = dto.asset_scope.as_deref().unwrap_or(cur_scope);
     let candidate_client_id = match &dto.client_id {
-        Patch::Missing => cur_client_id,
+        Patch::Missing => before["client_id"].as_str().and_then(|s| s.parse().ok()),
         Patch::Null => None,
         Patch::Value(cid) => Some(*cid),
     };
@@ -405,12 +359,13 @@ async fn update_inventory(
             tags = COALESCE($15, tags),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
+        RETURNING to_jsonb(inventories)
     "#;
 
-    sqlx::query(query)
+    let after: Value = sqlx::query_scalar(query)
         .bind(id)
         .bind(resolved_client_id)
-        .bind(dto.project_id.as_ref().value().copied())
+        .bind(dto.project_id.as_ref().value())
         .bind(asset_tag)
         .bind(name)
         .bind(dto.asset_scope)
@@ -425,110 +380,57 @@ async fn update_inventory(
         .bind(dto.tags)
         .bind(dto.project_id.is_set())
         .bind(primary_ip_set)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
-    tx.commit().await?;
-
-    Ok(Json(fetch_inventory_by_id(&pool, id).await?))
-}
-
-#[derive(Debug, Deserialize)]
-struct UpdateSpecsDto {
-    specs: Value,
-}
-
-async fn update_specs(
-    State(pool): State<PgPool>,
-    user: CurrentUser,
-    Path(id): Path<Uuid>,
-    Json(dto): Json<UpdateSpecsDto>,
-) -> Result<impl IntoResponse, AppError> {
-    user.require(ADMIN_MANAGER)?;
-
-    let mut tx = pool.begin().await?;
-    let previous: Value =
-        sqlx::query_scalar("SELECT specs FROM inventories WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))?;
-
-    let mut merged = previous.clone();
-    match (merged.as_object_mut(), dto.specs.as_object()) {
-        (Some(cur), Some(new)) => {
-            for (k, v) in new {
-                cur.insert(k.clone(), v.clone());
-            }
-        }
-        _ => merged = dto.specs.clone(),
+    if let Some((change_type, summary, previous, new)) = describe_edit(&before, &after) {
+        record_history(
+            &mut tx,
+            id,
+            None,
+            change_type,
+            &summary,
+            Some(&previous),
+            &new,
+            "MANUAL_EDIT",
+        )
+        .await?;
     }
-
-    sqlx::query("UPDATE inventories SET specs = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
-        .bind(id)
-        .bind(&merged)
-        .execute(&mut *tx)
-        .await?;
-    record_history(
-        &mut tx,
-        id,
-        None,
-        "SPECS_CHANGED",
-        "Resource specifications updated",
-        Some(&previous),
-        &merged,
-        "MANUAL_EDIT",
-    )
-    .await?;
     tx.commit().await?;
 
     Ok(Json(fetch_inventory_by_id(&pool, id).await?))
 }
 
-#[derive(Debug, Deserialize)]
-struct UpdateStatusDto {
-    status: String,
-}
-
-async fn update_status(
-    State(pool): State<PgPool>,
-    user: CurrentUser,
-    Path(id): Path<Uuid>,
-    Json(dto): Json<UpdateStatusDto>,
-) -> Result<impl IntoResponse, AppError> {
-    user.require(ADMIN_MANAGER)?;
-
-    let next_status = dto.status.trim();
-    if next_status.is_empty() {
-        return Err(AppError::BadRequest("status is required.".to_string()));
-    }
-
-    let mut tx = pool.begin().await?;
-    let previous: String =
-        sqlx::query_scalar("SELECT status::text FROM inventories WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Inventory item {} not found", id)))?;
-
-    sqlx::query("UPDATE inventories SET status = $2::asset_status_enum, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
-        .bind(id)
-        .bind(next_status)
-        .execute(&mut *tx)
-        .await?;
-    record_history(
-        &mut tx,
-        id,
-        None,
-        "STATUS_CHANGED",
-        &format!("Status changed from {} to {}", previous, next_status),
-        Some(&json!({ "status": previous })),
-        &json!({ "status": next_status }),
-        "MANUAL_EDIT",
-    )
-    .await?;
-    tx.commit().await?;
-
-    Ok(Json(fetch_inventory_by_id(&pool, id).await?))
+/// The history entry for an edit: type, summary, and the changed columns before and after.
+fn describe_edit(before: &Value, after: &Value) -> Option<(&'static str, String, Value, Value)> {
+    let changed: Vec<&String> = after
+        .as_object()?
+        .iter()
+        .filter(|(column, value)| *column != "updated_at" && before[column.as_str()] != **value)
+        .map(|(column, _)| column)
+        .collect();
+    let has = |column: &str| changed.iter().any(|c| *c == column);
+    let change_type = if has("status") {
+        "STATUS_CHANGED"
+    } else if has("specs") {
+        "SPECS_CHANGED"
+    } else if changed.is_empty() {
+        return None;
+    } else {
+        "UPDATED"
+    };
+    let names: Vec<String> = changed.iter().map(|c| c.replace('_', " ")).collect();
+    // Connection details may hold secrets, which must not stay in the history.
+    let values = |row: &Value| {
+        let kept = changed.iter().filter(|c| **c != "connection_info");
+        kept.map(|c| ((*c).clone(), row[c.as_str()].clone()))
+            .collect::<Value>()
+    };
+    Some((
+        change_type,
+        format!("Changed {}", names.join(", ")),
+        values(before),
+        values(after),
+    ))
 }
 
 async fn delete_inventory(
@@ -538,79 +440,61 @@ async fn delete_inventory(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    let result = sqlx::query("DELETE FROM inventories WHERE id = $1")
+    let deleted = sqlx::query("DELETE FROM inventories WHERE id = $1")
         .bind(id)
         .execute(&pool)
-        .await;
-
-    match result {
-        Ok(res) => {
-            if res.rows_affected() == 0 {
-                return Err(AppError::NotFound(format!(
-                    "Inventory item {} not found",
-                    id
-                )));
-            }
-            Ok(Json(json!({ "success": true, "id": id })))
-        }
-        Err(err) => {
-            if let sqlx::Error::Database(ref db_err) = err {
-                if db_err.code().as_deref() == Some("23503") {
-                    return Err(AppError::Conflict(
-                        "Cannot delete this inventory resource because it is referenced by access grants or audit logs. Decommission the asset instead.".to_string(),
-                    ));
-                }
-            }
-            Err(err.into())
-        }
+        .await
+        .map_err(in_use("Cannot delete this inventory resource because it is referenced by access grants or audit logs. Decommission the asset instead."))?;
+    if deleted.rows_affected() == 0 {
+        return Err(not_found(id));
     }
+    Ok(Json(json!({ "success": true, "id": id })))
 }
 
 /// An inventory row as needed for matching against discovered cloud resources.
+#[derive(sqlx::FromRow)]
 pub struct ExistingAsset {
     pub id: Uuid,
     pub asset_tag: String,
     pub name: String,
+    pub asset_type: String,
     pub primary_ip: Option<String>,
     pub specs: Value,
     pub cloud_project_id: Option<String>,
 }
 
 pub async fn load_existing_assets(pool: &PgPool) -> Result<Vec<ExistingAsset>, AppError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as(
         r#"
-        SELECT id, asset_tag, name, host(primary_ip) AS primary_ip, specs,
+        SELECT id, asset_tag, name, asset_type::text AS asset_type,
+               host(primary_ip) AS primary_ip, specs,
                connection_info->'cloud_metadata'->>'projectId' AS cloud_project_id
         FROM inventories
         "#,
     )
     .fetch_all(pool)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| ExistingAsset {
-            id: r.get("id"),
-            asset_tag: r.get("asset_tag"),
-            name: r.get("name"),
-            primary_ip: r.get("primary_ip"),
-            specs: r.get("specs"),
-            cloud_project_id: r.get("cloud_project_id"),
-        })
-        .collect())
+    Ok(rows)
 }
 
-/// Matches a discovered resource to an existing asset by tag, name, or primary IP.
+/// Matches a discovered resource to an existing asset by tag, else by name or primary IP.
+/// Names and private IPs repeat between cloud projects, so assets of another project do not count.
 pub fn find_existing<'a>(
     existing: &'a [ExistingAsset],
     c: &DiscoveredResource,
 ) -> Option<&'a ExistingAsset> {
-    let name = c.name.trim();
-    let tag = c.asset_tag.trim();
-    existing.iter().find(|e| {
-        (!tag.is_empty() && e.asset_tag.trim().eq_ignore_ascii_case(tag))
-            || (!name.is_empty() && e.name.trim().eq_ignore_ascii_case(name))
-            || (c.primary_ip.is_some() && e.primary_ip == c.primary_ip)
-    })
+    let same = |a: &str, b: &str| !b.trim().is_empty() && a.trim().eq_ignore_ascii_case(b.trim());
+    let project = c.cloud_metadata["projectId"].as_str();
+    existing
+        .iter()
+        .find(|e| same(&e.asset_tag, &c.asset_tag))
+        .or_else(|| {
+            existing.iter().find(|e| {
+                (e.cloud_project_id.is_none() || e.cloud_project_id.as_deref() == project)
+                    && ((e.asset_type == c.asset_type && same(&e.name, &c.name))
+                        || (c.primary_ip.is_some() && e.primary_ip == c.primary_ip))
+            })
+        })
 }
 
 async fn discover_cloud(
@@ -699,35 +583,19 @@ async fn bulk_import(
     let mut imported_ids = Vec::with_capacity(payload.items.len());
 
     for item in payload.items {
-        let name = item.name.trim().to_string();
-        if name.is_empty() {
-            return Err(AppError::BadRequest(
-                "Every bulk import item must have a non-empty name.".to_string(),
-            ));
-        }
+        let name = required(&item.name, "The name of every item")?;
         let prov = item.provider.unwrap_or_else(|| "GCP".to_string());
-        let tag = item
-            .asset_tag
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| {
-                format!(
-                    "AST-{}-{}",
-                    prov,
-                    Uuid::new_v4().simple().to_string()[..6].to_uppercase()
-                )
-            });
+        let tag =
+            non_blank(item.asset_tag).unwrap_or_else(|| generated_code(&format!("AST-{prov}")));
         let scope = item.asset_scope.unwrap_or_else(|| "CLIENT".to_string());
-        let client_id = resolve_client_scope(&scope, item.client_id).map_err(|_| {
-            AppError::BadRequest(format!(
-                "\"{}\": clientId is required for CLIENT-scoped assets",
-                name
-            ))
+        let client_id = resolve_client_scope(&scope, item.client_id).map_err(|e| match e {
+            AppError::BadRequest(why) => AppError::BadRequest(format!("\"{name}\": {why}")),
+            e => e,
         })?;
         let a_type = item
             .asset_type
             .unwrap_or_else(|| "VIRTUAL_MACHINE".to_string());
-        let reg = item.region.unwrap_or_else(|| "unspecified".to_string());
+        let reg = non_blank(item.region).unwrap_or_else(|| "unspecified".to_string());
         let ip = validate_optional_ip(item.primary_ip)?;
         let specs = item.specs.unwrap_or_else(|| json!({}));
         let tags = json!(item
@@ -890,14 +758,47 @@ mod tests {
     }
 
     #[test]
+    fn describes_what_an_edit_changed() {
+        let before = json!({ "name": "a", "status": "ACTIVE", "specs": {}, "connection_info": {}, "updated_at": 1 });
+        let edit = |column: &str, value: Value| {
+            let mut after = before.clone();
+            after["updated_at"] = json!(2);
+            after[column] = value;
+            describe_edit(&before, &after)
+        };
+        assert_eq!(edit("name", json!("a")), None);
+        assert_eq!(
+            edit("name", json!("b")),
+            Some((
+                "UPDATED",
+                "Changed name".to_string(),
+                json!({ "name": "a" }),
+                json!({ "name": "b" })
+            ))
+        );
+        assert_eq!(
+            edit("status", json!("ISOLATED")).unwrap().0,
+            "STATUS_CHANGED"
+        );
+        assert_eq!(
+            edit("specs", json!({ "cpu": 2 })).unwrap().0,
+            "SPECS_CHANGED"
+        );
+        let secret = edit("connection_info", json!({ "password": "x" })).unwrap();
+        assert_eq!(secret.1, "Changed connection info");
+        assert_eq!((secret.2, secret.3), (json!({}), json!({})));
+    }
+
+    #[test]
     fn find_existing_matches_tag_name_or_ip() {
         let existing = vec![ExistingAsset {
             id: Uuid::new_v4(),
             asset_tag: "AST-GCP-VM-01".into(),
             name: "prod-api-1".into(),
+            asset_type: "VIRTUAL_MACHINE".into(),
             primary_ip: Some("10.10.0.12".into()),
             specs: json!({}),
-            cloud_project_id: None,
+            cloud_project_id: Some("project-a".into()),
         }];
         let base = DiscoveredResource {
             candidate_id: "c1".into(),
@@ -909,7 +810,7 @@ mod tests {
             zone: None,
             primary_ip: None,
             specs: json!({}),
-            cloud_metadata: json!({}),
+            cloud_metadata: json!({ "projectId": "project-a" }),
             is_duplicate: false,
             duplicate_reason: None,
             existing_asset_tag: None,
@@ -921,6 +822,17 @@ mod tests {
         by_ip.asset_tag = "AST-NEW".into();
         by_ip.primary_ip = Some("10.10.0.12".into());
         assert!(find_existing(&existing, &by_ip).is_some());
+        // The same private IP or name in another project is another machine.
+        by_ip.name = "prod-api-1".into();
+        by_ip.cloud_metadata = json!({ "projectId": "project-b" });
+        assert!(find_existing(&existing, &by_ip).is_none());
+
+        let mut by_name = base.clone();
+        by_name.asset_tag = "AST-NEW".into();
+        by_name.name = "Prod-API-1".into();
+        assert!(find_existing(&existing, &by_name).is_some());
+        by_name.asset_type = "KUBERNETES".into();
+        assert!(find_existing(&existing, &by_name).is_none());
 
         let mut miss = base;
         miss.asset_tag = "AST-NEW".into();

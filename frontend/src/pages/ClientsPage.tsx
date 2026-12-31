@@ -258,10 +258,6 @@ export const ClientsPage: React.FC = () => {
                 >
                   Clear filters
                 </Button>
-              ) : permissions.canCreateClient ? (
-                <Button variant="primary" icon={Plus} onClick={openCreate}>
-                  Onboard client
-                </Button>
               ) : undefined
             }
           />

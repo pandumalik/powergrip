@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
-use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
+use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook, XlsxError};
 
 use crate::models::{TelegramProfile, TimesheetEntry};
 
@@ -12,7 +12,7 @@ pub fn build_workbook_bytes(
     entries: &[TimesheetEntry],
     missing: &[TelegramProfile],
     period_label: &str,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, XlsxError> {
     let mut workbook = Workbook::new();
 
     let header_fmt = Format::new()
@@ -53,8 +53,8 @@ pub fn build_workbook_bytes(
     let title_fmt = Format::new().set_bold().set_font_size(13);
 
     let sheet = workbook.add_worksheet();
-    sheet.set_name("Timesheet").map_err(|e| e.to_string())?;
-    sheet.set_freeze_panes(1, 0).map_err(|e| e.to_string())?;
+    sheet.set_name("Timesheet")?;
+    sheet.set_freeze_panes(1, 0)?;
 
     let headers = [
         "Date",
@@ -68,186 +68,115 @@ pub fn build_workbook_bytes(
         "Logged At (UTC)",
     ];
 
-    sheet.set_row_height(0, 24).map_err(|e| e.to_string())?;
+    sheet.set_row_height(0, 24)?;
     for (col, title) in headers.iter().enumerate() {
-        sheet
-            .write_string_with_format(0, col as u16, *title, &header_fmt)
-            .map_err(|e| e.to_string())?;
+        sheet.write_string_with_format(0, col as u16, *title, &header_fmt)?;
     }
 
     for (idx, entry) in entries.iter().enumerate() {
         let row = (idx + 1) as u32;
         let date_str = entry.work_date.format("%Y-%m-%d").to_string();
-        sheet
-            .write_string_with_format(row, 0, &date_str, &cell_fmt)
-            .map_err(|e| e.to_string())?;
-        sheet
-            .write_string_with_format(row, 1, &entry.employee_name, &cell_fmt)
-            .map_err(|e| e.to_string())?;
+        sheet.write_string_with_format(row, 0, &date_str, &cell_fmt)?;
+        sheet.write_string_with_format(row, 1, &entry.employee_name, &cell_fmt)?;
         let uname = entry
             .employee_username
             .as_deref()
             .map(|u| format!("@{u}"))
             .unwrap_or_default();
-        sheet
-            .write_string_with_format(row, 2, &uname, &cell_fmt)
-            .map_err(|e| e.to_string())?;
-        sheet
-            .write_string_with_format(row, 3, &entry.client_name, &cell_fmt)
-            .map_err(|e| e.to_string())?;
-        sheet
-            .write_string_with_format(row, 4, &entry.activity, &wrap_fmt)
-            .map_err(|e| e.to_string())?;
-        sheet
-            .write_string_with_format(row, 5, &entry.duration_raw, &cell_fmt)
-            .map_err(|e| e.to_string())?;
+        sheet.write_string_with_format(row, 2, &uname, &cell_fmt)?;
+        sheet.write_string_with_format(row, 3, &entry.client_name, &cell_fmt)?;
+        sheet.write_string_with_format(row, 4, &entry.activity, &wrap_fmt)?;
+        sheet.write_string_with_format(row, 5, &entry.duration_raw, &cell_fmt)?;
 
         if let Some(mins) = entry.duration_minutes {
-            sheet
-                .write_number_with_format(row, 6, (mins as f64) / 60.0, &num_fmt)
-                .map_err(|e| e.to_string())?;
+            sheet.write_number_with_format(row, 6, (mins as f64) / 60.0, &num_fmt)?;
         } else {
-            sheet
-                .write_string_with_format(row, 6, "", &cell_fmt)
-                .map_err(|e| e.to_string())?;
+            sheet.write_string_with_format(row, 6, "", &cell_fmt)?;
         }
 
-        sheet
-            .write_string_with_format(row, 7, &entry.status, &cell_fmt)
-            .map_err(|e| e.to_string())?;
-        sheet
-            .write_string_with_format(row, 8, entry.created_at.to_rfc3339(), &cell_fmt)
-            .map_err(|e| e.to_string())?;
+        sheet.write_string_with_format(row, 7, &entry.status, &cell_fmt)?;
+        sheet.write_string_with_format(row, 8, entry.created_at.to_rfc3339(), &cell_fmt)?;
     }
 
     let total_row = (entries.len() + 1) as u32;
-    sheet
-        .write_string_with_format(total_row, 5, "Total Hours", &total_label_fmt)
-        .map_err(|e| e.to_string())?;
+    sheet.write_string_with_format(total_row, 5, "Total Hours", &total_label_fmt)?;
     if entries.is_empty() {
-        sheet
-            .write_number_with_format(total_row, 6, 0.0, &total_num_fmt)
-            .map_err(|e| e.to_string())?;
+        sheet.write_number_with_format(total_row, 6, 0.0, &total_num_fmt)?;
     } else {
         let formula = format!("=SUM(G2:G{})", entries.len() + 1);
-        sheet
-            .write_formula_with_format(total_row, 6, formula.as_str(), &total_num_fmt)
-            .map_err(|e| e.to_string())?;
+        sheet.write_formula_with_format(total_row, 6, formula.as_str(), &total_num_fmt)?;
     }
 
     if !entries.is_empty() {
-        sheet
-            .autofilter(0, 0, entries.len() as u32, (headers.len() - 1) as u16)
-            .map_err(|e| e.to_string())?;
+        sheet.autofilter(0, 0, entries.len() as u32, (headers.len() - 1) as u16)?;
     }
 
     let widths = [12.0, 22.0, 16.0, 22.0, 48.0, 14.0, 10.0, 15.0, 24.0];
     for (col, w) in widths.iter().enumerate() {
-        sheet
-            .set_column_width(col as u16, *w)
-            .map_err(|e| e.to_string())?;
+        sheet.set_column_width(col as u16, *w)?;
     }
 
     let summary = workbook.add_worksheet();
-    summary.set_name("Summary").map_err(|e| e.to_string())?;
+    summary.set_name("Summary")?;
 
-    summary
-        .write_string_with_format(
-            0,
-            0,
-            format!("Timesheet Summary — {period_label}"),
-            &title_fmt,
-        )
-        .map_err(|e| e.to_string())?;
+    summary.write_string_with_format(
+        0,
+        0,
+        format!("Timesheet Summary — {period_label}"),
+        &title_fmt,
+    )?;
 
     let sum_headers = ["Employee", "Entries", "Total Hours", "Clients"];
-    summary.set_row_height(2, 22).map_err(|e| e.to_string())?;
+    summary.set_row_height(2, 22)?;
     for (col, title) in sum_headers.iter().enumerate() {
-        summary
-            .write_string_with_format(2, col as u16, *title, &header_fmt)
-            .map_err(|e| e.to_string())?;
+        summary.write_string_with_format(2, col as u16, *title, &header_fmt)?;
     }
 
-    struct EmpAgg {
+    #[derive(Default)]
+    struct EmpAgg<'a> {
         count: usize,
         minutes: i64,
-        clients: BTreeSet<String>,
+        clients: BTreeSet<&'a str>,
     }
 
-    let mut by_emp: BTreeMap<String, EmpAgg> = BTreeMap::new();
+    let mut by_emp: BTreeMap<&str, EmpAgg> = BTreeMap::new();
     for entry in entries {
-        let agg = by_emp
-            .entry(entry.employee_name.clone())
-            .or_insert_with(|| EmpAgg {
-                count: 0,
-                minutes: 0,
-                clients: BTreeSet::new(),
-            });
+        let agg = by_emp.entry(&entry.employee_name).or_default();
         agg.count += 1;
         agg.minutes += i64::from(entry.duration_minutes.unwrap_or(0));
-        agg.clients.insert(entry.client_name.clone());
+        agg.clients.insert(&entry.client_name);
     }
 
     let mut row: u32 = 3;
     for (name, agg) in &by_emp {
-        summary
-            .write_string_with_format(row, 0, name, &cell_fmt)
-            .map_err(|e| e.to_string())?;
-        summary
-            .write_number_with_format(row, 1, agg.count as f64, &cell_fmt)
-            .map_err(|e| e.to_string())?;
-        summary
-            .write_number_with_format(row, 2, (agg.minutes as f64) / 60.0, &num_fmt)
-            .map_err(|e| e.to_string())?;
-        let clients_joined = agg.clients.iter().cloned().collect::<Vec<_>>().join(", ");
-        summary
-            .write_string_with_format(row, 3, &clients_joined, &wrap_fmt)
-            .map_err(|e| e.to_string())?;
+        summary.write_string_with_format(row, 0, *name, &cell_fmt)?;
+        summary.write_number_with_format(row, 1, agg.count as f64, &cell_fmt)?;
+        summary.write_number_with_format(row, 2, (agg.minutes as f64) / 60.0, &num_fmt)?;
+        let clients_joined = agg.clients.iter().copied().collect::<Vec<_>>().join(", ");
+        summary.write_string_with_format(row, 3, &clients_joined, &wrap_fmt)?;
         row += 1;
     }
 
     if !missing.is_empty() {
         row += 2;
-        summary
-            .write_string_with_format(row, 0, "No Submission Logged", &title_fmt)
-            .map_err(|e| e.to_string())?;
+        summary.write_string_with_format(row, 0, "No Submission Logged", &title_fmt)?;
         row += 1;
-        summary
-            .write_string_with_format(row, 0, "Employee", &header_fmt)
-            .map_err(|e| e.to_string())?;
-        summary
-            .write_string_with_format(row, 1, "Telegram ID", &header_fmt)
-            .map_err(|e| e.to_string())?;
+        summary.write_string_with_format(row, 0, "Employee", &header_fmt)?;
+        summary.write_string_with_format(row, 1, "Telegram ID", &header_fmt)?;
         row += 1;
         for emp in missing {
-            let label = emp
-                .linked_employee_name
-                .as_deref()
-                .unwrap_or(&emp.full_name);
-            summary
-                .write_string_with_format(row, 0, label, &cell_fmt)
-                .map_err(|e| e.to_string())?;
-            summary
-                .write_string_with_format(row, 1, emp.telegram_id.to_string(), &cell_fmt)
-                .map_err(|e| e.to_string())?;
+            summary.write_string_with_format(row, 0, emp.display_name(), &cell_fmt)?;
+            summary.write_string_with_format(row, 1, emp.telegram_id.to_string(), &cell_fmt)?;
             row += 1;
         }
     }
 
-    summary
-        .set_column_width(0, 26.0)
-        .map_err(|e| e.to_string())?;
-    summary
-        .set_column_width(1, 14.0)
-        .map_err(|e| e.to_string())?;
-    summary
-        .set_column_width(2, 14.0)
-        .map_err(|e| e.to_string())?;
-    summary
-        .set_column_width(3, 42.0)
-        .map_err(|e| e.to_string())?;
+    summary.set_column_width(0, 26.0)?;
+    summary.set_column_width(1, 14.0)?;
+    summary.set_column_width(2, 14.0)?;
+    summary.set_column_width(3, 42.0)?;
 
-    workbook.save_to_buffer().map_err(|e| e.to_string())
+    workbook.save_to_buffer()
 }
 
 pub fn write_daily_export(
@@ -264,7 +193,7 @@ pub fn write_daily_export(
     })?;
 
     let date_str = date.format("%Y-%m-%d").to_string();
-    let bytes = build_workbook_bytes(entries, missing, &date_str)?;
+    let bytes = build_workbook_bytes(entries, missing, &date_str).map_err(|e| e.to_string())?;
     let path = export_dir.join(format!("timesheet-{date_str}.xlsx"));
     fs::write(&path, bytes)
         .map_err(|e| format!("Failed to write Excel export to {}: {e}", path.display()))?;

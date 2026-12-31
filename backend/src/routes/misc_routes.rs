@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, State},
     response::IntoResponse,
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -9,7 +9,7 @@ use sqlx::PgPool;
 
 use crate::auth::{CurrentUser, ADMIN_MANAGER};
 use crate::error::AppError;
-use crate::models::{AppendMiscDto, MiscEntry, SetMiscDto};
+use crate::models::{MiscEntry, SetMiscDto};
 use crate::state::AppState;
 
 const MAX_MISC_KEY_LEN: usize = 128;
@@ -46,7 +46,6 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/misc", get(list_misc))
         .route("/misc/:key", get(get_misc_key).post(set_misc_key))
-        .route("/misc/:key/append", post(append_misc_key))
 }
 
 async fn list_misc(State(pool): State<PgPool>) -> Result<impl IntoResponse, AppError> {
@@ -120,63 +119,6 @@ async fn set_misc_key(
         .bind(&dto.description)
         .fetch_one(&pool)
         .await?;
-
-    Ok(Json(updated))
-}
-
-async fn append_misc_key(
-    State(pool): State<PgPool>,
-    user: CurrentUser,
-    Path(key): Path<String>,
-    Json(dto): Json<AppendMiscDto>,
-) -> Result<Json<MiscEntry>, AppError> {
-    user.require(ADMIN_MANAGER)?;
-    let upper_key = normalize_misc_key(&key)?;
-
-    // Lock inside a transaction so concurrent appends do not lose updates.
-    let mut tx = pool.begin().await?;
-    let seed_value = Value::Array(if upper_key == "INDUSTRIES" {
-        default_industries()
-    } else {
-        Vec::new()
-    });
-    sqlx::query(
-        r#"
-        INSERT INTO misc (key, value, description)
-        VALUES ($1, $2, 'Dynamic taxonomy list')
-        ON CONFLICT (key) DO NOTHING
-        "#,
-    )
-    .bind(&upper_key)
-    .bind(seed_value)
-    .execute(&mut *tx)
-    .await?;
-
-    let existing_entry = sqlx::query_as::<_, MiscEntry>(
-        "SELECT id, key, value, description, created_at, updated_at FROM misc WHERE key = $1 FOR UPDATE",
-    )
-    .bind(&upper_key)
-    .fetch_one(&mut *tx)
-    .await?;
-
-    let mut current_list = existing_entry.value.as_array().cloned().unwrap_or_default();
-    if !current_list.contains(&dto.item) {
-        current_list.push(dto.item);
-    }
-
-    let updated = sqlx::query_as::<_, MiscEntry>(
-        r#"
-        UPDATE misc
-        SET value = $2, updated_at = CURRENT_TIMESTAMP
-        WHERE key = $1
-        RETURNING id, key, value, description, created_at, updated_at
-        "#,
-    )
-    .bind(&upper_key)
-    .bind(Value::Array(current_list))
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
 
     Ok(Json(updated))
 }

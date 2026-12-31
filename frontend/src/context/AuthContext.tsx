@@ -4,6 +4,7 @@ import { api, isAbortError } from '@/services/api';
 import type { GoogleLoginPayload, ProfileUpdate } from '@/services/api';
 import { clearToken, getToken, setToken, setUnauthorizedHandler } from '@/services/http';
 import { getRolePermissions, normalizeRole, RolePermissions } from '@/utils/permissions';
+import type { SsoResult } from '@/utils/sso';
 import type { AuthResponse, AuthUser } from '@/types';
 
 /**
@@ -22,6 +23,7 @@ interface AuthContextType {
   sessionKey: number;
   loginWithCredentials: (email: string, password: string) => Promise<AuthUser>;
   loginWithGoogle: (payload: GoogleLoginPayload) => Promise<AuthUser>;
+  loginWithSso: (result: SsoResult) => Promise<AuthUser>;
   updateProfile: (profile: ProfileUpdate) => Promise<void>;
   logout: () => void;
 }
@@ -100,6 +102,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [establishSession],
   );
 
+  const loginWithSso = useCallback(
+    async (result: SsoResult) => establishSession(await api.loginWithSso(result)),
+    [establishSession],
+  );
+
   const updateProfile = useCallback(async (profile: ProfileUpdate) => {
     const user = await api.updateProfile(profile);
     // Keep the same preferences object: a new one makes PreferencesContext drop unsaved settings.
@@ -117,10 +124,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionKey,
       loginWithCredentials,
       loginWithGoogle,
+      loginWithSso,
       updateProfile,
       logout,
     }),
-    [currentUser, status, permissions, sessionKey, loginWithCredentials, loginWithGoogle, updateProfile, logout],
+    [currentUser, status, permissions, sessionKey, loginWithCredentials, loginWithGoogle, loginWithSso, updateProfile, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

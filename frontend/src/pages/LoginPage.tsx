@@ -3,7 +3,9 @@ import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { api, errorMessage, isAbortError } from '@/services/api';
-import { Eye, EyeOff, Layers, Moon, Sun } from 'lucide-react';
+import { startSso, takeSsoAnswer } from '@/utils/sso';
+import type { KeycloakConfig } from '@/utils/sso';
+import { Eye, EyeOff, KeyRound, Layers, Moon, Sun } from 'lucide-react';
 import { LoginIllustration } from '@/components/layout/LoginIllustration';
 import { Alert, Avatar, Button, Field, IconButton, Input, cn } from '@/components/ui';
 
@@ -17,7 +19,7 @@ const DEMO_ACCOUNTS = import.meta.env.DEV
   : [];
 
 export const LoginPage: React.FC = () => {
-  const { loginWithGoogle, loginWithCredentials } = useAuth();
+  const { loginWithGoogle, loginWithCredentials, loginWithSso } = useAuth();
   const { config } = useTenantConfig();
   const { isDark, toggleTheme } = useTheme();
 
@@ -29,6 +31,7 @@ export const LoginPage: React.FC = () => {
 
   // Google OAuth client id comes only from the backend (/auth/config).
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [keycloak, setKeycloak] = useState<KeycloakConfig | null>(null);
   const [authConfigLoaded, setAuthConfigLoaded] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -37,7 +40,9 @@ export const LoginPage: React.FC = () => {
     api
       .getAuthConfig(controller.signal)
       .then((cfg) => {
-        if (!controller.signal.aborted) setGoogleClientId(cfg.googleClientId || null);
+        if (controller.signal.aborted) return;
+        setGoogleClientId(cfg.googleClientId || null);
+        setKeycloak(cfg.keycloak);
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted && !isAbortError(err)) setGoogleClientId(null);
@@ -47,6 +52,33 @@ export const LoginPage: React.FC = () => {
       });
     return () => controller.abort();
   }, []);
+
+  // Back from Keycloak's sign-in page.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const answer = takeSsoAnswer();
+        if (!answer) return;
+        setIsSubmitting(true);
+        await loginWithSso(answer);
+      } catch (err) {
+        setErrorMessage(errorMessage(err, 'Single sign-on failed'));
+      }
+      setIsSubmitting(false);
+    })();
+  }, [loginWithSso]);
+
+  const handleSso = async () => {
+    if (!keycloak) return;
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await startSso(keycloak);
+    } catch (err) {
+      setErrorMessage(errorMessage(err, 'Could not start single sign-on'));
+      setIsSubmitting(false);
+    }
+  };
 
   // Trigger Google OAuth 2.0 popup (token client flow); the access token is verified server-side.
   const triggerGoogleLoginPopup = () => {
@@ -179,6 +211,17 @@ export const LoginPage: React.FC = () => {
             </Alert>
           )}
 
+          {keycloak && (
+            <Button
+              fullWidth
+              icon={KeyRound}
+              onClick={() => void handleSso()}
+              disabled={isSubmitting}
+              className="min-h-12 mb-3"
+            >
+              Single sign-on
+            </Button>
+          )}
           <Button
             fullWidth
             onClick={triggerGoogleLoginPopup}

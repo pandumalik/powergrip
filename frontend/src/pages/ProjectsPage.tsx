@@ -124,7 +124,7 @@ export const ProjectsPage: React.FC = () => {
 
   const memberName = (employeeId: string) => {
     const emp = employees.find((e) => e.id === employeeId);
-    return emp ? `${emp.firstName} ${emp.lastName}` : employeeId;
+    return emp ? `${emp.firstName} ${emp.lastName}` : 'Archived employee';
   };
 
   const timeline = (p: Project) => `${p.startDate} to ${p.endDate || 'ongoing'}`;
@@ -164,10 +164,6 @@ export const ProjectsPage: React.FC = () => {
               search ? (
                 <Button variant="secondary" onClick={() => setSearch('')}>
                   Clear search
-                </Button>
-              ) : permissions.canCreateProject ? (
-                <Button variant="primary" icon={Plus} onClick={() => setIsCreateOpen(true)}>
-                  New project
                 </Button>
               ) : undefined
             }

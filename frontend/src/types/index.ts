@@ -15,6 +15,8 @@ export interface AuthUser {
   jobTitle: string;
   avatar: string;
   hierarchyPath: string | null;
+  /** Fields that come from Keycloak and cannot be edited here. */
+  directoryFields: string[];
   authProvider: 'keycloak' | 'google';
   preferences: Preferences;
 }
@@ -146,6 +148,8 @@ export interface Employee {
   joinDate: string;
   exitDate?: string;
   metadata?: Record<string, any>;
+  /** Fields that come from Keycloak and cannot be edited here. */
+  directoryFields: string[];
   department?: Department;
   manager?: Employee;
   createdAt: string;

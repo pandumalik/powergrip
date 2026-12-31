@@ -11,11 +11,15 @@ use serde_json::{json, Value};
 
 use crate::auth::{CurrentUser, ADMIN_MANAGER};
 use crate::error::AppError;
+use crate::input::required;
 use crate::models::{
-    CreateTimesheetEntryDto, TelegramProfile, TimesheetEntry, TimesheetFilter, TimesheetSummary,
+    optional_date, total_minutes, CreateTimesheetEntryDto, TelegramProfile, TimesheetEntry,
+    TimesheetFilter, TimesheetSummary,
 };
 use crate::services::telegram::{self, Purpose};
-use crate::services::{timebot, timesheet_excel, timesheet_parser};
+use crate::services::timebot::{self, Blast};
+use crate::services::timesheet_excel;
+use crate::services::timesheet_parser::{self, ParsedEntry};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -35,7 +39,8 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Deserialize)]
 struct SummaryQuery {
-    date: Option<String>,
+    #[serde(default, deserialize_with = "optional_date")]
+    date: Option<NaiveDate>,
 }
 
 async fn get_summary(
@@ -43,27 +48,9 @@ async fn get_summary(
     user: CurrentUser,
     Query(q): Query<SummaryQuery>,
 ) -> Result<Json<TimesheetSummary>, AppError> {
-    let date = match q.date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(raw) => NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-            .map_err(|_| AppError::BadRequest("Invalid date, expected YYYY-MM-DD".into()))?,
-        None => state.config.timebot_today(),
-    };
-    let date_str = date.format("%Y-%m-%d").to_string();
-
-    let entries = timebot::query_entries(
-        &state.pool,
-        &TimesheetFilter {
-            from_date: Some(date_str.clone()),
-            to_date: Some(date_str.clone()),
-            employee_id: if user.is_privileged() {
-                None
-            } else {
-                Some(user.id)
-            },
-            ..Default::default()
-        },
-    )
-    .await?;
+    let date = q.date.unwrap_or_else(|| state.config.timebot_today());
+    let employee_id = (!user.is_privileged()).then_some(user.id);
+    let entries = timebot::entries_on(&state.pool, employee_id, date).await?;
 
     let (active_profiles, submitted_profiles, missing_profiles) = if user.is_privileged() {
         let active = timebot::list_active_telegram_profiles(&state.pool).await?;
@@ -74,20 +61,15 @@ async fn get_summary(
         (0, 0, Vec::new())
     };
 
-    let total_minutes: i64 = entries
-        .iter()
-        .filter_map(|e| e.duration_minutes.map(i64::from))
-        .sum();
-
     Ok(Json(TimesheetSummary {
-        date: date_str,
+        date: date.to_string(),
         timezone: state.config.timebot_timezone.to_string(),
         bot_enabled: telegram::load_bots(&state)
             .await?
             .token(Purpose::Timesheet)
             .is_some(),
         total_entries: entries.len(),
-        total_minutes,
+        total_minutes: total_minutes(&entries),
         active_profiles,
         submitted_profiles,
         missing_profiles,
@@ -112,32 +94,18 @@ async fn create_entry(
     user: CurrentUser,
     Json(dto): Json<CreateTimesheetEntryDto>,
 ) -> Result<(StatusCode, Json<TimesheetEntry>), AppError> {
-    if dto.client_name.trim().is_empty()
-        || dto.activity.trim().is_empty()
-        || dto.duration_raw.trim().is_empty()
-        || dto.status.trim().is_empty()
-    {
-        return Err(AppError::BadRequest(
-            "clientName, activity, durationRaw, and status are required.".into(),
-        ));
-    }
-
+    let entry = ParsedEntry {
+        client: required(&dto.client_name, "clientName")?,
+        activity: required(&dto.activity, "activity")?,
+        duration_minutes: timesheet_parser::parse_duration_minutes(&dto.duration_raw),
+        duration_raw: required(&dto.duration_raw, "durationRaw")?,
+        status: required(&dto.status, "status")?,
+    };
     let work_date = dto
         .work_date
         .unwrap_or_else(|| state.config.timebot_today());
-    let duration_minutes = timesheet_parser::parse_duration_minutes(&dto.duration_raw);
 
-    let created = timebot::insert_web_entry(
-        &state.pool,
-        user.id,
-        work_date,
-        &dto.client_name,
-        &dto.activity,
-        &dto.duration_raw,
-        duration_minutes,
-        &dto.status,
-    )
-    .await?;
+    let created = timebot::insert_web_entry(&state.pool, user.id, work_date, &entry).await?;
 
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -197,54 +165,25 @@ async fn export_excel(
         filter.employee_id = Some(user.id);
     }
 
-    let parsed_from = filter
-        .from_date
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                .map_err(|_| AppError::BadRequest("Invalid fromDate, expected YYYY-MM-DD".into()))
-        })
-        .transpose()?;
-    let parsed_to = filter
-        .to_date
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                .map_err(|_| AppError::BadRequest("Invalid toDate, expected YYYY-MM-DD".into()))
-        })
-        .transpose()?;
-
     let entries = timebot::query_entries(&state.pool, &filter).await?;
 
-    let (label, missing) = match (parsed_from, parsed_to) {
-        (Some(f), Some(t)) if f == t => {
-            let missing = if user.is_privileged() {
-                timebot::missing_profiles_for_date(&state.pool, f)
-                    .await
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            (f.format("%Y-%m-%d").to_string(), missing)
+    let label = match (filter.from_date, filter.to_date) {
+        (Some(from), Some(to)) if from == to => from.to_string(),
+        (Some(from), Some(to)) => format!("{from}_to_{to}"),
+        (Some(from), None) => format!("from_{from}"),
+        (None, Some(to)) => format!("until_{to}"),
+        (None, None) => state.config.timebot_today().to_string(),
+    };
+    // Who did not submit only makes sense for a single day.
+    let missing = match filter.from_date {
+        Some(day) if filter.to_date == Some(day) && user.is_privileged() => {
+            timebot::missing_profiles_for_date(&state.pool, day).await?
         }
-        (Some(f), Some(t)) => (
-            format!("{}_to_{}", f.format("%Y-%m-%d"), t.format("%Y-%m-%d")),
-            Vec::new(),
-        ),
-        (Some(f), None) => (format!("from_{}", f.format("%Y-%m-%d")), Vec::new()),
-        (None, Some(t)) => (format!("until_{}", t.format("%Y-%m-%d")), Vec::new()),
-        (None, None) => (
-            state.config.timebot_today().format("%Y-%m-%d").to_string(),
-            Vec::new(),
-        ),
+        _ => Vec::new(),
     };
 
     let bytes = timesheet_excel::build_workbook_bytes(&entries, &missing, &label)
-        .map_err(AppError::Internal)?;
+        .map_err(|e| AppError::Internal(e.to_string()))?;
     let filename = format!("timesheet-{label}.xlsx");
 
     let mut resp = Response::new(axum::body::Body::from(bytes));
@@ -267,21 +206,11 @@ async fn trigger_blast(
     Path(kind): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     user.require(ADMIN_MANAGER)?;
+    let blast = Blast::parse(&kind).ok_or_else(|| {
+        AppError::BadRequest("Blast kind must be 'morning' or 'afternoon'.".into())
+    })?;
     let bot = telegram::bot_for(&state, Purpose::Timesheet).await?;
-
-    let report = match kind.to_ascii_lowercase().as_str() {
-        "morning" => timebot::send_morning_blast(&bot, &state.pool, &state.config)
-            .await
-            .map_err(AppError::Internal)?,
-        "afternoon" => timebot::send_afternoon_blast(&bot, &state.pool, &state.config)
-            .await
-            .map_err(AppError::Internal)?,
-        _ => {
-            return Err(AppError::BadRequest(
-                "Blast kind must be 'morning' or 'afternoon'.".into(),
-            ));
-        }
-    };
+    let report = timebot::send_blast(&bot, &state.pool, &state.config, blast).await?;
 
     Ok(Json(json!({
         "kind": kind,

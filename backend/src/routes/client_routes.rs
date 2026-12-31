@@ -7,12 +7,13 @@ use axum::{
 };
 use chrono::NaiveDate;
 use serde_json::json;
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
-use crate::error::AppError;
-use crate::models::{Client, CreateClientDto, CreateContractDto, UpdateClientDto};
+use crate::error::{in_use, AppError};
+use crate::input::{email, generated_code, non_blank, required, required_if_sent};
+use crate::models::{Client, Contract, CreateClientDto, CreateContractDto, UpdateClientDto};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -28,37 +29,13 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-fn validate_billing_email(raw: &str) -> Result<String, AppError> {
-    let trimmed = raw.trim();
-    let Some((local, domain)) = trimmed.split_once('@') else {
-        return Err(AppError::BadRequest(
-            "billingEmail must be a valid email address.".to_string(),
-        ));
-    };
-    if local.is_empty()
-        || domain.is_empty()
-        || !domain.contains('.')
-        || trimmed.chars().any(char::is_whitespace)
-    {
-        return Err(AppError::BadRequest(
-            "billingEmail must be a valid email address.".to_string(),
-        ));
-    }
-    Ok(trimmed.to_string())
-}
-
 fn validate_contract_inputs(
     title: &str,
     start_date: NaiveDate,
     end_date: NaiveDate,
     value: f64,
 ) -> Result<String, AppError> {
-    let title = title.trim();
-    if title.is_empty() {
-        return Err(AppError::BadRequest(
-            "Contract title is required.".to_string(),
-        ));
-    }
+    let title = required(title, "title")?;
     if end_date < start_date {
         return Err(AppError::BadRequest(
             "endDate must be on or after startDate.".to_string(),
@@ -69,121 +46,90 @@ fn validate_contract_inputs(
             "Contract value must be a finite non-negative number.".to_string(),
         ));
     }
-    Ok(title.to_string())
+    Ok(title)
 }
 
-pub async fn fetch_client_by_id(pool: &PgPool, id: Uuid) -> Result<Client, AppError> {
-    let query = r#"
-        SELECT 
-            c.id, c.code, c.name, c.status::text as status, c.industry, c.billing_email, c.contact_phone,
-            c.country, c.city, c.address, c.timezone, c.metadata, c.created_at, c.updated_at,
-            COALESCE((
-                SELECT json_agg(json_build_object(
-                    'id', ct.id,
-                    'clientId', ct.client_id,
-                    'contractNumber', ct.contract_number,
-                    'title', ct.title,
-                    'contractType', ct.contract_type::text,
-                    'startDate', ct.start_date,
-                    'endDate', ct.end_date,
-                    'slaLevel', ct.sla_level,
-                    'status', ct.status::text,
-                    'value', ct.value,
-                    'currency', ct.currency,
-                    'documentUrl', ct.document_url,
-                    'createdAt', ct.created_at,
-                    'updatedAt', ct.updated_at
-                )) FROM contracts ct WHERE ct.client_id = c.id
-            ), '[]'::json) AS contracts,
-            COALESCE((
-                SELECT json_agg(json_build_object(
-                    'id', p.id,
-                    'clientId', p.client_id,
-                    'code', p.code,
-                    'name', p.name,
-                    'projectType', p.project_type::text,
-                    'status', p.status::text,
-                    'startDate', p.start_date,
-                    'endDate', p.end_date,
-                    'assignedMembers', p.assigned_members,
-                    'tags', p.tags,
-                    'createdAt', p.created_at,
-                    'updatedAt', p.updated_at
-                )) FROM projects p WHERE p.client_id = c.id
-            ), '[]'::json) AS projects,
-            COALESCE((
-                SELECT json_agg(json_build_object(
-                    'id', i.id,
-                    'assetTag', i.asset_tag,
-                    'name', i.name,
-                    'assetScope', i.asset_scope::text,
-                    'assetType', i.asset_type::text,
-                    'environment', i.environment::text,
-                    'status', i.status::text,
-                    'provider', i.provider::text,
-                    'region', i.region,
-                    'primaryIp', host(i.primary_ip),
-                    'specs', i.specs,
-                    'createdAt', i.created_at,
-                    'updatedAt', i.updated_at
-                )) FROM inventories i WHERE i.client_id = c.id
-            ), '[]'::json) AS inventories
-        FROM clients c
-        WHERE c.id = $1
-    "#;
+/// Everything but the inventories, which only the detail view needs; append them, then `FROM`.
+const CLIENT_COLUMNS: &str = r#"
+    SELECT
+        c.id, c.code, c.name, c.status::text as status, c.industry, c.billing_email, c.contact_phone,
+        c.country, c.city, c.address, c.timezone, c.metadata, c.created_at, c.updated_at,
+        COALESCE((
+            SELECT json_agg(json_build_object(
+                'id', ct.id,
+                'clientId', ct.client_id,
+                'contractNumber', ct.contract_number,
+                'title', ct.title,
+                'contractType', ct.contract_type::text,
+                'startDate', ct.start_date,
+                'endDate', ct.end_date,
+                'slaLevel', ct.sla_level,
+                'status', ct.status::text,
+                'value', ct.value,
+                'currency', ct.currency,
+                'documentUrl', ct.document_url,
+                'createdAt', ct.created_at,
+                'updatedAt', ct.updated_at
+            )) FROM contracts ct WHERE ct.client_id = c.id
+        ), '[]'::json) AS contracts,
+        COALESCE((
+            SELECT json_agg(json_build_object(
+                'id', p.id,
+                'clientId', p.client_id,
+                'code', p.code,
+                'name', p.name,
+                'projectType', p.project_type::text,
+                'status', p.status::text,
+                'startDate', p.start_date,
+                'endDate', p.end_date,
+                'assignedMembers', p.assigned_members,
+                'tags', p.tags,
+                'createdAt', p.created_at,
+                'updatedAt', p.updated_at
+            )) FROM projects p WHERE p.client_id = c.id
+        ), '[]'::json) AS projects
+"#;
 
-    sqlx::query_as::<_, Client>(query)
+const CONTRACT_COLUMNS: &str = "id, client_id, contract_number, title,
+    contract_type::text AS contract_type, start_date, end_date, sla_level, status::text AS status,
+    to_json(value) AS value, currency, document_url, created_at, updated_at";
+
+async fn fetch_client_by_id(pool: &PgPool, id: Uuid) -> Result<Client, AppError> {
+    let query = format!(
+        r#"{CLIENT_COLUMNS},
+        COALESCE((
+            SELECT json_agg(json_build_object(
+                'id', i.id,
+                'assetTag', i.asset_tag,
+                'name', i.name,
+                'assetScope', i.asset_scope::text,
+                'assetType', i.asset_type::text,
+                'environment', i.environment::text,
+                'status', i.status::text,
+                'provider', i.provider::text,
+                'region', i.region,
+                'primaryIp', host(i.primary_ip),
+                'specs', i.specs,
+                'createdAt', i.created_at,
+                'updatedAt', i.updated_at
+            )) FROM inventories i WHERE i.client_id = c.id
+        ), '[]'::json) AS inventories
+        FROM clients c WHERE c.id = $1"#
+    );
+    sqlx::query_as::<_, Client>(&query)
         .bind(id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| AppError::NotFound(format!("Client with ID {} not found", id)))
+        .ok_or_else(|| not_found(id))
+}
+
+fn not_found(id: Uuid) -> AppError {
+    AppError::NotFound(format!("Client with ID {id} not found"))
 }
 
 async fn list_clients(State(pool): State<PgPool>) -> Result<Json<Vec<Client>>, AppError> {
-    let query = r#"
-        SELECT 
-            c.id, c.code, c.name, c.status::text as status, c.industry, c.billing_email, c.contact_phone,
-            c.country, c.city, c.address, c.timezone, c.metadata, c.created_at, c.updated_at,
-            COALESCE((
-                SELECT json_agg(json_build_object(
-                    'id', ct.id,
-                    'clientId', ct.client_id,
-                    'contractNumber', ct.contract_number,
-                    'title', ct.title,
-                    'contractType', ct.contract_type::text,
-                    'startDate', ct.start_date,
-                    'endDate', ct.end_date,
-                    'slaLevel', ct.sla_level,
-                    'status', ct.status::text,
-                    'value', ct.value,
-                    'currency', ct.currency,
-                    'documentUrl', ct.document_url,
-                    'createdAt', ct.created_at,
-                    'updatedAt', ct.updated_at
-                )) FROM contracts ct WHERE ct.client_id = c.id
-            ), '[]'::json) AS contracts,
-            COALESCE((
-                SELECT json_agg(json_build_object(
-                    'id', p.id,
-                    'clientId', p.client_id,
-                    'code', p.code,
-                    'name', p.name,
-                    'projectType', p.project_type::text,
-                    'status', p.status::text,
-                    'startDate', p.start_date,
-                    'endDate', p.end_date,
-                    'assignedMembers', p.assigned_members,
-                    'tags', p.tags,
-                    'createdAt', p.created_at,
-                    'updatedAt', p.updated_at
-                )) FROM projects p WHERE p.client_id = c.id
-            ), '[]'::json) AS projects
-        FROM clients c
-        ORDER BY c.created_at DESC
-    "#;
-
-    let rows = sqlx::query_as::<_, Client>(query).fetch_all(&pool).await?;
-
+    let query = format!("{CLIENT_COLUMNS} FROM clients c ORDER BY c.created_at DESC");
+    let rows = sqlx::query_as::<_, Client>(&query).fetch_all(&pool).await?;
     Ok(Json(rows))
 }
 
@@ -202,25 +148,12 @@ async fn create_client(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    let name = dto.name.trim();
-    if name.is_empty() {
-        return Err(AppError::BadRequest("name is required".to_string()));
-    }
-
-    let code = dto
-        .code
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("CLI-{}", Uuid::new_v4().to_string()[..8].to_uppercase()));
-
+    let name = required(&dto.name, "name")?;
+    let code = non_blank(dto.code).unwrap_or_else(|| generated_code("CLI"));
     let status = dto.status.unwrap_or_else(|| "ACTIVE".to_string());
     let country = dto.country.unwrap_or_else(|| "Indonesia".to_string());
     let timezone = dto.timezone.unwrap_or_else(|| "Asia/Jakarta".to_string());
-    let billing_email = dto
-        .billing_email
-        .as_deref()
-        .ok_or_else(|| AppError::BadRequest("billingEmail is required".to_string()))
-        .and_then(validate_billing_email)?;
+    let billing_email = email(&dto.billing_email.unwrap_or_default(), "billingEmail")?;
     let metadata = dto.metadata.unwrap_or_else(|| json!({}));
 
     let query = r#"
@@ -229,7 +162,7 @@ async fn create_client(
         RETURNING id
     "#;
 
-    let row = sqlx::query(query)
+    let new_id: Uuid = sqlx::query_scalar(query)
         .bind(code)
         .bind(name)
         .bind(status)
@@ -244,7 +177,6 @@ async fn create_client(
         .fetch_one(&pool)
         .await?;
 
-    let new_id: Uuid = row.get("id");
     let full = fetch_client_by_id(&pool, new_id).await?;
     Ok((StatusCode::CREATED, Json(full)))
 }
@@ -257,20 +189,10 @@ async fn update_client(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN_MANAGER)?;
 
-    let name = match dto.name {
-        Some(n) => {
-            let trimmed = n.trim().to_string();
-            if trimmed.is_empty() {
-                return Err(AppError::BadRequest("name cannot be empty".to_string()));
-            }
-            Some(trimmed)
-        }
-        None => None,
-    };
+    let name = required_if_sent(dto.name, "name")?;
     let billing_email = dto
         .billing_email
-        .as_deref()
-        .map(validate_billing_email)
+        .map(|raw| email(&raw, "billingEmail"))
         .transpose()?;
 
     let update_query = r#"
@@ -288,36 +210,32 @@ async fn update_client(
             metadata = COALESCE($12, metadata),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
-        RETURNING id
     "#;
 
-    let row = sqlx::query(update_query)
+    let updated = sqlx::query(update_query)
         .bind(id)
-        .bind(
-            dto.code
-                .map(|c| c.trim().to_string())
-                .filter(|c| !c.is_empty()),
-        )
+        .bind(non_blank(dto.code))
         .bind(name)
         .bind(dto.status)
-        .bind(dto.industry.as_ref().value().cloned())
+        .bind(dto.industry.as_ref().value())
         .bind(billing_email)
-        .bind(dto.contact_phone.as_ref().value().cloned())
+        .bind(dto.contact_phone.as_ref().value())
         .bind(dto.country)
-        .bind(dto.city.as_ref().value().cloned())
-        .bind(dto.address.as_ref().value().cloned())
+        .bind(dto.city.as_ref().value())
+        .bind(dto.address.as_ref().value())
         .bind(dto.timezone)
         .bind(dto.metadata)
         .bind(dto.industry.is_set())
         .bind(dto.contact_phone.is_set())
         .bind(dto.city.is_set())
         .bind(dto.address.is_set())
-        .fetch_optional(&pool)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Client with ID {} not found", id)))?;
+        .execute(&pool)
+        .await?;
+    if updated.rows_affected() == 0 {
+        return Err(not_found(id));
+    }
 
-    let updated_id: Uuid = row.get("id");
-    let full = fetch_client_by_id(&pool, updated_id).await?;
+    let full = fetch_client_by_id(&pool, id).await?;
     Ok(Json(full))
 }
 
@@ -328,72 +246,37 @@ async fn delete_client(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    let result = sqlx::query("DELETE FROM clients WHERE id = $1")
+    const IN_USE: &str = "Cannot delete client because it is linked to active contracts, projects, or infrastructure inventory assets. Remove or reassign them first.";
+    // The database would only clear the client of its assets, leaving client assets without a client.
+    let has_assets: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM inventories WHERE client_id = $1)")
+            .bind(id)
+            .fetch_one(&pool)
+            .await?;
+    if has_assets {
+        return Err(AppError::Conflict(IN_USE.to_string()));
+    }
+    let deleted = sqlx::query("DELETE FROM clients WHERE id = $1")
         .bind(id)
         .execute(&pool)
-        .await;
-
-    match result {
-        Ok(res) => {
-            if res.rows_affected() == 0 {
-                return Err(AppError::NotFound(format!(
-                    "Client with ID {} not found",
-                    id
-                )));
-            }
-            Ok(Json(json!({ "success": true, "id": id })))
-        }
-        Err(err) => {
-            if let sqlx::Error::Database(ref db_err) = err {
-                if db_err.code().as_deref() == Some("23503") {
-                    return Err(AppError::Conflict(
-                        "Cannot delete client because it is linked to active contracts, projects, or infrastructure inventory assets. Remove or reassign them first.".to_string(),
-                    ));
-                }
-            }
-            Err(err.into())
-        }
+        .await
+        .map_err(in_use(IN_USE))?;
+    if deleted.rows_affected() == 0 {
+        return Err(not_found(id));
     }
+    Ok(Json(json!({ "success": true, "id": id })))
 }
 
 async fn list_client_contracts(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-) -> Result<impl IntoResponse, AppError> {
-    let query = r#"
-        SELECT 
-            id, client_id, contract_number, title, contract_type::text as contract_type,
-            start_date, end_date, sla_level, status::text as status,
-            to_json(value) as value, currency, document_url, created_at, updated_at
-        FROM contracts
-        WHERE client_id = $1
-        ORDER BY created_at DESC
-    "#;
-
-    let rows = sqlx::query(query).bind(id).fetch_all(&pool).await?;
-
-    let contracts: Vec<serde_json::Value> = rows
-        .into_iter()
-        .map(|row| {
-            json!({
-                "id": row.get::<Uuid, _>("id"),
-                "clientId": row.get::<Uuid, _>("client_id"),
-                "contractNumber": row.get::<String, _>("contract_number"),
-                "title": row.get::<String, _>("title"),
-                "contractType": row.get::<String, _>("contract_type"),
-                "startDate": row.get::<chrono::NaiveDate, _>("start_date"),
-                "endDate": row.get::<chrono::NaiveDate, _>("end_date"),
-                "slaLevel": row.get::<String, _>("sla_level"),
-                "status": row.get::<String, _>("status"),
-                "value": row.get::<serde_json::Value, _>("value"),
-                "currency": row.get::<String, _>("currency"),
-                "documentUrl": row.get::<Option<String>, _>("document_url"),
-                "createdAt": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
-                "updatedAt": row.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"),
-            })
-        })
-        .collect();
-
+) -> Result<Json<Vec<Contract>>, AppError> {
+    let contracts = sqlx::query_as(&format!(
+        "SELECT {CONTRACT_COLUMNS} FROM contracts WHERE client_id = $1 ORDER BY created_at DESC"
+    ))
+    .bind(id)
+    .fetch_all(&pool)
+    .await?;
     Ok(Json(contracts))
 }
 
@@ -408,11 +291,7 @@ async fn create_client_contract(
     let value = dto.value.unwrap_or(0.0);
     let title = validate_contract_inputs(&dto.title, dto.start_date, dto.end_date, value)?;
 
-    let contract_number = dto
-        .contract_number
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("CTR-{}", Uuid::new_v4().to_string()[..8].to_uppercase()));
+    let contract_number = non_blank(dto.contract_number).unwrap_or_else(|| generated_code("CTR"));
     let contract_type = dto
         .contract_type
         .unwrap_or_else(|| "MANAGED_SERVICE".to_string());
@@ -422,16 +301,15 @@ async fn create_client_contract(
     let status = dto.status.unwrap_or_else(|| "ACTIVE".to_string());
     let currency = dto.currency.unwrap_or_else(|| "USD".to_string());
 
-    let query = r#"
+    let query = format!(
+        r#"
         INSERT INTO contracts (client_id, contract_number, title, contract_type, start_date, end_date, sla_level, status, value, currency, document_url)
         VALUES ($1, $2, $3, $4::contract_type_enum, $5, $6, $7, $8::contract_status_enum, $9::numeric, $10, $11)
-        RETURNING 
-            id, client_id, contract_number, title, contract_type::text as contract_type,
-            start_date, end_date, sla_level, status::text as status,
-            to_json(value) as value, currency, document_url, created_at, updated_at
-    "#;
+        RETURNING {CONTRACT_COLUMNS}
+        "#
+    );
 
-    let row = sqlx::query(query)
+    let contract: Contract = sqlx::query_as(&query)
         .bind(client_id)
         .bind(contract_number)
         .bind(title)
@@ -445,23 +323,6 @@ async fn create_client_contract(
         .bind(dto.document_url)
         .fetch_one(&pool)
         .await?;
-
-    let contract = json!({
-        "id": row.get::<Uuid, _>("id"),
-        "clientId": row.get::<Uuid, _>("client_id"),
-        "contractNumber": row.get::<String, _>("contract_number"),
-        "title": row.get::<String, _>("title"),
-        "contractType": row.get::<String, _>("contract_type"),
-        "startDate": row.get::<chrono::NaiveDate, _>("start_date"),
-        "endDate": row.get::<chrono::NaiveDate, _>("end_date"),
-        "slaLevel": row.get::<String, _>("sla_level"),
-        "status": row.get::<String, _>("status"),
-        "value": row.get::<serde_json::Value, _>("value"),
-        "currency": row.get::<String, _>("currency"),
-        "documentUrl": row.get::<Option<String>, _>("document_url"),
-        "createdAt": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
-        "updatedAt": row.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"),
-    });
 
     Ok((StatusCode::CREATED, Json(contract)))
 }
@@ -484,15 +345,5 @@ mod tests {
         assert!(validate_contract_inputs("SLA", d1, d2, -1.0).is_err());
         assert!(validate_contract_inputs("SLA", d1, d2, f64::NAN).is_err());
         assert!(validate_contract_inputs("SLA", d1, d2, f64::INFINITY).is_err());
-    }
-
-    #[test]
-    fn validates_billing_email_format() {
-        assert_eq!(
-            validate_billing_email(" billing@acme.co ").unwrap(),
-            "billing@acme.co"
-        );
-        assert!(validate_billing_email("invalid").is_err());
-        assert!(validate_billing_email("a@b").is_err());
     }
 }

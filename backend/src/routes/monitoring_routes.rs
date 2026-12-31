@@ -12,7 +12,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::{CurrentUser, ADMIN, ADMIN_MANAGER};
-use crate::error::AppError;
+use crate::error::{duplicate, AppError};
 use crate::models::{MonitorServerDto, MonitorServiceDto, MonitorSettings, MonitorState};
 use crate::services::monitoring;
 use crate::services::telegram::{self, Purpose};
@@ -143,16 +143,6 @@ fn clean_service(mut dto: MonitorServiceDto) -> Result<MonitorServiceDto, AppErr
     Ok(dto)
 }
 
-/// Replaces the raw unique-constraint text with a message people can act on.
-fn on_duplicate(message: &str) -> impl FnOnce(sqlx::Error) -> AppError + '_ {
-    move |e| match &e {
-        sqlx::Error::Database(db) if db.is_unique_violation() => {
-            AppError::Conflict(message.to_string())
-        }
-        _ => e.into(),
-    }
-}
-
 const DUPLICATE_HOST: &str = "This address is already registered.";
 const DUPLICATE_SERVICE: &str = "This port and path are already registered on this server.";
 
@@ -175,7 +165,7 @@ async fn create_server(
         .bind(clean_host(&dto.host)?)
         .execute(&state.pool)
         .await
-        .map_err(on_duplicate(DUPLICATE_HOST))?;
+        .map_err(duplicate(DUPLICATE_HOST))?;
     Ok((StatusCode::CREATED, load_state(&state).await?))
 }
 
@@ -200,7 +190,7 @@ async fn update_server(
         .bind(&host)
         .execute(&mut *tx)
         .await
-        .map_err(on_duplicate(DUPLICATE_HOST))?;
+        .map_err(duplicate(DUPLICATE_HOST))?;
     if host != old_host {
         // The results described the old address.
         sqlx::query(
@@ -280,7 +270,7 @@ async fn create_service(
     .bind(result.checked_at)
     .execute(&state.pool)
     .await
-    .map_err(on_duplicate(DUPLICATE_SERVICE))?;
+    .map_err(duplicate(DUPLICATE_SERVICE))?;
     Ok((StatusCode::CREATED, load_state(&state).await?))
 }
 
@@ -326,7 +316,7 @@ async fn update_service(
         .bind(result.checked_at)
         .execute(&state.pool)
         .await
-        .map_err(on_duplicate(DUPLICATE_SERVICE))?
+        .map_err(duplicate(DUPLICATE_SERVICE))?
     };
     if updated.rows_affected() == 0 {
         return Err(service_not_found());

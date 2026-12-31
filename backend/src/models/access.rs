@@ -4,7 +4,9 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+use crate::patch::Patch;
+
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessGrant {
     pub id: Uuid,
@@ -27,15 +29,12 @@ pub struct AccessGrant {
     pub revocation_reason: Option<String>,
     #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub employee: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub inventory: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub project: Option<Value>,
@@ -43,7 +42,7 @@ pub struct AccessGrant {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessAuditLog {
     pub id: Uuid,
@@ -78,7 +77,8 @@ pub struct UpdateAccessGrantDto {
     pub justification: Option<String>,
     pub valid_from: Option<DateTime<Utc>>,
     pub valid_until: Option<DateTime<Utc>>,
-    pub review_notes: Option<String>,
+    #[serde(default)]
+    pub review_notes: Patch<String>,
     pub revocation_reason: Option<String>,
     pub metadata: Option<Value>,
 }

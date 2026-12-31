@@ -56,6 +56,8 @@ export const ProfileModal: React.FC<{ user: AuthUser; onClose: () => void }> = (
     }
   };
 
+  const fromKeycloak = (field: string) => user.directoryFields.includes(field);
+
   const details = [
     ['Email', user.email],
     ['Role', user.role],
@@ -106,6 +108,7 @@ export const ProfileModal: React.FC<{ user: AuthUser; onClose: () => void }> = (
                 id={id}
                 data-autofocus
                 required
+                disabled={fromKeycloak('firstName')}
                 maxLength={100}
                 autoComplete="given-name"
                 value={firstName}
@@ -117,6 +120,7 @@ export const ProfileModal: React.FC<{ user: AuthUser; onClose: () => void }> = (
             {({ id }) => (
               <Input
                 id={id}
+                disabled={fromKeycloak('lastName')}
                 maxLength={100}
                 autoComplete="family-name"
                 value={lastName}
@@ -125,6 +129,9 @@ export const ProfileModal: React.FC<{ user: AuthUser; onClose: () => void }> = (
             )}
           </Field>
         </div>
+        {(fromKeycloak('firstName') || fromKeycloak('lastName')) && (
+          <p className="text-xs text-fg-subtle">Your name comes from Keycloak and can only be changed there.</p>
+        )}
 
         <div className="pt-4 border-t border-line space-y-3">
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">

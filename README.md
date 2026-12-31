@@ -178,9 +178,10 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 
 ## Authentication and roles
 
-- **Password sign-in:** the backend checks the email and password against the Keycloak realm, then issues its own signed session token (HS256, 8 h by default). The user's Keycloak realm role (`Admin`, `Manager`, `Employee`) is copied to their employee record at each sign-in.
+- **Password sign-in:** the backend checks the email and password against the Keycloak realm, then issues its own signed session token (HS256, 8 h by default). The user's Keycloak realm role (`Admin`, `Manager`, `Employee`) is copied to their employee record at each sign-in. Someone with none of these becomes an `Employee`, unless they are in `BOOTSTRAP_ADMIN_EMAILS`.
+- **Single sign-on (optional):** with `KEYCLOAK_PUBLIC_URL` set, the login page also offers Keycloak's own sign-in page. Use it when Keycloak asks for a second factor, which the password form cannot do. Add the PowerGrip address to the client's valid redirect URIs. Outside localhost it needs https.
 - **Google sign-in (optional):** the backend verifies the Google token with Google. Existing employees can sign in. Unknown users are registered as `Employee` only if their email domain is in `GOOGLE_ALLOWED_DOMAINS`, or as `Admin` if listed in `BOOTSTRAP_ADMIN_EMAILS`.
-- Every `/api/v1` route except `/health`, `/tenant-config` (read only), `/auth/config`, `/auth/login` and `/auth/google` requires `Authorization: Bearer <token>`. The caller is reloaded from the database on every request, so offboarded employees lose access immediately.
+- Every `/api/v1` route except `/health`, `/tenant-config` (read only), `/auth/config`, `/auth/login`, `/auth/keycloak` and `/auth/google` requires `Authorization: Bearer <token>`. The caller is reloaded from the database on every request, so offboarded employees lose access immediately.
 - Roles are enforced on the server. The frontend's [permissions.ts](frontend/src/utils/permissions.ts) only decides what to show.
 
 | Action | Admin | Manager | Employee |
@@ -198,7 +199,7 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 | Approve ADMIN / ROOT_SUPERADMIN | ✓ | | |
 | Revoke grants | any | any | own |
 | Edit / delete grant records | ✓ | | |
-| Create, edit, offboard employees | ✓ | | |
+| Create, edit, offboard, delete employees | ✓ | | |
 | Log work, export own timesheets | ✓ | ✓ | ✓ |
 | See everyone's timesheets, send reminders and recaps | ✓ | ✓ | |
 | Add Telegram bots and choose what they do | ✓ | | |
@@ -215,7 +216,8 @@ Nobody can approve their own request.
 1. **Request:** asset, access level, duration (1–720 h) or permanent, and a justification. Status `PENDING`.
 2. **Review:** an approver (not the requester) approves (`ACTIVE`, valid from now for the requested duration) or rejects (`REJECTED`). The requester can cancel while it is pending (`CANCELLED`).
 3. **End:** an active grant is revoked manually (`REVOKED`) or expires automatically (`EXPIRED`). A background job checks every minute.
-4. **Offboarding** an employee revokes all their active grants and cancels their open requests in the same transaction.
+4. **Offboarding** an employee revokes all their active grants and cancels their open requests in the same transaction. Terminated and resigned people are listed under **Employees > Archived**, which is loaded only when opened.
+5. **Deleting** an employee does the same, then moves their record, access grants and project roles to the `deleted_employees` table. The app never shows that table; it is there for audits. Direct reports are left without a manager. Someone who is still enabled in Keycloak must be disabled there first, or the next sync would add them back.
 
 Every transition is written to `access_audit_logs` with the acting user.
 
@@ -225,6 +227,31 @@ Every transition is written to `access_audit_logs` with the acting user.
 - **Scheduled scans:** each credential has a scan interval (15 min–24 h, or off). A scan updates matching assets whose specs or IP changed, records the change in `inventory_history`, and reports assets that have disappeared from the project. It does not delete them.
 - **Local gcloud sync (development):** if the backend host has an authenticated `gcloud` CLI, it can sync VMs, buckets and GKE clusters from the projects that account can see. The Docker image does not include `gcloud`.
 - Only GCP is supported for live discovery. Other providers can be added to the inventory manually.
+
+## Employees from Keycloak (LDAP/AD)
+
+PowerGrip can import employees, departments and reporting lines from Keycloak, every hour and with **Sync now** on the Employees page. It never connects to LDAP or Active Directory itself: connect those to Keycloak under *User federation*.
+
+1. In your realm, create a client with *Client authentication* and *Service accounts roles* on and every other flow off.
+2. Under its *Service accounts roles*, assign the `realm-management` role `view-users`.
+3. Set `KEYCLOAK_SYNC_CLIENT_ID` and `KEYCLOAK_SYNC_CLIENT_SECRET`, then restart the backend.
+4. Provide these user attributes. All are optional:
+
+| Keycloak attribute | Usual AD/LDAP field | Value |
+|---|---|---|
+| `manager` | `manager` | The manager's LDAP DN, email or username |
+| `jobTitle` | `title` | |
+| `department` | `department` | Created in PowerGrip if new |
+| `employeeNumber` | `employeeNumber` or `employeeID` | Must be unique |
+
+With LDAP, add one *user-attribute-ldap-mapper* per row. For Active Directory, map `givenName` to `firstName`, and keep the *MSAD account controls* mapper so that disabled accounts are seen as disabled. Without LDAP, first allow the attributes in *Realm settings > General > Unmanaged attributes*, then fill them in per user.
+
+- **Every enabled user with an email in the realm becomes an employee** who can sign in with the `Employee` role. Limit who that is with the LDAP filter in Keycloak.
+- An empty, unknown or circular manager never stops the sync. The person keeps their current manager, an Admin can set one by hand, and the Employees page lists what needs attention.
+- Fields that Keycloak provides are read-only in PowerGrip.
+- A disabled account is offboarded and its access grants are closed. An account that is missing from Keycloak is only reported.
+
+[simulation/RESULTS.md](simulation/RESULTS.md) shows this working against a real Keycloak and LDAP server, with and without managers.
 
 ## Monitoring (PulseOps)
 
@@ -267,6 +294,8 @@ More detail: [context/timebot.md](context/timebot.md).
 | `SESSION_TTL_HOURS` | | `8` | Session lifetime |
 | `CORS_ORIGINS` | | `http://localhost:5173` | Allowed browser origins |
 | `KEYCLOAK_URL` / `KEYCLOAK_REALM` / `KEYCLOAK_CLIENT_ID` | | `http://localhost:8080` / `powergrip-realm` / `powergrip-frontend` | Password sign-in |
+| `KEYCLOAK_PUBLIC_URL` | | | Keycloak address for browsers; enables single sign-on |
+| `KEYCLOAK_SYNC_CLIENT_ID` / `KEYCLOAK_SYNC_CLIENT_SECRET` | | | Enables the [employee import](#employees-from-keycloak-ldapad) |
 | `GOOGLE_CLIENT_ID` | | | Enables Google sign-in |
 | `GOOGLE_ALLOWED_DOMAINS` | | | Domains auto-registered as Employee |
 | `BOOTSTRAP_ADMIN_EMAILS` | | | Emails registered as Admin on first Google sign-in |
@@ -297,6 +326,7 @@ backend/        Rust API: src/routes (HTTP handlers), src/services (GCP discover
                 src/auth.rs (sessions, roles), migrations/
 frontend/       React app: src/pages, src/components, src/services/api (one module per resource)
 context/        Notes on the Telegram timesheet bot
+simulation/     Tests the Keycloak import against real containers, with its latest results
 design-system/  Colors, typography and component rules
 docs/           Screenshots used in this file
 ```

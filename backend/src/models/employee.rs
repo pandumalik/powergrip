@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::patch::Patch;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Employee {
     pub id: Uuid,
@@ -24,15 +24,14 @@ pub struct Employee {
     pub exit_date: Option<NaiveDate>,
     #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
-    #[serde(default)]
+    /// Fields that Keycloak provides; they cannot be edited here.
+    pub directory_fields: Vec<String>,
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub department: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub manager: Option<Value>,
-    #[serde(default)]
     #[sqlx(json(nullable))]
     #[sqlx(default)]
     pub access_grants: Option<Vec<Value>>,
@@ -40,7 +39,7 @@ pub struct Employee {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Department {
     pub id: Uuid,
