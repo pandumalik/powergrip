@@ -11,6 +11,9 @@ const LIFT_MS = 650;
 /** A slow server must not lock the user out: after this the page shows with its own loading message. */
 const MAX_MS = 10_000;
 
+/** The rocket of the 3D illustration takes this long to leave the screen. Only then does the color fill it. */
+const LIFTOFF_MS = 1000;
+
 /** Sign-out: the color comes down over the app (420ms), then shrinks into the band of the sign-in page (520ms). */
 export const COVER_MS = 440;
 export const UNCOVER_MS = 560;
@@ -22,6 +25,8 @@ export interface LoginLook {
   scrollY: number;
   /** Lower edge of the brand band on screen: the color grows from there. */
   bandBottom: number;
+  /** Time for the rocket to fly off first; 0 where the illustration does not move. */
+  liftoffMs: number;
 }
 
 const measureBand = () =>
@@ -32,6 +37,7 @@ export const captureLoginLook = (): LoginLook => ({
   brandCss: document.documentElement.style.cssText,
   scrollY: window.scrollY,
   bandBottom: measureBand(),
+  liftoffMs: document.querySelector('[data-login-band] canvas') ? LIFTOFF_MS : 0,
 });
 
 /** Logo and name in the middle of the screen. Screen width: it must not move when a scrollbar appears or goes. */
@@ -90,7 +96,7 @@ export const LoginLayer: React.FC<LoginLayerProps> = ({ leaving, onDone, enterin
 
   useLayoutEffect(() => {
     if (!leaving) return;
-    ref.current!.style.cssText = `${leaving.brandCss}; --band-bottom: ${leaving.bandBottom}px`;
+    ref.current!.style.cssText = `${leaving.brandCss}; --band-bottom: ${leaving.bandBottom}px; --liftoff: ${leaving.liftoffMs}ms`;
     const layer = ref.current!;
     return () => {
       layer.style.cssText = '';
@@ -108,7 +114,7 @@ export const LoginLayer: React.FC<LoginLayerProps> = ({ leaving, onDone, enterin
       timer = window.setTimeout(() => {
         setIsLifting(true);
         timer = window.setTimeout(onDone, LIFT_MS);
-      }, Math.max(0, start + MIN_MS - performance.now()));
+      }, Math.max(0, start + leaving.liftoffMs + MIN_MS - performance.now()));
     };
     const check = () => {
       const page = document.getElementById('main-content');

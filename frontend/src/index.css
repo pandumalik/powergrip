@@ -212,7 +212,7 @@
   }
 }
 .login-leaving .login-form {
-  animation: fade-out 220ms ease-out forwards;
+  animation: fade-out 220ms var(--liftoff) ease-out forwards;
 }
 @keyframes login-wash {
   from {
@@ -223,7 +223,7 @@
   }
 }
 .login-leaving .login-wash {
-  animation: login-wash 520ms 80ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation: login-wash 520ms calc(var(--liftoff) + 80ms) cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 @keyframes login-mark {
   from {
@@ -232,7 +232,7 @@
   }
 }
 .login-leaving .login-mark {
-  animation: login-mark 380ms 330ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: login-mark 380ms calc(var(--liftoff) + 330ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 @keyframes login-progress {
   from {

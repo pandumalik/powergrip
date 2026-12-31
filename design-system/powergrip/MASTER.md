@@ -61,7 +61,7 @@ Status meaning: **success** for active/approved/healthy, **warning** for pending
 - Page actions wrap; on phones give the primary action priority and move secondary actions to icon buttons where sensible.
 - Filters: `<Toolbar>` stacks on phones; the search input is full width.
 - Modals: use `<Modal>`. It is a bottom sheet on phones and centered from `sm` up, with a sticky footer. Form grids are `grid-cols-1 sm:grid-cols-2`.
-- Sign-in: a brand-colored band (header on phones, top half from `lg` up) with the `glass` form card overlapping its lower edge, and the theme button top right. The theme belongs to the browser (`localStorage`, default: system), not the account. "Login as" exists only under `npm run dev`. After a successful sign-in the brand color fills the screen with the logo until the first page has its data, then slides up (`LoginLayer`). Sign-out plays the same in reverse, in under a second.
+- Sign-in: a brand-colored band (header on phones, top half from `lg` up) with the `glass` form card overlapping its lower edge, and the theme button top right. The theme belongs to the browser (`localStorage`, default: system), not the account. "Login as" exists only under `npm run dev`. After a successful sign-in the 3D rocket blasts off (1s, `xl` up only), then the brand color fills the screen with the logo until the first page has its data, then slides up (`LoginLayer`). Sign-out plays the same in reverse, in under a second, and the 3D rocket then rises from behind the lower half.
 - Tabs: `<Tabs>` scrolls horizontally rather than wrapping.
 
 ## Interaction and accessibility (ui-ux-pro-max priorities 1–2)
@@ -73,7 +73,7 @@ Status meaning: **success** for active/approved/healthy, **warning** for pending
 - Form controls use `<Field>` with a visible label; errors go next to the field via the `error` prop; page/modal-level errors use `<Alert tone="danger">`.
 - Loading uses `<LoadingState>` or `Button loading`. Empty uses `<EmptyState>` with a useful next action.
 - Decorative icons get `aria-hidden`. Checkboxes in tables need an `aria-label`.
-- Motion: colors change in 150ms. Pages rise in and loaded panes fade in within 280ms (`index.css`, automatic for anything in `main`); the bottom navigation pill takes 300ms. Same ease-out curve everywhere, opacity and small moves only. No hover-lifts and no bouncing. Reduced-motion is respected.
+- Motion: colors change in 150ms. Pages rise in and loaded panes fade in within 280ms (`index.css`, automatic for anything in `main`); the bottom navigation pill takes 300ms. Same ease-out curve everywhere, opacity and small moves only. No hover-lifts and no bouncing. Reduced-motion is respected. The one exception is the sign-in rocket: from `xl` up it is a slowly moving three.js scene (`rocketScene.ts`), loaded separately; smaller screens and reduced motion get a still picture of it (`login-rocket.webp`). Its toy colors are fixed instead of tokens.
 
 ## Content
 

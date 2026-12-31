@@ -185,7 +185,7 @@ const MainLayout: React.FC = () => {
       )}
       {(!isAuthenticated || loginLeaving) && (
         <LoginLayer leaving={loginLeaving} onDone={finishLogin} entering={signOutStep === 'uncover' && !loginLeaving}>
-          <LoginPage />
+          <LoginPage launching={!!loginLeaving?.liftoffMs} arriving={signOutStep === 'uncover'} />
         </LoginLayer>
       )}
       {signOutStep === 'cover' && <SignOutCurtain />}

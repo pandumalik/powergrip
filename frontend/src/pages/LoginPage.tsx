@@ -18,7 +18,8 @@ const DEMO_ACCOUNTS = import.meta.env.DEV
     ]
   : [];
 
-export const LoginPage: React.FC = () => {
+/** `launching`: signed in, and the illustration plays its liftoff before the app shows. `arriving`: just signed out. */
+export const LoginPage: React.FC<{ launching: boolean; arriving: boolean }> = ({ launching, arriving }) => {
   const { loginWithGoogle, loginWithCredentials, loginWithSso } = useAuth();
   const { config } = useTenantConfig();
   const { isDark, toggleTheme } = useTheme();
@@ -26,7 +27,8 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRequesting, setIsSubmitting] = useState(false);
+  const isSubmitting = isRequesting || launching;
   const [errorMessageText, setErrorMessage] = useState<string | null>(null);
 
   // Google OAuth client id comes only from the backend (/auth/config).
@@ -191,7 +193,7 @@ export const LoginPage: React.FC = () => {
               <span className="hidden lg:inline">. Clients, projects, assets and who can access them, in one place.</span>
             </p>
           </div>
-          <LoginIllustration className="w-20 h-20 p-2 rounded-2xl bg-white/20 border border-white/30 shrink-0 lg:hidden xl:block xl:w-72 xl:h-auto xl:p-0 xl:bg-transparent xl:border-0" />
+          <LoginIllustration launching={launching} arriving={arriving} className="w-32 -my-5 shrink-0 lg:hidden xl:block xl:w-72 xl:my-0" />
         </div>
       </header>
 
