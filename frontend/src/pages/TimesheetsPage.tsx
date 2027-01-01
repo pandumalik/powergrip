@@ -31,6 +31,7 @@ import {
   EmptyState,
   Field,
   IconButton,
+  DateInput,
   Input,
   LoadingState,
   Modal,
@@ -69,7 +70,6 @@ export const TimesheetsPage: React.FC = () => {
 
   const isFiltered = Boolean(fromDate || toDate || clientFilter || statusFilter);
   const [summary, setSummary] = useCachedState<TimesheetSummary | null>('timesheetSummary', null);
-  // The page always opens unfiltered, so only the unfiltered list is worth remembering.
   const [entries, setEntries] = useCachedState<TimesheetEntry[]>(isFiltered ? null : 'timesheetEntries', []);
   const isProfilesOpen = isPrivileged && activeTab === 'profiles';
   const { data: profiles, ...profilesLoad } = useOnDemand('timesheetProfiles', api.getTelegramProfiles, isProfilesOpen);
@@ -392,15 +392,13 @@ export const TimesheetsPage: React.FC = () => {
       {activeTab === 'entries' && (
         <div className="space-y-3">
             <Toolbar className="max-md:grid max-md:grid-cols-2">
-              <Input
-                type="date"
+              <DateInput
                 aria-label="From date"
                 value={fromDate || summary?.date || ''}
                 onChange={(e) => setFromDate(e.target.value)}
                 className="w-full md:w-40"
               />
-              <Input
-                type="date"
+              <DateInput
                 aria-label="To date"
                 value={toDate || summary?.date || ''}
                 onChange={(e) => setToDate(e.target.value)}
@@ -612,9 +610,8 @@ export const TimesheetsPage: React.FC = () => {
         <form id="create-timesheet-form" onSubmit={handleCreateEntry} className="space-y-4">
           <Field label="Work date" required>
             {({ id }) => (
-              <Input
+              <DateInput
                 id={id}
-                type="date"
                 value={newWorkDate}
                 onChange={(e) => setNewWorkDate(e.target.value)}
                 required

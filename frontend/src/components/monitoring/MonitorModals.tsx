@@ -15,7 +15,6 @@ interface FormModalProps {
   children: React.ReactNode;
 }
 
-/** Form dialog that stays open and shows the server's reason when saving fails. */
 const FormModal: React.FC<FormModalProps> = ({ title, description, icon, submitLabel, onClose, onSaved, save, children }) => {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

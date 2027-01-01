@@ -7,6 +7,7 @@ import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { ProjectCreateModal } from '@/components/projects/ProjectCreateModal';
 import { ProjectEditModal } from '@/components/projects/ProjectEditModal';
+import { PROJECT_TYPE_LABELS } from '@/components/projects/TagInput';
 import { useProjectsData } from '@/hooks/useProjectsData';
 import { FolderGit2, Plus, Search, Trash2 } from 'lucide-react';
 import {
@@ -21,6 +22,7 @@ import {
   Input,
   LoadingState,
   PageHeader,
+  Select,
   TableContainer,
   Toolbar,
   cn,
@@ -32,6 +34,8 @@ export const ProjectsPage: React.FC = () => {
   const { permissions } = useAuth();
   const { projects, employees, isLoading, loadError, reload } = useProjectsData();
   const [search, setSearch] = useState('');
+  const [clientChoice, setClientChoice] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
@@ -109,12 +113,25 @@ export const ProjectsPage: React.FC = () => {
     await reload();
   };
 
+  const clients = [...new Map(projects.map((p) => [p.clientId, p.client?.name || 'Unlinked']))].sort((a, b) =>
+    a[1].localeCompare(b[1]),
+  );
+  const clientFilter = clients.some(([id]) => id === clientChoice) ? clientChoice : 'ALL';
+
   const filtered = projects.filter(
     (p) =>
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.code.toLowerCase().includes(search.toLowerCase()) ||
-      (p.client?.name || '').toLowerCase().includes(search.toLowerCase()),
+      (clientFilter === 'ALL' || p.clientId === clientFilter) &&
+      (typeFilter === 'ALL' || p.projectType === typeFilter) &&
+      (p.name.toLowerCase().includes(search.toLowerCase()) ||
+        p.code.toLowerCase().includes(search.toLowerCase()) ||
+        (p.client?.name || '').toLowerCase().includes(search.toLowerCase())),
   );
+  const isFiltering = !!search || clientFilter !== 'ALL' || typeFilter !== 'ALL';
+  const clearFilters = () => {
+    setSearch('');
+    setClientChoice('ALL');
+    setTypeFilter('ALL');
+  };
 
   const visibleIds = new Set(filtered.map((p) => p.id));
   const activeSelectedIds = selectedIds.filter((id) => visibleIds.has(id));
@@ -158,12 +175,12 @@ export const ProjectsPage: React.FC = () => {
         <Card>
           <EmptyState
             icon={FolderGit2}
-            title={search ? 'No projects match your search' : 'No projects yet'}
-            description={search ? 'Try a different name, code or client.' : undefined}
+            title={isFiltering ? 'No projects match your filters' : 'No projects yet'}
+            description={isFiltering ? 'Try a different search, client or type.' : undefined}
             action={
-              search ? (
-                <Button variant="secondary" onClick={() => setSearch('')}>
-                  Clear search
+              isFiltering ? (
+                <Button variant="secondary" onClick={clearFilters}>
+                  Clear filters
                 </Button>
               ) : undefined
             }
@@ -358,6 +375,24 @@ export const ProjectsPage: React.FC = () => {
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
             />
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:w-[26rem]">
+            <Select aria-label="Filter by client" value={clientFilter} onChange={(e) => setClientChoice(e.target.value)}>
+              <option value="ALL">All clients</option>
+              {clients.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label="Filter by project type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+              <option value="ALL">All types</option>
+              {Object.keys(PROJECT_TYPE_LABELS).map((type) => (
+                <option key={type} value={type}>
+                  {humanize(type)}
+                </option>
+              ))}
+            </Select>
           </div>
         </Toolbar>
 

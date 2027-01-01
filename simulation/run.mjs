@@ -1,6 +1,3 @@
-// Runs PowerGrip against a real, throwaway Keycloak + OpenLDAP + Postgres and writes RESULTS.md.
-//   cd backend && cargo build && cd .. && node simulation/run.mjs [--keep]
-// Needs Docker. Uses its own containers and ports, never the dev stack. --keep leaves it running to click through.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -27,20 +24,17 @@ const until = async (what, fn, seconds = 180) => {
     try {
       const value = await fn();
       if (value) return value;
-    } catch {
-      /* not ready yet */
-    }
+    } catch {}
   }
   throw new Error(`Timed out waiting for ${what}`);
 };
 const backends = [];
 function cleanUp() {
   for (const child of backends) child.kill();
-  for (const name of [NAMES.db, NAMES.kc, NAMES.ldap]) try { docker(['rm', '-fv', name]); } catch { /* absent */ }
-  try { docker(['network', 'rm', NAMES.net]); } catch { /* absent */ }
+  for (const name of [NAMES.db, NAMES.kc, NAMES.ldap]) try { docker(['rm', '-fv', name]); } catch {}
+  try { docker(['network', 'rm', NAMES.net]); } catch {}
 }
 
-// --- Keycloak and database helpers -------------------------------------------------------------
 async function http(method, url, { json, form, token } = {}) {
   const res = await fetch(url, {
     method,
@@ -49,12 +43,12 @@ async function http(method, url, { json, form, token } = {}) {
   });
   const text = await res.text();
   let body = text;
-  try { body = JSON.parse(text); } catch { /* not JSON */ }
+  try { body = JSON.parse(text); } catch {}
   return { status: res.status, body };
 }
 let adminToken = { at: 0 };
 async function kcAdmin(method, path, json) {
-  if (Date.now() - adminToken.at > 30_000) { // tokens live for 60 s
+  if (Date.now() - adminToken.at > 30_000) {
     const { body } = await http('POST', `${KC}/realms/master/protocol/openid-connect/token`, {
       form: { client_id: 'admin-cli', grant_type: 'password', username: 'admin', password: PASSWORD },
     });
@@ -95,13 +89,11 @@ async function editUser(realm, username, change) {
 }
 const sql = (db, query) => docker(['exec', '-i', NAMES.db, 'psql', '-qAtX', '-v', 'ON_ERROR_STOP=1', '-U', 'pg', '-d', db], query).trim();
 
-// --- One PowerGrip per scenario ----------------------------------------------------------------
 async function startPowerGrip(realm, port, db) {
   sql('postgres', `CREATE DATABASE ${db}`);
-  docker(['exec', NAMES.db, 'psql', '-qX', '-v', 'ON_ERROR_STOP=1', '-U', 'pg', '-d', db, '-f', '/init/01-init.sql']);
   const log = [];
   const child = spawn(BIN, {
-    cwd: HERE, // no .env here, so nothing from the dev setup leaks in
+    cwd: HERE,
     env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: '127.0.0.1', PORT: port,
       DATABASE_URL: `postgresql://pg:${PASSWORD}@127.0.0.1:${PG_PORT}/${db}`,
@@ -123,7 +115,6 @@ async function startPowerGrip(realm, port, db) {
     sync: async () => (await api('POST', '/employees/directory-sync')).body.report,
     people: async () => [...(await api('GET', '/employees')).body, ...(await api('GET', '/employees?archived=true')).body],
     find: async (name) => (await pg.people()).find((e) => e.email === `${name}@company.test`),
-    /** { person: manager } by username. */
     managers: async () => {
       const people = await pg.people();
       const name = new Map(people.map((e) => [e.id, e.email.split('@')[0]]));
@@ -131,7 +122,6 @@ async function startPowerGrip(realm, port, db) {
     },
   };
   try {
-    // The first sync runs by itself at startup and creates the Admin's employee record.
     await until(`first sync of ${realm}`, () => sql(db, "SELECT to_regclass('directory_sync') IS NOT NULL") === 't' &&
       sql(db, 'SELECT count(*) FROM directory_sync') === '1');
   } catch (e) {
@@ -144,7 +134,6 @@ async function startPowerGrip(realm, port, db) {
   return pg;
 }
 
-// --- Results -----------------------------------------------------------------------------------
 const scenarios = [];
 function scenario(title, setup) {
   const s = { title, setup, checks: [], notes: [] };
@@ -168,11 +157,9 @@ function scenario(title, setup) {
   return s;
 }
 
-// --- Scenario A: LDAP -> Keycloak -> PowerGrip, managers filled in ------------------------------
 const BASE = 'dc=company,dc=test';
 const dn = (uid) => `uid=${uid},ou=people,${BASE}`;
 const LDAP_PEOPLE = [
-  // uid, first, last, title, department, manager
   ['sari', 'Sari', 'Wijaya', 'Chief Executive Officer', 'Management', null],
   ['budi', 'Budi', 'Santoso', 'Head of IT', 'IT', 'sari'],
   ['rina', 'Rina', 'Kusuma', 'Head of Finance', 'Finance', 'sari'],
@@ -233,7 +220,6 @@ async function scenarioA() {
   const edit = await pg.api('PUT', `/employees/${agus.id}`, { managerId: null });
   s.check('A manager that comes from LDAP cannot be edited in PowerGrip', [edit.status, edit.body.message], [400, 'Managed in Keycloak, change it there: managerId.']);
 
-  // Reorganisation: Dewi now leads IT and her former boss Budi reports to her.
   ldap('ldapmodify', `dn: ${dn('dewi')}\nchangetype: modify\nreplace: manager\nmanager: ${dn('sari')}\n\ndn: ${dn('budi')}\nchangetype: modify\nreplace: manager\nmanager: ${dn('dewi')}\n`);
   await ldapToKeycloak();
   const reorg = await pg.sync();
@@ -241,7 +227,6 @@ async function scenarioA() {
   s.check('Boss and report can swap places in LDAP without a false loop', [after.dewi, after.budi, after.agus, reorg.issues], ['sari', 'dewi', 'dewi', []]);
   s.tree('After the reorganisation in LDAP', after);
 
-  // Someone leaves: disabled in Keycloak. Someone else is deleted from LDAP.
   sql(pg.db, `INSERT INTO inventories (asset_tag, name, region) VALUES ('SIM-1', 'Simulated server', 'x');
     INSERT INTO access_grants (employee_id, inventory_id, status, justification) SELECT e.id, i.id, 'ACTIVE', 'sim' FROM employees e, inventories i WHERE e.email = 'agus@company.test'`);
   const agusLogin = await pg.login('agus');
@@ -261,7 +246,6 @@ async function scenarioA() {
   s.check('A deleted account is reported but not offboarded',
     [(await pg.find('tono')).employmentStatus, leave.issues], ['ACTIVE', ['tono@company.test: no longer in Keycloak. Offboard them here if they left.']]);
 
-  // Deleting: refused while the account is enabled, otherwise moved to the archive.
   const [budi, dewi, tono] = [await pg.find('budi'), await pg.find('dewi'), await pg.find('tono')];
   const refused = await pg.api('DELETE', `/employees/${dewi.id}`);
   s.check('Someone still enabled in Keycloak cannot be deleted', [refused.status, refused.body.message],
@@ -285,7 +269,6 @@ async function scenarioA() {
   return { s, pg };
 }
 
-// --- Scenario B: Keycloak only, manager empty or wrong, two-step verification -------------------
 const OTP_SECRET = 'simulation-otp-secret';
 function totp(secret) {
   const counter = Buffer.alloc(8);
@@ -294,7 +277,6 @@ function totp(secret) {
   const at = mac[19] & 15;
   return String((mac.readUInt32BE(at) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
-/** Walks through Keycloak's real sign-in pages the way a browser does. */
 async function browserSignIn(realm, username) {
   const jar = new Map();
   const go = async (url, form) => {
@@ -391,7 +373,6 @@ async function scenarioB() {
   return { s, pg };
 }
 
-// --- Scenario C: many people, then Keycloak problems -------------------------------------------
 async function scenarioC() {
   const s = scenario('C. Large directory and failures', '450 people (three pages of results), then the sync client loses its permission.');
   const realm = 'sim-large';
@@ -417,7 +398,6 @@ async function scenarioC() {
   return { s, pg };
 }
 
-// --- Main --------------------------------------------------------------------------------------
 const started = Date.now();
 cleanUp();
 process.on('exit', cleanUp);
@@ -425,7 +405,7 @@ process.on('SIGINT', () => process.exit(130));
 
 docker(['network', 'create', NAMES.net]);
 docker(['run', '-d', '--name', NAMES.db, '--network', NAMES.net, '-p', `127.0.0.1:${PG_PORT}:5432`, '-e', 'POSTGRES_USER=pg', '-e', `POSTGRES_PASSWORD=${PASSWORD}`,
-  '--tmpfs', '/var/lib/postgresql/data', '-v', `${join(ROOT, 'additional/init-db')}:/init:ro`, 'postgres:17-alpine']);
+  '--tmpfs', '/var/lib/postgresql/data', 'postgres:17-alpine']);
 docker(['run', '-d', '--name', NAMES.ldap, '--ulimit', 'nofile=1024:1024', '--network', NAMES.net, '-e', 'LDAP_ORGANISATION=Company', '-e', 'LDAP_DOMAIN=company.test',
   '-e', `LDAP_ADMIN_PASSWORD=${PASSWORD}`, '-e', 'LDAP_TLS=false', 'osixia/openldap:1.5.0']);
 docker(['run', '-d', '--name', NAMES.kc, '--network', NAMES.net, '-p', '127.0.0.1:58080:8080', '-m', '1500m', '-e', 'KC_BOOTSTRAP_ADMIN_USERNAME=admin',

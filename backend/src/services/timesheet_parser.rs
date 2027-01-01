@@ -118,10 +118,7 @@ fn is_duration(line: &str) -> bool {
     parse_duration_minutes(line).is_some()
 }
 
-/// Parses one or more timesheet entries from a Telegram message. Each entry either has labels
-/// (`Client: ...`) or is just the four values in the same order; one message may mix both.
 pub fn parse_timesheet_message(input: &str) -> Result<Vec<ParsedEntry>, ParseError> {
-    // Blocks of lines between empty lines; a separator line is a block of its own.
     let mut blocks: Vec<Vec<&str>> = vec![Vec::new()];
     for line in input.lines().map(str::trim) {
         if is_separator(line) {
@@ -133,8 +130,6 @@ pub fn parse_timesheet_message(input: &str) -> Result<Vec<ParsedEntry>, ParseErr
         }
     }
 
-    // Neighbouring blocks of the same style belong together. Text without labels after a labelled
-    // block continues it, unless it has a duration and so is an entry itself.
     let mut parts: Vec<(bool, Vec<&str>)> = Vec::new();
     for block in blocks.into_iter().filter(|b| !b.is_empty()) {
         let labelled = block.iter().any(|l| match_field(l).is_some());
@@ -155,7 +150,6 @@ pub fn parse_timesheet_message(input: &str) -> Result<Vec<ParsedEntry>, ParseErr
         } else if lines.iter().any(|l| is_duration(l)) {
             entries.extend(parse_by_order(&lines, entries.len())?);
         }
-        // Anything else is a greeting before the first entry.
     }
     if entries.is_empty() {
         return Err(ParseError::Empty);
@@ -163,8 +157,6 @@ pub fn parse_timesheet_message(input: &str) -> Result<Vec<ParsedEntry>, ParseErr
     Ok(entries)
 }
 
-/// Reads client, activity (one or more lines), duration and status, without labels. The duration
-/// is the only line with a recognizable shape, so it marks where each entry is.
 fn parse_by_order(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, ParseError> {
     let mut items: Vec<(&str, bool)> = Vec::new();
     let mut after_gap = false;
@@ -183,7 +175,6 @@ fn parse_by_order(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, Par
     while !rest.is_empty() {
         let at = rest.iter().position(|(l, _)| is_duration(l));
         let head = &rest[..at.unwrap_or(rest.len())];
-        // After an empty line, only a usual status word counts; otherwise it is the next client.
         let status = at
             .and_then(|i| rest.get(i + 1))
             .filter(|(l, gap)| !is_duration(l) && (!gap || is_usual_status(l)));
@@ -242,7 +233,6 @@ fn parse_labelled(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, Par
             *current.field(field) = Some(value);
             last_field = Some(field);
         } else if let Some(text) = last_field.and_then(|f| current.field(f).as_mut()) {
-            // A line without a label continues the field above it.
             if !text.is_empty() {
                 text.push(' ');
             }
@@ -261,7 +251,6 @@ fn parse_labelled(lines: &[&str], before: usize) -> Result<Vec<ParsedEntry>, Par
         .collect()
 }
 
-/// Parses human-readable durations into total minutes (`2h 30m`, `1.5h`, `45m`, `01:30`, `2 jam 15 menit`).
 pub fn parse_duration_minutes(raw: &str) -> Option<i32> {
     let s = raw.trim().to_ascii_lowercase();
 
@@ -298,7 +287,6 @@ pub fn parse_duration_minutes(raw: &str) -> Option<i32> {
     (total > 0.0).then(|| total.round() as i32)
 }
 
-/// Splits off the leading characters that match.
 fn take_while<'a>(rest: &mut &'a str, wanted: impl Fn(char) -> bool) -> &'a str {
     let end = rest.find(|c| !wanted(c)).unwrap_or(rest.len());
     let (taken, left) = rest.split_at(end);
@@ -316,7 +304,6 @@ pub fn format_minutes(minutes: i64) -> String {
     }
 }
 
-// The hint comes first: people copy the template, and text after it would end up in the status.
 pub const TEMPLATE_TEXT: &str = "\
 (The labels are optional if you keep this order. Put an empty line between entries.)
 
@@ -432,11 +419,9 @@ Activity: Quick call";
             let msg = format!("BJTM\nCheck log, check ELK\n2j\ndone{between}{bni}");
             assert_eq!(short(&msg), two, "{between:?}");
         }
-        // Mixed styles in one message, in both orders.
         let labelled = "Client: BJTM\nActivity: Check log, check ELK\nDuration: 2j\nStatus: done";
         assert_eq!(short(&format!("{labelled}\n\n{bni}")), two);
         assert_eq!(short(&format!("{bni}\n\n{labelled}")), [two[1], two[0]]);
-        // A copied template still works.
         assert_eq!(short(&format!("{TEMPLATE_TEXT}\n\n{bni}")).len(), 2);
     }
 

@@ -100,7 +100,6 @@ export const OrgHierarchyPage: React.FC = () => {
     setCurrentPage(1);
   }, [search, departmentFilter, statusFilter]);
 
-  // Pagination calculation with clamping so deletions on the last page never show an empty view
   const totalItems = filteredEmployees.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -134,7 +133,6 @@ export const OrgHierarchyPage: React.FC = () => {
     setCurrentPage(1);
   };
 
-  // Throws on failure so the edit modal can show the backend message (e.g. 400 on a hierarchy cycle).
   const handleUpdate = async (changes: UpdatePayload<Employee>) => {
     if (!editingEmployee) return;
     await api.updateEmployee(editingEmployee.id, changes);

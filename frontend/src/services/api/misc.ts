@@ -5,7 +5,6 @@ import { enc } from './_helpers';
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
 export const miscApi = {
-  /** Returns the stored value, or `null` when the key does not exist (404). */
   async getMisc(key: string, signal?: AbortSignal): Promise<unknown> {
     try {
       const entry = await request<MiscEntry>(`/misc/${enc(key.toUpperCase())}`, { signal });

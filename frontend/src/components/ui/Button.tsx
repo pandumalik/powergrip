@@ -13,7 +13,6 @@ const variants: Record<ButtonVariant, string> = {
   'danger-ghost': 'text-danger hover:bg-danger/10',
 };
 
-// 40px tall on touch-sized screens; 32px (sm) or 36px (md) from sm up.
 const sizes: Record<ButtonSize, string> = {
   sm: 'h-10 sm:h-8 px-3 text-xs gap-1.5',
   md: 'h-10 sm:h-9 px-3.5 text-sm gap-2',
@@ -60,7 +59,6 @@ Button.displayName = 'Button';
 
 export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   icon: LucideIcon;
-  /** Required: icon-only buttons need an accessible name. Also shown as tooltip. */
   label: string;
   variant?: Extract<ButtonVariant, 'ghost' | 'secondary' | 'danger-ghost'>;
   size?: ButtonSize;

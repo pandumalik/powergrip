@@ -23,7 +23,6 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-/** Toy colors of the sign-in rocket. Fixed, not theme tokens: it looks the same in both themes. */
 const COLORS = {
   red: '#de4136',
   blue: '#4261c4',
@@ -32,21 +31,16 @@ const COLORS = {
   rim: '#9b9c99',
 } as const;
 
-/** Same drawing area as the still picture, so both versions line up. Units are its pixels, centered. */
 const WIDTH = 320;
 const HEIGHT = 300;
 
 interface Frame {
   seconds: number;
-  /** Where the pointer is, from -1 to 1 on each axis; 0 when it has not moved. */
   look: Vector2;
-  /** Progress of the one-off animation from 0 to 1; 0 when it is not playing. */
   action: number;
-  /** How far below its place it still is while it flies in; 0 once it has arrived. */
   drop: number;
 }
 
-/** Soft plastic, like modelling clay. */
 const clay = (color: number | string, extra = {}) =>
   new MeshStandardMaterial({ color, roughness: 0.42, ...extra });
 
@@ -59,10 +53,8 @@ const add = (parent: Object3D, geometry: BufferGeometry, material: Material, x =
 
 const ball = () => new SphereGeometry(1, 32, 24);
 
-/** Balls as [x, y, radius] measured from the top left corner. */
 function cloud(scene: Scene, balls: [number, number, number][], z: number) {
   const group = new Group();
-  // The glow softens the seams between the balls.
   const material = clay(0xffffff, { roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.25 });
   for (const [x, y, r] of balls) add(group, ball(), material, x - WIDTH / 2, HEIGHT / 2 - y, z).scale.setScalar(r);
   scene.add(group);
@@ -82,15 +74,12 @@ const curve = (...points: [number, number][]) => {
   const [a, b, c, d] = points.map(([x, y]) => new Vector2(x, y));
   return new CubicBezierCurve(a, b, c, d).getPoints(24);
 };
-/** Spins a side view around the upright axis. Points run upward, so the surface faces outward. */
 const turned = (points: Vector2[]) => new LatheGeometry(points, 56);
 
-/** Builds the rocket and its clouds. Returns what moves them each frame. */
 function buildRocket(scene: Scene) {
   const matte = { roughness: 0.6 };
   const red = clay(COLORS.red, matte);
 
-  // Built upright around its own axis, then tilted.
   const tilted = new Group();
   const rocket = new Group();
   tilted.add(rocket);
@@ -120,10 +109,8 @@ function buildRocket(scene: Scene) {
     bevelSegments: 8,
     curveSegments: 24,
   }).translate(3, 0, -2.5);
-  // One fin at the back and one on each side, so none hides the flame.
   for (let i = 0; i < 3; i++) add(rocket, fin, red).rotation.y = Math.PI / 2 + (i * Math.PI * 2) / 3;
 
-  // Leans back with the hull, which would poke through the glass otherwise.
   const porthole = new Group();
   porthole.position.set(0, 25, 38);
   porthole.rotation.x = -0.22;
@@ -151,13 +138,10 @@ function buildRocket(scene: Scene) {
   });
 
   return ({ seconds, look, action, drop }: Frame) => {
-    // Crouch, then fly off along its own axis, faster and faster.
     const crouch = Math.sin(Math.min(1, action / 0.2) * Math.PI) * 14;
     const along = Math.max(0, (action - 0.18) / 0.36) ** 2 * 560 - crouch;
     const bob = Math.sin(seconds * 1.3) * 4;
-    // Comes in nearly upright and leans over as it arrives.
     const tilt = 0.45 - look.x * 0.12 - (0.4 * drop) / (drop + 150);
-    // The nose leans a little towards the viewer.
     tilted.rotation.set(0.28, 0, -tilt, 'ZXY');
     tilted.position.set(
       22 + bob * 0.6 + Math.sin(tilt) * along - (60 * drop) / (drop + 150),
@@ -171,7 +155,6 @@ function buildRocket(scene: Scene) {
     smoke.scale.setScalar(1 + Math.sin(seconds * 0.9) * 0.015);
     for (const { mesh, material, start, side } of puffs) {
       const age = (seconds * 0.22 + start) % 1;
-      // Behind the smoke cloud, so they drift out from under it.
       mesh.position.set(-62 - age * 74 + side * age * 14, -72 - age * 56 - side * age * 12, -110);
       mesh.scale.setScalar(12 + age * 12);
       material.opacity = Math.min(1, age * 6) * (1 - age);
@@ -180,20 +163,16 @@ function buildRocket(scene: Scene) {
 }
 
 const ACTION_SECONDS = 1.7;
-/** Flying in after sign-out: waits until the page is uncovered. */
 const ARRIVAL_DELAY_SECONDS = 0.45;
 const ARRIVAL_SECONDS = 1.5;
 
-/** Draws the rocket into `container` and keeps it moving. With `arrives` it first flies in from below. Throws without WebGL. */
 export function startRocket(container: HTMLElement, arrives: boolean): { stop: () => void; play: () => void } {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
   renderer.toneMapping = NeutralToneMapping;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  // Reaches up to the top of the page and further right, so the rocket leaves the screen and not just a small box.
   const { clientWidth: width, clientHeight: height } = container;
   const place = container.getBoundingClientRect();
   const above = Math.max(0, Math.round(place.top + window.scrollY));
-  // Ends at the lower edge of the brand band, so what flies in rises from behind the half below it.
   const band = container.closest('[data-login-band]')?.getBoundingClientRect();
   const below = arrives && band ? Math.max(0, Math.round(band.bottom - place.bottom)) : 0;
   const beside = 260;
@@ -227,7 +206,6 @@ export function startRocket(container: HTMLElement, arrives: boolean): { stop: (
     target.set(reach(e.clientX - box.x - box.width / 2), reach(box.y + box.height / 2 - e.clientY));
   };
 
-  // From just below that edge, in drawing units.
   const farBelow = ((height / 2 + below) * HEIGHT) / height + 130;
   let startedAt: number | undefined;
 

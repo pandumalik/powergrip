@@ -58,7 +58,6 @@ pub struct TimesheetFilter {
     pub status: Option<String>,
 }
 
-/// A date in a query string; an empty value counts as missing.
 pub fn optional_date<'de, D: Deserializer<'de>>(d: D) -> Result<Option<NaiveDate>, D::Error> {
     match String::deserialize(d)?.trim() {
         "" => Ok(None),
@@ -68,7 +67,6 @@ pub fn optional_date<'de, D: Deserializer<'de>>(d: D) -> Result<Option<NaiveDate
     }
 }
 
-/// Entries without a readable duration count as zero.
 pub fn total_minutes<'a>(entries: impl IntoIterator<Item = &'a TimesheetEntry>) -> i64 {
     entries
         .into_iter()

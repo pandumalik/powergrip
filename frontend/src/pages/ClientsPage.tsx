@@ -33,10 +33,6 @@ const contractCount = (c: Client) => {
   return n === 0 ? 'None' : `${n} contract${n === 1 ? '' : 's'}`;
 };
 
-/**
- * Builds a PUT payload containing only the fields the user changed.
- * Optional fields cleared by the user are sent as explicit `null`.
- */
 function buildClientUpdate(original: Client, draft: Client): UpdatePayload<Client> {
   const payload: UpdatePayload<Client> = {};
   if (draft.name !== original.name) payload.name = draft.name;
@@ -107,7 +103,6 @@ export const ClientsPage: React.FC = () => {
     setIsSaving(true);
     setFormError(null);
     try {
-      // Persist new category to MISC database table ONLY upon saving client
       if (selectedIndustry && !industries.includes(selectedIndustry)) {
         await api.addIndustry(selectedIndustry);
       }
@@ -140,7 +135,6 @@ export const ClientsPage: React.FC = () => {
     setIsSaving(true);
     setFormError(null);
     try {
-      // Persist new category to MISC database table ONLY upon saving client
       if (selectedIndustry && !industries.includes(selectedIndustry)) {
         await api.addIndustry(selectedIndustry);
       }

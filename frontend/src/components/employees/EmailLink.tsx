@@ -13,7 +13,6 @@ export const EmailLink: React.FC<{ email: string; className?: string }> = ({ ema
 
   const copy = async () => {
     try {
-      // Browsers only offer the clipboard on HTTPS and localhost.
       await navigator.clipboard.writeText(email);
       setResult('copied');
     } catch {
@@ -22,7 +21,6 @@ export const EmailLink: React.FC<{ email: string; className?: string }> = ({ ema
   };
 
   return (
-    // Rows around it open the employee details on click.
     <span className={cn('flex items-center gap-1 min-w-0 max-w-full', className)} onClick={(e) => e.stopPropagation()}>
       <a
         href={`mailto:${encodeURIComponent(email).replace('%40', '@')}`}

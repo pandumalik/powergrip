@@ -60,7 +60,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
 
   const [isScanning, setIsScanning] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  // Non-fatal notes from discovery (backend warnings, per-account failures, empty results)
   const [warnings, setWarnings] = useState<string[]>([]);
 
   const [discoveryResult, setDiscoveryResult] = useState<{
@@ -297,7 +296,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
       }
 
       if (allDiscoveredResources.length === 0) {
-        // Discovery succeeded but found nothing: stay on step 1 and explain.
         setWarnings([
           'Discovery completed but found no cloud resources (Compute VMs, Cloud SQL, GKE) in the scanned accounts.',
           ...collectedWarnings,
@@ -391,7 +389,6 @@ export const CloudImportModal: React.FC<CloudImportModalProps> = ({
   const filteredResources = (discoveryResult?.resources || []).filter(
     (r) => filterType === 'ALL' || r.assetType === filterType,
   );
-
 
   const specSummary = (res: DiscoveredAsset): string | null => {
     const s = (res.specs || {}) as Record<string, unknown>;

@@ -7,10 +7,8 @@ export interface MonitorService {
   serverId: string;
   name: string;
   port: number;
-  /** Empty: TCP check only. */
   path: string;
   https: boolean;
-  /** null until the first check. */
   up: boolean | null;
   detail: string;
   warning: string;
@@ -40,7 +38,6 @@ export interface MonitorState {
 export type MonitorServerInput = Pick<MonitorServer, 'name' | 'host'>;
 export type MonitorServiceInput = Pick<MonitorService, 'name' | 'port' | 'path' | 'https'>;
 
-/** Every change returns the full state, so the page never needs a second request. */
 export const monitoringApi = {
   getMonitoring(signal?: AbortSignal): Promise<MonitorState> {
     return request<MonitorState>('/monitoring', { signal });
@@ -54,7 +51,6 @@ export const monitoringApi = {
     return request<MonitorState>('/monitoring/settings', { method: 'PUT', json: data });
   },
 
-  /** Creates a server when `id` is omitted. */
   saveMonitorServer(data: MonitorServerInput, id?: string): Promise<MonitorState> {
     return id
       ? request<MonitorState>(`/monitoring/servers/${enc(id)}`, { method: 'PUT', json: data })

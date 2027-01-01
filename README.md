@@ -280,15 +280,26 @@ More detail: [context/timebot.md](context/timebot.md).
 
 ## Database
 
-- `additional/init-db/01-init.sql`: base schema. Runs once when the Postgres volume is created, and adds no demo business data.
-- `additional/init-db/02-hierarchy.sql`: the three demo users above.
-- `backend/migrations/`: incremental changes, applied by the backend at startup (`sqlx migrate`). Put schema changes here, not in the init scripts, so existing databases receive them.
+- `backend/migrations/`: the whole schema, applied by the backend at startup (`sqlx migrate`), so `DATABASE_URL` may point to an empty database. Put schema changes here in a new file.
+- `additional/init-db/`: runs once when the local Postgres volume is created. Adds the schema for Keycloak and the three demo users above.
+
+### One database per company
+
+One Postgres can serve several companies. Each gets its own database, its own database user and its own backend, so no query can reach another company's data.
+
+1. `./additional/create-company-db.sh acme` creates the database and prints its `DATABASE_URL`.
+2. Start a backend with that `DATABASE_URL`, its own `JWT_SECRET` and `CREDENTIALS_ENCRYPTION_KEY`, its own `KEYCLOAK_REALM`, and a lower `DB_MAX_CONNECTIONS`. The database starts without employees: [import them from Keycloak](#employees-from-keycloak-ldapad), or register the first Admin with `BOOTSTRAP_ADMIN_EMAILS` and Google sign-in.
+3. Give each company a subdomain, with a reverse proxy that sends its `/api` to its backend. Build the frontend with `VITE_API_URL=/api/v1`.
+4. Set `"companyUrl": "https://{company}.example.com"` in [app.config.json](frontend/public/app.config.json). The sign-in page then shows the company and lets people switch to another one. Leave it empty for a single company.
+
+To try this on your own computer, `./dev.sh` does steps 2 to 4 for you: every `backend/.env.<company>` file (a complete copy of `backend/.env.example` with its own `PORT`, database, secrets and realm) starts another backend, served at `http://<company>.localhost:5173`. Put `COMPANY_CODE=<company>` in `backend/.env` to name the main one, and optionally `LANDING_DIR=<folder>` and `LANDING_PORT=<port>` to start your own home page with `npm start` and show it on plain `localhost:5173`. Each realm's client needs its company's address as a redirect URI for single sign-on.
 
 ## Configuration
 
 | Variable | Required | Default | Purpose |
 |---|:-:|---|---|
 | `DATABASE_URL` | | local compose DB | PostgreSQL connection |
+| `DB_MAX_CONNECTIONS` | | `25` | Connections the backend may open (at least 2); lower it when several backends share one Postgres |
 | `JWT_SECRET` | ✓ | | Signs session tokens (≥ 32 chars) |
 | `CREDENTIALS_ENCRYPTION_KEY` | ✓ | | Base64 32-byte key for stored cloud keys; changing it makes them unreadable |
 | `SESSION_TTL_HOURS` | | `8` | Session lifetime |
@@ -307,7 +318,7 @@ More detail: [context/timebot.md](context/timebot.md).
 | `TIMEBOT_MORNING_CRON` / `TIMEBOT_AFTERNOON_CRON` / `TIMEBOT_EOD_RECAP_CRON` | | 11:30 / 16:30 / 18:00, Mon–Fri | Reminder and recap times |
 | `TIMEBOT_EXPORT_DIR` | | `exports` | Where recap files are written |
 
-The application name, tagline, company name and default color are not environment variables. An Admin changes them in Settings, on top of the defaults in [app.config.json](frontend/public/app.config.json).
+The application name, tagline, company name, logo and default color are not environment variables. An Admin changes them in Settings, on top of the defaults in [app.config.json](frontend/public/app.config.json).
 
 ## Development
 

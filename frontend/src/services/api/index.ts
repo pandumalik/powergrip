@@ -11,11 +11,6 @@ import { telegramApi } from './telegram';
 import { miscApi } from './misc';
 import { tenantConfigApi } from './tenantConfig';
 
-/**
- * Stateless API facade. Every call hits the backend: there is no cache and no
- * local fallback. Failures throw `ApiError` (see services/http.ts), except the
- * `delete*` helpers, which report server refusals as a `DeleteResult`.
- */
 export const api = {
   ...authApi,
   ...clientsApi,

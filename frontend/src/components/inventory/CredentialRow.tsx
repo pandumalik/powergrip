@@ -87,6 +87,7 @@ export const CredentialRow: React.FC<CredentialRowProps> = ({
       <div className="flex items-center gap-2 shrink-0 flex-wrap">
         <div className="w-40">
           <Select
+            keepOrder
             aria-label={`Re-scan interval for ${cred.name}`}
             value={cred.autoScanInterval}
             onChange={(e) => onIntervalChange(e.target.value)}

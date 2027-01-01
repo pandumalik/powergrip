@@ -24,7 +24,9 @@ services:
       - "${BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./init-db:/docker-entrypoint-initdb.d:ro
+      - ./init-db/01-keycloak.sql:/docker-entrypoint-initdb.d/01-keycloak.sql:ro
+      - ../backend/migrations/20261101000000_base_schema.sql:/docker-entrypoint-initdb.d/02-base-schema.sql:ro
+      - ./init-db/02-hierarchy.sql:/docker-entrypoint-initdb.d/03-hierarchy.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-powergrip_user} -d ${POSTGRES_DB:-powergrip_db}"]
       interval: 10s
@@ -34,7 +36,6 @@ services:
     networks:
       - powergrip-net
 
-  # Local dev mode. For production, layer additional/docker-compose.prod.yml.
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.0
     container_name: powergrip-keycloak
@@ -103,6 +104,7 @@ services:
       PORT: 4000
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://${POSTGRES_USER:-powergrip_user}:${POSTGRES_PASSWORD:-powergrip_secure_password_2026}@postgres:5432/${POSTGRES_DB:-powergrip_db}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-25}
       RUST_LOG: ${RUST_LOG:-powergrip_backend=info,tower_http=info,sqlx=warn}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in additional/.env (see .env.example)}

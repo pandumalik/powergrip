@@ -9,7 +9,6 @@ const PROVIDER_LABELS: Record<string, string> = {
   ON_PREMISE: 'On-premise',
 };
 
-/** Display name for a cloud provider enum (acronyms stay upper case). */
 export const providerLabel = (provider: string | null | undefined): string =>
   (provider && PROVIDER_LABELS[provider]) || humanize(provider);
 

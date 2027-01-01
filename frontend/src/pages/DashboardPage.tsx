@@ -91,7 +91,6 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
     if (grant.employee?.email && grant.employee.email.toLowerCase() === currentUser.email.toLowerCase()) {
       return true;
     }
-    // currentUser.id is the employee id.
     if (currentUser.id && grant.employeeId === currentUser.id) {
       return true;
     }
@@ -100,7 +99,6 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
 
   const isEmployee = permissions.role === 'Employee';
 
-  // Employees only see their own pending requests; Admins & Managers see all enterprise requests
   const pendingApprovals = grants.filter((g) => {
     if (g.status !== 'PENDING' && g.status !== 'ENDORSED') return false;
     if (isEmployee) {

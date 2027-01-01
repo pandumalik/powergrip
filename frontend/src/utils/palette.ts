@@ -2,7 +2,6 @@ type Rgb = [number, number, number];
 type Lch = [number, number, number];
 
 const DEFAULT_PRIMARY = '#22c55e';
-/** Analogous harmony: both companions sit this far from the primary on the color wheel. */
 const HARMONY_DEGREES = 30;
 
 function parseHex(hex: string): Rgb {
@@ -15,7 +14,6 @@ function parseHex(hex: string): Rgb {
 const toLinear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
 const fromLinear = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 
-// OKLCH (lightness, chroma, hue) keeps perceived brightness when the hue turns; HSL does not.
 function rgbToLch(rgb: Rgb): Lch {
   const [r, g, b] = rgb.map(toLinear);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
@@ -37,7 +35,6 @@ function lchToRgb([L, C, h]: Lch): Rgb {
     -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
   ];
-  // Outside what a screen can show: reduce the chroma, keep hue and lightness.
   if (C > 0.001 && linear.some((v) => v < -0.0005 || v > 1.0005)) return lchToRgb([L, C * 0.97, h]);
   return linear.map((v) => Math.round(fromLinear(Math.min(1, Math.max(0, v))))) as Rgb;
 }
@@ -47,13 +44,11 @@ const luminance = (rgb: Rgb) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
-/** WCAG contrast ratio between two "r g b" channel strings. */
 export function contrast(a: string, b: string): number {
   const [x, y] = [a, b].map((c) => luminance(c.split(' ').map(Number) as Rgb));
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-/** Derives every brand color from the primary, as "r g b" channels for the CSS variables in index.css. */
 export function brandPalette(primaryHex: string) {
   const rgb = parseHex(primaryHex);
   const [L, C, h] = rgbToLch(rgb);
@@ -66,7 +61,6 @@ export function brandPalette(primaryHex: string) {
     primary,
     secondary: css([L, C, h + turn]),
     accent: css([L, C, h - turn]),
-    // Hover moves away from the label color, so the label only gets easier to read.
     hover: css([L + (darkText ? 0.05 : -0.05), C, h]),
     onPrimary: darkText ? '0 0 0' : '255 255 255',
     textOnLight: css([0.43, C, h]),

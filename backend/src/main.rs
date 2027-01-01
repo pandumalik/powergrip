@@ -42,7 +42,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let db_host = config::extract_db_display_host(&config.database_url);
-    let pool = db::connect_with_retry(&config.database_url, &db_host).await?;
+    let pool =
+        db::connect_with_retry(&config.database_url, &db_host, config.db_max_connections).await?;
 
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("Database migrations applied.");
@@ -101,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     let _ = shutdown_tx.send(true);
-    monitor_handle.abort(); // only reads and overwrites check results, so it is safe to cut off
+    monitor_handle.abort();
     match tokio::time::timeout(Duration::from_secs(10), bg_handle).await {
         Ok(Ok(())) => tracing::info!("Background maintenance task stopped cleanly."),
         Ok(Err(e)) => tracing::warn!("Background maintenance task ended with join error: {}", e),

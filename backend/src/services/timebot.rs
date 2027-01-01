@@ -1,6 +1,3 @@
-//! TimeBot: PostgreSQL timesheet repository, Telegram message handlers, and weekday cron scheduler.
-//! Which bot is used, who is connected and the polling tasks are in `telegram.rs`.
-
 use std::path::PathBuf;
 
 use chrono::NaiveDate;
@@ -18,7 +15,6 @@ use crate::services::timesheet_excel;
 use crate::services::timesheet_parser::{self, ParsedEntry, TEMPLATE_TEXT};
 use crate::state::AppState;
 
-/// Telegram rejects captions over 1024 characters.
 const MAX_CAPTION_CHARS: usize = 1000;
 
 #[derive(Debug, Default)]
@@ -34,7 +30,6 @@ pub struct RecapReport {
     pub failed: usize,
 }
 
-/// Reads profiles with `is_active` meaning "connected by a current employee"; append `WHERE`.
 fn select_profiles(rest: &str) -> String {
     format!(
         r#"
@@ -131,7 +126,6 @@ pub async fn insert_web_entry(
     entry: &ParsedEntry,
 ) -> Result<TimesheetEntry, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    // Someone who changed Telegram accounts has more than one; the connected one counts.
     let telegram_id: Option<i64> = sqlx::query_scalar(
         "SELECT telegram_id FROM telegram_profiles WHERE employee_id = $1
          ORDER BY is_active DESC, updated_at DESC LIMIT 1",
@@ -171,7 +165,6 @@ const ENTRY_SELECT: &str = r#"
     LEFT JOIN employees e ON e.id = COALESCE(t.employee_id, tp.employee_id)
 "#;
 
-/// Lists entries; blank filters are ignored.
 pub async fn query_entries(
     pool: &PgPool,
     filter: &TimesheetFilter,
@@ -197,7 +190,6 @@ pub async fn query_entries(
     .await
 }
 
-/// The entries of one day, of everyone or of one employee.
 pub async fn entries_on(
     pool: &PgPool,
     employee_id: Option<Uuid>,
@@ -299,12 +291,10 @@ impl Blast {
     }
 }
 
-/// `1 entry`, `2 entries`, with an optional word before the noun.
 fn count(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "entry" } else { "entries" })
 }
 
-/// Sends the morning or afternoon reminder to everyone who is connected.
 pub async fn send_blast(
     bot: &Bot,
     pool: &PgPool,
@@ -383,7 +373,6 @@ pub async fn send_eod_recap_to_targets(
         summary.push_str("\nNot submitted: ");
         summary.push_str(&names.join(", "));
     }
-    // The workbook lists everyone, so a long list may be cut off here.
     let summary: String = summary.chars().take(MAX_CAPTION_CHARS).collect();
 
     let mut sent = 0usize;
@@ -414,7 +403,6 @@ pub async fn send_eod_recap_to_targets(
 pub async fn start_scheduler(bot: Bot, state: AppState) -> Result<JobScheduler, String> {
     let sched = JobScheduler::new().await.map_err(|e| e.to_string())?;
     let config = &state.config;
-    // `None` is the recap at the end of the day.
     for (variable, cron, blast) in [
         (
             "TIMEBOT_MORNING_CRON",
@@ -475,7 +463,6 @@ pub async fn handle_message(
     state: AppState,
     purposes: Vec<Purpose>,
 ) -> ResponseResult<()> {
-    // Timesheets are personal: never register or answer a group.
     if !msg.chat.is_private() {
         return Ok(());
     }

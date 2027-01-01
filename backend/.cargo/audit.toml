@@ -1,6 +1,5 @@
-# Only in Cargo.lock: SQLx lists its MySQL and SQLite drivers there, but only Postgres is compiled.
 [advisories]
 ignore = [
-  "RUSTSEC-2023-0071", # rsa, from sqlx-mysql
-  "RUSTSEC-2026-0459", # libsqlite3-sys, from sqlx-sqlite
+  "RUSTSEC-2023-0071",
+  "RUSTSEC-2026-0459",
 ]

@@ -1,9 +1,7 @@
-/** @type {import('tailwindcss').Config} */
 const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 
 export default {
   darkMode: 'class',
-  // Touch screens keep :hover on the last tapped element, which looked like a stuck selection.
   future: { hoverOnlyWhenSupported: true },
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
@@ -16,7 +14,6 @@ export default {
         brand: {
           500: token('color-brand-500'),
         },
-        // Semantic tokens (see src/index.css). Use these instead of slate-*/hex.
         canvas: token('canvas'),
         surface: {
           DEFAULT: token('surface'),
@@ -32,8 +29,6 @@ export default {
           muted: token('fg-muted'),
           subtle: token('fg-subtle'),
         },
-        // Filled primary buttons use dark text on the brand color (white on green
-        // fails WCAG AA contrast).
         primary: {
           DEFAULT: token('color-brand-500'),
           hover: token('primary-hover'),

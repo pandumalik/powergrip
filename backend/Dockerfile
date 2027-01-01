@@ -2,14 +2,12 @@ FROM rust:1.99-slim-bookworm AS builder
 
 WORKDIR /app
 
-# Pre-compile dependencies to maximize Docker layer caching
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir -p src \
     && echo "fn main() {}" > src/main.rs \
     && cargo build --release --locked \
     && rm -rf src target/release/deps/powergrip_backend* target/release/powergrip-backend*
 
-# Copy migrations (embedded at compile time via sqlx::migrate!) and application source
 COPY migrations ./migrations
 COPY src ./src
 
@@ -23,7 +21,6 @@ LABEL org.opencontainers.image.title="powergrip-backend" \
       org.opencontainers.image.description="PowerGrip MSP & Privileged Access Governance Rust API" \
       org.opencontainers.image.source="https://github.com/powergrip/powergrip"
 
-# Debian removes old package versions, so pinning them would break later builds.
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \

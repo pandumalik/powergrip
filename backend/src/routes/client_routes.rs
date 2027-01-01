@@ -49,7 +49,6 @@ fn validate_contract_inputs(
     Ok(title)
 }
 
-/// Everything but the inventories, which only the detail view needs; append them, then `FROM`.
 const CLIENT_COLUMNS: &str = r#"
     SELECT
         c.id, c.code, c.name, c.status::text as status, c.industry, c.billing_email, c.contact_phone,
@@ -247,7 +246,6 @@ async fn delete_client(
     user.require(ADMIN)?;
 
     const IN_USE: &str = "Cannot delete client because it is linked to active contracts, projects, or infrastructure inventory assets. Remove or reassign them first.";
-    // The database would only clear the client of its assets, leaving client assets without a client.
     let has_assets: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM inventories WHERE client_id = $1)")
             .bind(id)

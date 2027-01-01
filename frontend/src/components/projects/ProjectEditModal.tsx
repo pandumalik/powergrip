@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FolderGit2, Trash2, UserPlus, Users } from 'lucide-react';
-import { Alert, Avatar, Badge, Button, Field, IconButton, Input, Modal, Select, Textarea, humanize } from '@/components/ui';
+import { Alert, Avatar, Badge, Button, Field, IconButton, DateInput, Input, Modal, Select, Textarea, humanize } from '@/components/ui';
 import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
 import type { RolePermissions } from '@/utils/permissions';
@@ -29,10 +29,6 @@ interface ProjectEditModalProps {
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/**
- * Builds a PUT payload containing only the fields the user changed.
- * Optional fields the user emptied are sent as explicit `null` ("clear").
- */
 function buildProjectUpdate(original: Project, draft: Project, tags: string[]): UpdatePayload<Project> {
   const payload: UpdatePayload<Project> = {};
   if (draft.name !== original.name) payload.name = draft.name;
@@ -256,9 +252,8 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
           </Field>
           <Field label="Start date" required>
             {({ id }) => (
-              <Input
+              <DateInput
                 id={id}
-                type="date"
                 required
                 readOnly={!canEdit}
                 value={editingProject.startDate}
@@ -271,9 +266,8 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
           </Field>
           <Field label="Target end date" error={editDateError || undefined}>
             {({ id, describedBy, invalid }) => (
-              <Input
+              <DateInput
                 id={id}
-                type="date"
                 min={editingProject.startDate}
                 readOnly={!canEdit}
                 aria-describedby={describedBy}

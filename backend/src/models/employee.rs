@@ -24,7 +24,6 @@ pub struct Employee {
     pub exit_date: Option<NaiveDate>,
     #[sqlx(json(nullable))]
     pub metadata: Option<Value>,
-    /// Fields that Keycloak provides; they cannot be edited here.
     pub directory_fields: Vec<String>,
     #[sqlx(json(nullable))]
     #[sqlx(default)]

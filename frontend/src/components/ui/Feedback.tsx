@@ -19,7 +19,6 @@ export interface AlertProps {
   className?: string;
 }
 
-/** Inline message. Errors use role="alert" so screen readers announce them. */
 export const Alert: React.FC<AlertProps> = ({ tone = 'info', title, children, onDismiss, className }) => {
   const { box, icon: Icon } = alertStyles[tone];
   return (
@@ -67,7 +66,6 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ icon: Icon, title, descr
   </div>
 );
 
-/** The sign-in animation waits until no `data-loading` element is left on the page (LoginLayer). */
 export const LoadingState: React.FC<{ label?: string; className?: string }> = ({ label = 'Loading…', className }) => (
   <div role="status" data-loading className={cn('fade-in-late flex items-center justify-center gap-2 py-12 text-sm text-fg-subtle', className)}>
     <Loader2 className="w-4 h-4 animate-spin" aria-hidden />

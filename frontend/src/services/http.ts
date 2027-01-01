@@ -2,7 +2,6 @@ export const API_BASE: string = import.meta.env.VITE_API_URL || 'http://localhos
 
 const TOKEN_KEY = 'powergrip_auth_token';
 
-/** Error thrown for any non-2xx response (or network failure, with status 0). */
 export class ApiError extends Error {
   readonly status: number;
   readonly error?: string;
@@ -39,30 +38,23 @@ export function getToken(): string | null {
 export function setToken(token: string): void {
   try {
     localStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    /* storage unavailable: token lives only for this request cycle */
-  }
+  } catch {}
 }
 
 export function clearToken(): void {
   try {
     localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* ignore */
-  }
+  } catch {}
 }
 
 let unauthorizedHandler: (() => void) | null = null;
 
-/** Registers the callback fired whenever an authenticated request returns 401. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
-  /** JSON-serialisable request body. `undefined` keys are dropped by JSON.stringify. */
   json?: unknown;
-  /** Skip the Authorization header (public endpoints). */
   anonymous?: boolean;
 }
 
@@ -99,9 +91,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     let body: ErrorBody = {};
     try {
       body = (await res.json()) as ErrorBody;
-    } catch {
-      /* non-JSON error body */
-    }
+    } catch {}
     const rawMessage = Array.isArray(body.message) ? body.message.join(', ') : body.message;
     const message = rawMessage || body.error || res.statusText || `Request failed with status ${res.status}`;
 

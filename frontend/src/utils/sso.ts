@@ -1,4 +1,3 @@
-/** Sign-in on Keycloak's own page (authorization code flow with PKCE), so MFA and company login rules apply. */
 export interface KeycloakConfig {
   authUrl: string;
   clientId: string;
@@ -18,7 +17,6 @@ const base64Url = (bytes: Uint8Array): string =>
 const randomText = (): string => base64Url(crypto.getRandomValues(new Uint8Array(32)));
 
 export async function startSso({ authUrl, clientId }: KeycloakConfig): Promise<void> {
-  // Browsers only offer crypto.subtle on https and localhost.
   if (!window.isSecureContext) throw new Error('Single sign-on needs PowerGrip to be opened over https.');
   const codeVerifier = randomText();
   const state = randomText();
@@ -38,7 +36,6 @@ export async function startSso({ authUrl, clientId }: KeycloakConfig): Promise<v
   );
 }
 
-/** Checks Keycloak's answer against what this tab stored. `null` when the URL holds no answer. */
 export function readSsoAnswer(search: string, stored: string | null): SsoResult | null {
   const params = new URLSearchParams(search);
   const state = params.get('state');
@@ -50,7 +47,6 @@ export function readSsoAnswer(search: string, stored: string | null): SsoResult 
   return { code, codeVerifier: pending.codeVerifier, redirectUri: pending.redirectUri };
 }
 
-/** Reads Keycloak's answer once and removes it from the address bar. */
 export function takeSsoAnswer(): SsoResult | null {
   const { search, pathname, hash } = window.location;
   const params = new URLSearchParams(search);

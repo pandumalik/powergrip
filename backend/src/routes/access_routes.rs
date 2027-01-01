@@ -36,7 +36,6 @@ pub fn router() -> Router<AppState> {
         .route("/accesses/:id/cancel", patch(cancel_access))
 }
 
-/// Access levels only an Admin may approve.
 const ELEVATED_LEVELS: &[&str] = &["ADMIN", "ROOT_SUPERADMIN"];
 const OPEN_STATES: &[&str] = &["PENDING", "ENDORSED"];
 const DEFAULT_DURATION_HOURS: i64 = 4;
@@ -84,7 +83,6 @@ fn not_found(id: Uuid) -> AppError {
     AppError::NotFound(format!("Access grant {id} not found"))
 }
 
-/// The fields of a grant needed to validate a state transition, read under a row lock.
 #[derive(sqlx::FromRow)]
 struct LockedGrant {
     status: String,
@@ -151,7 +149,6 @@ fn require_state(status: &str, allowed: &[&str], action: &str) -> Result<(), App
     }
 }
 
-/// Records a decision about a grant, commits it and returns the grant.
 async fn finish(
     pool: &PgPool,
     mut tx: Transaction<'_, Postgres>,
@@ -224,7 +221,6 @@ fn compute_approved_valid_until(
     Some(now + Duration::hours(hours))
 }
 
-/// The end date after an edit, which has to fit the grant type.
 fn edited_valid_until(
     now: DateTime<Utc>,
     grant: &LockedGrant,
@@ -237,13 +233,11 @@ fn edited_valid_until(
                 "A permanent grant has no validUntil.".to_string(),
             ));
         }
-        // Without this, a grant that was made permanent would still expire.
         let made_permanent = dto.grant_type.is_some();
         return Ok(grant.valid_until.filter(|_| !made_permanent));
     }
     let until = dto.valid_until.or(grant.valid_until);
     if until.is_none() && grant.status == "ACTIVE" {
-        // An active temporary grant without an end would never expire.
         return Ok(compute_approved_valid_until(
             now,
             grant_type,
@@ -269,7 +263,6 @@ async fn list_accesses(
     State(pool): State<PgPool>,
     user: CurrentUser,
 ) -> Result<impl IntoResponse, AppError> {
-    // Employees only ever see their own requests and grants.
     let own_only = !user.is_privileged();
     let rows = sqlx::query_as::<_, AccessGrant>(&format!(
         "{GRANT_SELECT} WHERE ($1 = false OR ag.employee_id = $2) ORDER BY ag.created_at DESC"
@@ -424,8 +417,6 @@ async fn update_access_grant(
     let effective_until = edited_valid_until(Utc::now(), &grant, &dto)?;
     validate_valid_window(effective_from, effective_until)?;
 
-    // Status is intentionally not editable here; it only changes through the
-    // approve / reject / revoke / cancel workflow so every transition is audited.
     let query = r#"
         UPDATE access_grants SET
             access_level = COALESCE($2::access_level_enum, access_level),
@@ -435,7 +426,6 @@ async fn update_access_grant(
             valid_until = $6,
             review_notes = CASE WHEN $10 THEN $7 ELSE review_notes END,
             revocation_reason = COALESCE($8, revocation_reason),
-            -- Merged: approval reads the requested duration from it.
             metadata = COALESCE(metadata, '{}'::jsonb) || COALESCE($9, '{}'::jsonb),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
@@ -610,7 +600,6 @@ async fn cancel_access(
     close_grant(&pool, &user, id, "cancel", &reason).await
 }
 
-/// Ends an active grant ("revoke") or an open request ("cancel"). People may close their own.
 async fn close_grant(
     pool: &PgPool,
     user: &CurrentUser,
@@ -668,7 +657,6 @@ async fn delete_access_grant(
 
     let mut tx = pool.begin().await?;
     let grant = lock_grant(&mut tx, id).await?;
-    // Deleting the grant only clears `grant_id` in the audit log, so the ID is kept here too.
     audit(
         &mut tx,
         id,
@@ -692,7 +680,6 @@ async fn list_audit_logs(
     State(pool): State<PgPool>,
     user: CurrentUser,
 ) -> Result<impl IntoResponse, AppError> {
-    // Employees see only the audit entries about their own grants.
     let own_only = !user.is_privileged();
     let rows = sqlx::query_as::<_, AccessAuditLog>(
         r#"
@@ -713,9 +700,6 @@ async fn list_audit_logs(
     Ok(Json(rows))
 }
 
-/// Revokes every ACTIVE grant and cancels every open request of an employee, inside the
-/// caller's transaction. Used by offboarding.
-/// `actor` is `None` when the system does it (Keycloak sync).
 pub async fn close_all_grants_for_employee(
     tx: &mut Transaction<'_, Postgres>,
     employee_id: Uuid,
@@ -784,20 +768,16 @@ mod tests {
         let employee = user_with_role(Role::Employee);
         let requester = Uuid::new_v4();
 
-        // Self-approval blocked for everyone, including Admin
         assert!(validate_approval(&admin, admin.id, "READ_ONLY").is_err());
         assert!(validate_approval(&manager, manager.id, "READ_ONLY").is_err());
 
-        // Employee cannot approve anyone
         assert!(validate_approval(&employee, requester, "READ_ONLY").is_err());
 
-        // Manager can approve standard levels, but not elevated levels
         assert!(validate_approval(&manager, requester, "READ_ONLY").is_ok());
         assert!(validate_approval(&manager, requester, "READ_WRITE").is_ok());
         assert!(validate_approval(&manager, requester, "ADMIN").is_err());
         assert!(validate_approval(&manager, requester, "ROOT_SUPERADMIN").is_err());
 
-        // Admin can approve elevated levels for other employees
         assert!(validate_approval(&admin, requester, "ADMIN").is_ok());
         assert!(validate_approval(&admin, requester, "ROOT_SUPERADMIN").is_ok());
     }
@@ -817,7 +797,6 @@ mod tests {
             ),
             Some(now + Duration::hours(12))
         );
-        // Invalid/negative falls back to default 4h
         assert_eq!(
             compute_approved_valid_until(
                 now,
@@ -826,7 +805,6 @@ mod tests {
             ),
             Some(now + Duration::hours(DEFAULT_DURATION_HOURS))
         );
-        // Excessive duration is clamped to MAX_DURATION_HOURS
         assert_eq!(
             compute_approved_valid_until(
                 now,

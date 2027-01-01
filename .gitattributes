@@ -1,2 +1,2 @@
-# sqlx compares the exact bytes of applied migrations, so Windows must not turn these into CRLF.
 backend/migrations/*.sql text eol=lf
+additional/*.sh text eol=lf

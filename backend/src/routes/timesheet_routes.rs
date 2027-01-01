@@ -81,7 +81,6 @@ async fn list_entries(
     user: CurrentUser,
     Query(mut filter): Query<TimesheetFilter>,
 ) -> Result<Json<Vec<TimesheetEntry>>, AppError> {
-    // Non-privileged employees only see their own timesheet entries unless admin/manager.
     if !user.is_privileged() {
         filter.employee_id = Some(user.id);
     }
@@ -140,7 +139,6 @@ async fn list_profiles(
     Ok(Json(profiles))
 }
 
-/// Turns the reminders off for someone. Only they can turn them on again, from Settings.
 async fn disconnect_profile(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -174,7 +172,6 @@ async fn export_excel(
         (None, Some(to)) => format!("until_{to}"),
         (None, None) => state.config.timebot_today().to_string(),
     };
-    // Who did not submit only makes sense for a single day.
     let missing = match filter.from_date {
         Some(day) if filter.to_date == Some(day) && user.is_privileged() => {
             timebot::missing_profiles_for_date(&state.pool, day).await?

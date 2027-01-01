@@ -21,17 +21,12 @@ export interface ModalProps {
   icon?: React.ElementType;
   size?: ModalSize;
   footer?: React.ReactNode;
-  /** Prevent closing via Escape / backdrop while a request is in flight. */
   busy?: boolean;
   children: React.ReactNode;
 }
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-/**
- * Dialog: bottom sheet on phones, centered panel from `sm` up. Traps focus,
- * closes on Escape and backdrop click, restores focus to the opener.
- */
 export const Modal: React.FC<ModalProps> = ({ open, onClose, title, description, icon: Icon, size = 'md', footer, busy, children }) => {
   const titleId = useId();
   const descId = useId();

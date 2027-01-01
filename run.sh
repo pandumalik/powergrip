@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# PowerGrip — Instant Run Script (includes TimeBot / Timesheets)
-#
-# Usage:
-#   ./run.sh              Start local dev stack (Postgres + Keycloak in Docker,
-#                         Rust backend on :4000, Vite frontend on :5173)
-#   ./run.sh --docker     Start full containerized stack via Docker Compose (:3000)
-#   ./run.sh --stop       Stop all local processes and Docker containers
-#   ./run.sh --status     Show status of local services and Docker containers
-#   ./run.sh --logs       Tail backend & frontend logs
-#
-# Works in Git Bash (Windows), WSL, Linux, and macOS.
 
 set -euo pipefail
 
@@ -17,7 +6,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE=(docker compose -f "$ROOT/additional/docker-compose.yml")
 
 usage() {
-  sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  cat <<'EOF'
+
+Usage:
+  ./run.sh              Start local dev stack (Postgres + Keycloak in Docker,
+                        Rust backend on :4000, Vite frontend on :5173)
+  ./run.sh --docker     Start full containerized stack via Docker Compose (:3000)
+  ./run.sh --stop       Stop all local processes and Docker containers
+  ./run.sh --status     Show status of local services and Docker containers
+  ./run.sh --logs       Tail backend & frontend logs
+
+Works in Git Bash (Windows), WSL, Linux, and macOS.
+EOF
 }
 
 check_timebot_status() {

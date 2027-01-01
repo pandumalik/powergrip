@@ -2,7 +2,6 @@ import type { Preferences } from '../utils/preferences';
 
 export type UserRole = 'Admin' | 'Manager' | 'Employee';
 
-/** Authenticated principal as returned by /auth/login, /auth/google and /auth/me. */
 export interface AuthUser {
   id: string;
   name: string;
@@ -15,7 +14,6 @@ export interface AuthUser {
   jobTitle: string;
   avatar: string;
   hierarchyPath: string | null;
-  /** Fields that come from Keycloak and cannot be edited here. */
   directoryFields: string[];
   authProvider: 'keycloak' | 'google';
   preferences: Preferences;
@@ -26,10 +24,6 @@ export interface AuthResponse {
   user: AuthUser;
 }
 
-/**
- * Payload for PUT update endpoints: an omitted key means "unchanged",
- * an explicit `null` means "clear this field".
- */
 export type UpdatePayload<T> = { [K in keyof T]?: T[K] | null };
 
 export type ClientStatus = 'ACTIVE' | 'INACTIVE' | 'PROSPECT' | 'SUSPENDED';
@@ -148,7 +142,6 @@ export interface Employee {
   joinDate: string;
   exitDate?: string;
   metadata?: Record<string, any>;
-  /** Fields that come from Keycloak and cannot be edited here. */
   directoryFields: string[];
   department?: Department;
   manager?: Employee;
@@ -242,7 +235,7 @@ export interface CloudCredential {
     importedAt?: string;
     [key: string]: any;
   };
-  autoScanInterval: string; // '15m' | '30m' | '1h' | '6h' | '12h' | '24h' | 'OFF'
+  autoScanInterval: string;
   isActive: boolean;
   lastScannedAt?: string;
   scanStatus: 'IDLE' | 'SCANNING' | 'SUCCESS' | 'FAILED';
@@ -292,7 +285,6 @@ export interface ReScanSummaryResult {
     changeType: string;
     changeSummary: string;
   }>;
-  /** Non-fatal scan notes, e.g. "Cloud SQL API not enabled for project X". */
   warnings?: string[];
 }
 

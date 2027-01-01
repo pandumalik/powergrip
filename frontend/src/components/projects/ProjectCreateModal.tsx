@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FolderGit2 } from 'lucide-react';
-import { Alert, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
+import { Alert, Button, Field, DateInput, Input, Modal, Select, Textarea } from '@/components/ui';
 import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
 import type { Project, ProjectType } from '@/types';
@@ -177,9 +177,8 @@ export const ProjectCreateModal: React.FC<ProjectCreateModalProps> = ({ onClose,
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Start date" required>
             {({ id }) => (
-              <Input
+              <DateInput
                 id={id}
-                type="date"
                 required
                 value={startDate}
                 onChange={(e) => {
@@ -191,9 +190,8 @@ export const ProjectCreateModal: React.FC<ProjectCreateModalProps> = ({ onClose,
           </Field>
           <Field label="Target end date" hint="Optional" error={dateError || undefined}>
             {({ id, describedBy, invalid }) => (
-              <Input
+              <DateInput
                 id={id}
-                type="date"
                 min={startDate}
                 aria-describedby={describedBy}
                 aria-invalid={invalid}

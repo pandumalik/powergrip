@@ -22,7 +22,6 @@ pub enum Role {
 }
 
 impl Role {
-    /// Exact, case-insensitive match; anything unrecognised is the least-privileged role.
     pub fn parse(raw: Option<&str>) -> Role {
         match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
             Some("admin") => Role::Admin,
@@ -40,7 +39,6 @@ impl Role {
     }
 }
 
-/// The authenticated caller, loaded fresh from the database on every request.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
     pub id: Uuid,
@@ -138,7 +136,6 @@ pub fn verify_token(token: &str, secret: &str) -> Result<(Uuid, String), AppErro
     Ok((employee_id, data.claims.prov))
 }
 
-/// Statuses whose holders may still sign in and use the API.
 pub const ACTIVE_STATUSES: &[&str] = &["ACTIVE", "PROBATION", "ON_LEAVE"];
 
 pub fn is_active_employment_status(status: &str) -> bool {
@@ -193,8 +190,6 @@ pub async fn load_user(
     })
 }
 
-/// Middleware for every protected route: validates the bearer token and stores the
-/// caller in request extensions for the `CurrentUser` extractor.
 pub async fn require_auth(
     State(state): State<AppState>,
     mut req: Request,
@@ -285,7 +280,6 @@ mod tests {
 
         assert!(verify_token(&token, "different_secret_of_at_least_32_bytes!!").is_err());
 
-        // Expired token must fail (beyond leeway)
         let expired = issue_token_with_secret(secret, -1, emp_id, "keycloak").unwrap();
         assert!(verify_token(&expired, secret).is_err());
     }

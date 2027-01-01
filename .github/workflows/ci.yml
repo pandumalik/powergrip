@@ -83,10 +83,11 @@ jobs:
       - name: Validate Keycloak realm JSON
         run: python3 -m json.tool additional/keycloak/realm-powergrip.json > /dev/null
 
-      - name: Validate dev.sh syntax and shellcheck
+      - name: Validate shell scripts (syntax and shellcheck)
         run: |
           bash -n dev.sh
-          shellcheck -S warning dev.sh
+          bash -n additional/create-company-db.sh
+          shellcheck -S warning dev.sh additional/create-company-db.sh
 
       - name: Validate Docker Compose (dev config)
         env:
@@ -153,7 +154,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Scan Dockerfiles & Compose for misconfigurations (Trivy)
-        # Pinned by commit: this action's tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23).
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config

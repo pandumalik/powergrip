@@ -4,14 +4,12 @@ import { cn } from './cn';
 export interface StatCardProps {
   label: string;
   value: React.ReactNode;
-  /** One short factual line derived from real data. Never invented figures. */
   detail?: React.ReactNode;
   icon?: React.ElementType;
   onClick?: () => void;
   className?: string;
 }
 
-/** Metric tile. Rendered as a button when clickable so it is keyboard reachable. */
 export const StatCard: React.FC<StatCardProps> = ({ label, value, detail, icon: Icon, onClick, className }) => {
   const body = (
     <>

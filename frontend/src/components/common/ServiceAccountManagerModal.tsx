@@ -33,7 +33,6 @@ interface ServiceAccountManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdated: () => void;
-  /** Opens the cloud import, where new assets get their client. */
   onImport: () => void;
 }
 
@@ -44,7 +43,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   onImport,
 }) => {
   const { permissions } = useAuth();
-  // Credential deletion is Admin-only on the server.
   const canDeleteCredential = permissions.role === 'Admin';
   const clients = useOnDemand('clients', api.getClients, isOpen);
   const [credentials, setCredentials] = useState<CloudCredential[]>([]);
@@ -388,7 +386,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
 
   const activeScannersCount = credentials.filter((c) => c.isActive && c.autoScanInterval !== 'OFF').length;
 
-
   const gcpQuery = gcpSearchQuery.toLowerCase();
   const visibleGcpProjects = gcpProjects.filter(
     (p) => p.projectId.toLowerCase().includes(gcpQuery) || p.name.toLowerCase().includes(gcpQuery),
@@ -608,7 +605,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
               </Field>
               <Field label="Re-scan interval">
                 {({ id }) => (
-                  <Select id={id} value={defaultInterval} onChange={(e) => setDefaultInterval(e.target.value)}>
+                  <Select keepOrder id={id} value={defaultInterval} onChange={(e) => setDefaultInterval(e.target.value)}>
                     {SCAN_INTERVALS.map((i) => (
                       <option key={i.value} value={i.value}>
                         {i.value === '1h' ? `${i.label} (recommended)` : i.label}

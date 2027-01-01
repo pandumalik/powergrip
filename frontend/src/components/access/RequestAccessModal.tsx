@@ -21,7 +21,6 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
   onSubmitted,
 }) => {
   const isEmployee = permissions.role === 'Employee';
-  // The requester defaults to the signed-in user (currentUser.id is the employee id).
   const [employeeId, setEmployeeId] = useState(currentUser?.id || '');
   const employees = useOnDemand('employees', api.getEmployees, !isEmployee);
   const inventories = useOnDemand('inventories', api.getInventories);
@@ -44,7 +43,6 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
     setRequestError(null);
     try {
       await api.requestAccess({
-        // Employees may only request for themselves: let the backend default to the caller.
         employeeId: isEmployee ? undefined : employeeId || undefined,
         inventoryId,
         accessLevel,
@@ -163,7 +161,7 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
 
           <Field label="Duration">
             {({ id }) => (
-              <Select id={id} value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))}>
+              <Select keepOrder id={id} value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))}>
                 <option value={1}>1 hour</option>
                 <option value={2}>2 hours</option>
                 <option value={4}>4 hours (standard)</option>

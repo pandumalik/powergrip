@@ -1,31 +1,24 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Layers } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { cn } from '@/components/ui';
 import { brandPalette } from '@/utils/palette';
 
-/** Long enough for the brand color to fill the screen and the logo to be seen when the data arrives at once. */
 const MIN_MS = 850;
-/** The slide up in index.css (620ms) plus a frame or two. */
 const LIFT_MS = 650;
-/** A slow server must not lock the user out: after this the page shows with its own loading message. */
 const MAX_MS = 10_000;
 
-/** The rocket of the 3D illustration takes this long to leave the screen. Only then does the color fill it. */
 const LIFTOFF_MS = 1000;
 
-/** Sign-out: the color comes down over the app (420ms), then shrinks into the band of the sign-in page (520ms). */
 export const COVER_MS = 440;
 export const UNCOVER_MS = 560;
 
-/** How the sign-in page looked when it was submitted: the account's own color applies right after. */
 export interface LoginLook {
   theme: string;
   brandCss: string;
   scrollY: number;
-  /** Lower edge of the brand band on screen: the color grows from there. */
   bandBottom: number;
-  /** Time for the rocket to fly off first; 0 where the illustration does not move. */
   liftoffMs: number;
 }
 
@@ -40,7 +33,6 @@ export const captureLoginLook = (): LoginLook => ({
   liftoffMs: document.querySelector('[data-login-band] canvas') ? LIFTOFF_MS : 0,
 });
 
-/** Logo and name in the middle of the screen. Screen width: it must not move when a scrollbar appears or goes. */
 const BrandMark: React.FC<{ className?: string; children?: React.ReactNode }> = ({ className, children }) => {
   const { sharedConfig } = useTenantConfig();
   return (
@@ -50,15 +42,15 @@ const BrandMark: React.FC<{ className?: string; children?: React.ReactNode }> = 
         className,
       )}
     >
-      <Layers className="w-12 h-12" aria-hidden />
+      <BrandLogo logo={sharedConfig.branding.logo} className="w-12 h-12">
+        <Layers className="w-12 h-12" aria-hidden />
+      </BrandLogo>
       <p className="max-w-full truncate text-xl font-semibold">{sharedConfig.appName}</p>
-      {/* The space is kept without a bar, so the logo stays put. */}
       <div className="relative w-28 h-[3px] mt-1 rounded-full overflow-hidden">{children}</div>
     </div>
   );
 };
 
-/** Covers the app during sign-out, in the color the sign-in page is about to have instead of the user's own. */
 export const SignOutCurtain: React.FC = () => {
   const { primary, onPrimary } = brandPalette(useTenantConfig().sharedConfig.branding.primaryColor);
   return (
@@ -73,10 +65,8 @@ export const SignOutCurtain: React.FC = () => {
 };
 
 interface LoginLayerProps {
-  /** Set once signed in: the brand color fills the layer, then it slides up when the page has its data. */
   leaving: LoginLook | null;
   onDone: () => void;
-  /** Right after sign-out: takes over from SignOutCurtain and uncovers the sign-in page. */
   entering: boolean;
   children: React.ReactNode;
 }
@@ -85,7 +75,6 @@ export const LoginLayer: React.FC<LoginLayerProps> = ({ leaving, onDone, enterin
   const ref = useRef<HTMLDivElement>(null);
   const [isLifting, setIsLifting] = useState(false);
 
-  // The app may have been scrolled further down than the sign-in page starts.
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, []);
@@ -142,7 +131,6 @@ export const LoginLayer: React.FC<LoginLayerProps> = ({ leaving, onDone, enterin
         entering && 'login-entering relative isolate',
       )}
     >
-      {/* Same color and lower edge as the band, so the form can fade while the color grows or shrinks. */}
       {(leaving || entering) && <div className="login-wash fixed inset-0 bg-primary" />}
       <div className={cn((leaving || entering) && 'login-form relative')}>
         <div style={leaving ? { marginTop: -leaving.scrollY } : undefined}>{children}</div>

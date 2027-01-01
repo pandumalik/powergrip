@@ -2,17 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/*
- * Design tokens.
- *
- * Primitive values live only here. Components use the semantic Tailwind colors
- * mapped in tailwind.config.js (canvas, surface, line, fg, success, ...), never raw
- * hex or slate-* classes, so both themes come from the same markup.
- * Values are RGB channels so Tailwind opacity modifiers work (bg-danger/10).
- *
- * The brand colors are derived at runtime from the tenant's primary color
- * (utils/palette.ts); the defaults below are the PowerGrip green.
- */
 @layer base {
   :root {
     --color-brand-500: 34 197 94;
@@ -25,7 +14,6 @@
     --glass-alpha: 0.72;
   }
 
-  /* .light too, so one element can keep this theme inside a dark page (LoginLayer). */
   :root,
   .light {
     --canvas: 249 246 238;
@@ -46,7 +34,6 @@
     --ring: var(--brand-text-on-light);
     --overlay: 28 25 23;
 
-    /* Frosted glass + the colored mesh behind it (brand color plus its two neighbors) */
     --glass-fill: 255 255 255;
     --glass-line: rgb(255 255 255 / 0.5);
     --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.08);
@@ -93,7 +80,6 @@
     overflow-x: hidden;
   }
 
-  /* Fixed backdrop: glass is invisible over a flat color. */
   body::before,
   .login-leaving::before {
     content: '';
@@ -107,7 +93,6 @@
       radial-gradient(50rem 40rem at 45% 100%, rgb(var(--brand-accent) / var(--mesh-side)), transparent 70%);
   }
 
-  /* Visible keyboard focus everywhere; mouse clicks don't show it. */
   :focus-visible {
     outline: 2px solid rgb(var(--ring));
     outline-offset: 2px;
@@ -143,7 +128,6 @@
 }
 
 @layer components {
-  /* Horizontal strips (tabs, chips) scroll without a visible bar. */
   .scroll-strip {
     overflow-x: auto;
     overflow-y: hidden;
@@ -153,7 +137,6 @@
     display: none;
   }
 
-  /* Frosted pane: fill + blur + hairline + soft shadow. Top-level surfaces only. */
   .glass {
     background-color: rgb(var(--glass-fill) / var(--glass-alpha));
     -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -162,16 +145,11 @@
     box-shadow: var(--glass-shadow);
   }
 
-  /* Brand tint for a selected pane, painted over the glass fill. */
   .glass-selected {
     background-image: linear-gradient(rgb(var(--color-brand-500) / 0.1), rgb(var(--color-brand-500) / 0.1));
   }
 }
 
-/*
- * Motion: opacity and transform only, and nothing stays applied afterwards.
- * Page sections rise in when a page opens; panes that appear later (loaded data) fade in.
- */
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -190,15 +168,10 @@
 :where(#main-content > *) > * {
   animation: rise-in 280ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
-/* Quick loads finish before the spinner would show. */
 .fade-in-late {
   animation: fade-in 200ms 250ms backwards;
 }
 
-/*
- * Successful sign-in: the form fades, the brand color grows from the band to the whole screen and shows
- * the logo until the first page has its data, then everything slides up. Opacity, transform and clip only.
- */
 .login-leaving {
   position: fixed;
   inset: 0;
@@ -262,7 +235,6 @@ body:has(.login-lifting) #main-content {
   animation: login-app-rise 620ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Sign-out: the same in reverse. Timings match COVER_MS and UNCOVER_MS in LoginLayer.tsx. */
 @keyframes sign-out-cover {
   from {
     transform: translateY(-100%);
@@ -301,13 +273,11 @@ body:has(.login-lifting) #main-content {
   }
 }
 
-/* Browsers break nested blur, so an inner pane keeps only its fill. */
 .glass .glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-/* Slight blur of the page behind the floating bottom navigation, fading out upwards. */
 .bottom-nav-blur {
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
@@ -315,7 +285,6 @@ body:has(.login-lifting) #main-content {
   mask-image: linear-gradient(to top, black 60%, transparent);
 }
 
-/* On phones the selection bar takes the place of the bottom navigation. */
 @media (max-width: 767px) {
   body:has([data-bulk-bar]) [data-bottom-nav] {
     display: none;
@@ -334,4 +303,29 @@ body:has(.login-lifting) #main-content {
   :root {
     --glass-alpha: 0.95;
   }
+}
+
+.popup-pane {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  flex-direction: column;
+  border: 1px solid var(--glass-line);
+  border-radius: 12px;
+  background: rgb(var(--glass-fill) / max(var(--glass-alpha), 0.9));
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 0 0 1px rgb(var(--line)), var(--glass-shadow);
+  color: rgb(var(--fg));
+}
+.popup-pane:popover-open {
+  display: flex;
+}
+.popup-pane [role='listbox'] {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-strong)) transparent;
+}
+.date-input::-webkit-calendar-picker-indicator {
+  display: none;
 }

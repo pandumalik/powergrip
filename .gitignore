@@ -1,9 +1,7 @@
-# Dependencies
 node_modules/
 .pnp
 .pnp.js
 
-# Rust & Cargo Build Outputs
 target/
 **/target/
 Cargo.lock.lock
@@ -17,7 +15,6 @@ Cargo.lock.lock
 *.rlib
 *.rmeta
 
-# Build Outputs & Bundles
 dist/
 build/
 out/
@@ -25,7 +22,6 @@ out/
 .next/
 *.tsbuildinfo
 
-# Environment & Local Secrets
 .env
 .env.*
 !.env.example
@@ -41,7 +37,6 @@ out/
 *-credentials.json
 gcloud-*.json
 
-# Docker Local Volumes & Data Mounts
 postgres_data/
 vault_data/
 redis_data/
@@ -49,7 +44,6 @@ minio_data/
 nats_data/
 *.rdb
 
-# Logs & Diagnostics
 logs/
 *.log
 npm-debug.log*
@@ -58,7 +52,6 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# IDE & Editor Directories
 .idea/
 .vscode/
 *.suo
@@ -67,7 +60,6 @@ lerna-debug.log*
 *.sln
 *.sw?
 
-# OS Generated Files
 .DS_Store
 .DS_Store?
 ._*
@@ -76,7 +68,6 @@ lerna-debug.log*
 ehthumbs.db
 Thumbs.db
 
-# Temporary & Cache Directories
 .cache/
 .parcel-cache/
 .eslintcache
@@ -84,14 +75,10 @@ Thumbs.db
 *.tmp
 *.temp
 
-# Local stack runner state (./dev.sh)
 .run/
 
-# Daily timesheet exports (real names and client work)
 backend/exports/
 
-# Local design tool, not part of the app
 ui-ux-pro-max-skill/
 
-# Personal prompts and notes
 /prompt/

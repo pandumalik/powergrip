@@ -12,7 +12,8 @@ export interface TenantConfig {
     name: string;
   };
   branding: {
-    primaryColor: string; // e.g. '#22c55e'; every other brand color is derived from it
+    primaryColor: string;
+    logo: string;
   };
 }
 
@@ -25,20 +26,17 @@ export const defaultTenantConfig: TenantConfig = {
   },
   branding: {
     primaryColor: '#22c55e',
+    logo: '',
   },
 };
 
 interface TenantConfigContextType {
-  /** What this user sees: the shared configuration with their own brand color, if they picked one. */
   config: TenantConfig;
-  /** The configuration everyone shares. Only Admins can change it. */
   sharedConfig: TenantConfig;
-  /** Lays the given values over the shared configuration and saves it for everyone. Throws when refused. */
   saveSharedConfig: (changes: unknown) => Promise<void>;
-  /** This installation's details before an Admin changed anything. */
   defaultConfig: TenantConfig;
+  companyUrl: string;
   hasOwnColor: boolean;
-  /** Saves the color to the user's account; `null` goes back to the shared one. */
   setOwnColor: (primaryColor: string | null) => void;
 }
 
@@ -49,10 +47,9 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [fileConfig, setFileConfig] = useState<unknown>(null);
   const [savedConfig, setSavedConfig] = useState<unknown>(null);
 
-  // Built-in defaults, then this installation's /app.config.json, then what an Admin saved.
   const defaultConfig = useMemo(() => applyOverrides(defaultTenantConfig, fileConfig), [fileConfig]);
+  const { companyUrl } = applyOverrides({ companyUrl: '' }, fileConfig);
   const sharedConfig = useMemo(() => applyOverrides(defaultConfig, savedConfig), [defaultConfig, savedConfig]);
-  // Of the user's own settings only the color counts: accounts may still hold company details from when those were personal.
   const ownBranding = preferences.config?.branding;
   const config = useMemo(
     () => ({ ...sharedConfig, branding: applyOverrides(sharedConfig.branding, ownBranding) }),
@@ -64,16 +61,11 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     fetch('/app.config.json', { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then(setFileConfig)
-      .catch(() => {
-        // Use default configuration
-      });
-    api.getTenantConfig(controller.signal).then(setSavedConfig, () => {
-      // Use the file and the defaults
-    });
+      .catch(() => {});
+    api.getTenantConfig(controller.signal).then(setSavedConfig, () => {});
     return () => controller.abort();
   }, []);
 
-  // Inject dynamic CSS variables for brand colors into document root, before paint
   useLayoutEffect(() => {
     const root = document.documentElement;
     const palette = brandPalette(config.branding.primaryColor);
@@ -100,8 +92,8 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const value = useMemo(
-    () => ({ config, sharedConfig, saveSharedConfig, defaultConfig, hasOwnColor: !!ownBranding, setOwnColor }),
-    [config, sharedConfig, saveSharedConfig, defaultConfig, ownBranding, setOwnColor],
+    () => ({ config, sharedConfig, saveSharedConfig, defaultConfig, companyUrl, hasOwnColor: !!ownBranding, setOwnColor }),
+    [config, sharedConfig, saveSharedConfig, defaultConfig, companyUrl, ownBranding, setOwnColor],
   );
 
   return <TenantConfigContext.Provider value={value}>{children}</TenantConfigContext.Provider>;

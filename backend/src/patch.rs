@@ -1,10 +1,5 @@
 use serde::{Deserialize, Deserializer};
 
-/// A field in a partial update that distinguishes "omitted" from an explicit `null`.
-///
-/// Use with `#[serde(default)]`: an omitted key leaves the column unchanged, `null`
-/// clears it, and a value sets it. In SQL bind `is_set()` and `value()` as
-/// `col = CASE WHEN $n THEN $m ELSE col END`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Patch<T> {
     #[default]

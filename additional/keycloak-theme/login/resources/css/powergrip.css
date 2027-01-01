@@ -1,8 +1,3 @@
-/*
- * Copies the PowerGrip sign-in page (frontend/src/pages/LoginPage.tsx, tokens from frontend/src/index.css)
- * onto Keycloak's PatternFly markup. Brand colors are the "Enterprise blue" preset (#2563eb),
- * derived with frontend/src/utils/palette.ts. To change the color, replace the six brand values.
- */
 @import url('https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&display=swap');
 
 html.login-pf {
@@ -83,7 +78,6 @@ html.login-pf.pf-v5-theme-dark {
   outline-offset: 2px;
 }
 
-/* Page: brand band with the card over its lower edge */
 .login-pf .pf-v5-c-login {
   --pf-v5-c-login__main-footer--PaddingBottom: 0;
   display: block;
@@ -110,7 +104,7 @@ html.login-pf.pf-v5-theme-dark {
   max-width: 28rem;
   height: 100%;
   margin: 0 auto;
-  color: rgb(var(--on-brand)) !important; /* the parent theme uses !important here */
+  color: rgb(var(--on-brand)) !important;
   font-size: 0.875rem;
   line-height: 1.5;
   letter-spacing: normal;
@@ -129,7 +123,6 @@ html.login-pf.pf-v5-theme-dark {
   width: 1.5rem;
   height: 1.5rem;
   background: currentColor;
-  /* lucide "layers", the icon on the PowerGrip page */
   --layers: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z'/%3E%3Cpath d='M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12'/%3E%3Cpath d='M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'/%3E%3C/svg%3E");
   -webkit-mask: var(--layers) center / contain no-repeat;
   mask: var(--layers) center / contain no-repeat;
@@ -157,7 +150,6 @@ html.login-pf.pf-v5-theme-dark {
   display: none;
 }
 
-/* Card */
 .login-pf .pf-v5-c-login__main {
   width: calc(100% - 2rem);
   max-width: 26rem;
@@ -178,7 +170,6 @@ html.login-pf.pf-v5-theme-dark {
   padding: 0;
   border: 0;
 }
-/* "PowerGrip account" on phones, "Welcome to PowerGrip" on desktop */
 .login-pf .pf-v5-c-login__main-header::before {
   content: 'PowerGrip';
   color: rgb(var(--brand-text));
@@ -209,12 +200,11 @@ html.login-pf.pf-v5-theme-dark {
   padding: 0;
 }
 
-/* Fields */
 .login-pf .pf-v5-c-form {
   --pf-v5-c-form--GridGap: 1.25rem;
 }
 .login-pf .pf-v5-c-form__group:not(:has(*)) {
-  display: none; /* empty row Keycloak leaves when "remember me" is off */
+  display: none;
 }
 .login-pf .pf-v5-c-form__group-label,
 .login-pf .pf-v5-c-form__label {
@@ -272,7 +262,6 @@ html.login-pf.pf-v5-theme-dark {
 .login-pf .pf-v5-c-check__label {
   font-size: 0.875rem;
 }
-/* The button (show password, restart sign-in) sits inside the field */
 .login-pf .pf-v5-c-input-group {
   position: relative;
 }
@@ -322,7 +311,6 @@ html.login-pf.pf-v5-theme-dark {
   color: rgb(var(--danger));
 }
 
-/* Buttons */
 .login-pf .pf-v5-c-form__actions {
   gap: 0.75rem;
   margin: 0;
@@ -362,7 +350,6 @@ html.login-pf.pf-v5-theme-dark {
   background: rgb(var(--surface-3));
 }
 
-/* Messages */
 .login-pf .pf-v5-c-alert {
   --tone: var(--info);
   align-items: start;
@@ -381,7 +368,6 @@ html.login-pf.pf-v5-theme-dark {
 .login-pf .pf-v5-c-alert.pf-m-danger {
   --tone: var(--danger);
 }
-/* Keycloak leaves this empty */
 .login-pf .pf-v5-c-alert__icon {
   display: none;
 }
@@ -437,7 +423,6 @@ html.login-pf.pf-v5-theme-dark {
     max-width: none;
     margin: 4rem 3.5rem 4rem 0;
     padding: 2.5rem;
-    /* Extra fill: more of the band lies behind the card here, and small text needs the contrast. */
     background-image: linear-gradient(rgb(var(--glass-fill) / 0.6), rgb(var(--glass-fill) / 0.6));
   }
   .login-pf .pf-v5-c-login__main-header {
