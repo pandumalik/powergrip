@@ -4,10 +4,8 @@ import { deleteMany, enc, toDeleteResult } from './_helpers';
 import type { BulkDeleteResult, DeleteResult } from './types';
 
 export interface RequestAccessInput {
-  /** Real inventory id or asset tag (404 otherwise). */
   inventoryId: string;
   projectId?: string;
-  /** Defaults to the caller server-side. Employees may only request for themselves (403). */
   employeeId?: string;
   accessLevel: AccessLevel;
   grantType?: AccessGrantType;
@@ -15,14 +13,12 @@ export interface RequestAccessInput {
   justification: string;
 }
 
-/** Fields editable through PUT /accesses/:id (Admin only). Status changes go through approve/reject/revoke/cancel. */
 export type AccessGrantUpdate = Omit<
   UpdatePayload<AccessGrant>,
   'status' | 'id' | 'employee' | 'inventory' | 'project' | 'createdAt' | 'updatedAt'
 >;
 
 export const accessApi = {
-  /** Employees receive only their own grants. */
   getAccessGrants(signal?: AbortSignal): Promise<AccessGrant[]> {
     return request<AccessGrant[]>('/accesses', { signal });
   },
@@ -59,7 +55,6 @@ export const accessApi = {
     return request<AccessGrant>(`/accesses/${enc(grantId)}/cancel`, { method: 'PATCH', json: { reason } });
   },
 
-  /** Admin/Manager see all; Employees receive their own entries. */
   getAuditLogs(signal?: AbortSignal): Promise<AccessAuditLog[]> {
     return request<AccessAuditLog[]>('/accesses/audit-logs', { signal });
   },

@@ -2,10 +2,6 @@ import React from 'react';
 import type { Employee } from '@/types';
 import { Avatar, humanize } from '@/components/ui';
 
-/**
- * Employee avatar with an employment-status ring. The shared Avatar has no
- * info ring, so "on leave" is drawn with an info-colored ring here.
- */
 export const EmployeeAvatar: React.FC<{ employee: Employee; size?: 'sm' | 'md' | 'lg' }> = ({ employee, size = 'md' }) => {
   const status = employee.employmentStatus;
   const name = `${employee.firstName} ${employee.lastName}`;

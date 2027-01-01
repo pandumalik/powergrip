@@ -43,8 +43,6 @@ pub fn router() -> Router<AppState> {
         .route("/employees/:id/offboard", patch(offboard_employee))
 }
 
-/// Embedded `access_grants` are filtered by `($1 = false OR ag.employee_id = $2)` so
-/// non-privileged employees never see colleagues' privileged access grants.
 const EMPLOYEE_SELECT_SCOPED: &str = r#"
     SELECT
         e.id, e.user_id, e.department_id, e.manager_id, e.employee_number,
@@ -98,8 +96,6 @@ async fn fetch_employee_by_id(pool: &PgPool, id: Uuid) -> Result<Employee, AppEr
     fetch_employee_by_id_scoped(pool, id, None).await
 }
 
-/// Recomputes every employee's `hierarchy_path` from `manager_id`. Labels are the
-/// employee number with characters outside [A-Za-z0-9_] replaced by '_'.
 pub async fn rebuild_hierarchy(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
     sqlx::query(
         r#"
@@ -121,7 +117,6 @@ pub async fn rebuild_hierarchy(tx: &mut Transaction<'_, Postgres>) -> Result<(),
     Ok(())
 }
 
-/// Walks up `manager_id` from `employee_id` inside the active transaction to detect any cycle.
 async fn has_manager_cycle(
     tx: &mut Transaction<'_, Postgres>,
     employee_id: Uuid,
@@ -146,7 +141,6 @@ async fn has_manager_cycle(
     Ok(cycle)
 }
 
-/// Metadata must be an object, and a role in it exactly one of Admin / Manager / Employee.
 fn normalize_metadata(mut metadata: Value) -> Result<Value, AppError> {
     let fields = metadata
         .as_object_mut()
@@ -163,7 +157,6 @@ fn not_found(id: Uuid) -> AppError {
 
 #[derive(Deserialize)]
 struct ListQuery {
-    /// `true` lists only people who left; the default lists only current staff.
     #[serde(default)]
     archived: bool,
 }
@@ -310,7 +303,6 @@ async fn update_employee(
     }
 
     let mut tx = pool.begin().await?;
-    // Locking in ID order keeps two moves at the same time from blocking each other forever.
     let manager_id = dto.manager_id.as_ref().value().copied();
     let locked: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM employees WHERE id IN ($1, $2) ORDER BY id FOR UPDATE")
@@ -415,7 +407,6 @@ async fn offboard_employee(
         r#"
         UPDATE employees SET
             employment_status = 'TERMINATED'::employment_status_enum,
-            -- Someone who has not started yet leaves on their first day.
             exit_date = COALESCE($2, GREATEST(CURRENT_DATE, join_date)),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
@@ -442,7 +433,6 @@ async fn offboard_employee(
     Ok(Json(full))
 }
 
-/// Moves the employee and their access grants to `deleted_employees`, which the app never shows.
 async fn delete_employee(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -470,7 +460,6 @@ async fn delete_employee(
     }
 
     let mut tx = state.pool.begin().await?;
-    // The lock keeps new access requests out until the employee is gone.
     sqlx::query("SELECT id FROM employees WHERE id = $1 FOR UPDATE")
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -512,7 +501,6 @@ async fn delete_employee(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    // Direct reports now have no manager; recompute their paths.
     rebuild_hierarchy(&mut tx).await?;
     tx.commit().await?;
     tracing::info!("Deleted employee {} (archived)", id);
@@ -589,7 +577,6 @@ mod tests {
             json!({ "role": "Admin", "dept": "SRE" })
         );
         assert_eq!(clean(json!({ "role": "root" }))["role"], "Employee");
-        // Updates are merged, so adding a role here would take the current one away.
         assert_eq!(clean(json!({ "dept": "SRE" })), json!({ "dept": "SRE" }));
         assert!(normalize_metadata(json!("Admin")).is_err());
     }

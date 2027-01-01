@@ -12,7 +12,6 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 const MAX_TEXT_CHARS: usize = 100;
-/// The app sends at most 128x128 pixels, which stays below this even when nothing compresses.
 const MAX_LOGO_CHARS: usize = 100_000;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -34,12 +33,10 @@ struct Company {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Branding {
     primary_color: String,
-    /// PNG data URL, or empty. Missing in configurations saved before logos existed.
     #[serde(default)]
     logo: String,
 }
 
-/// Public: the sign-in page shows the name and colors too.
 pub fn public_router() -> Router<AppState> {
     Router::new().route("/tenant-config", get(get_config))
 }
@@ -75,7 +72,6 @@ fn validate(mut config: TenantConfig) -> Result<TenantConfig, AppError> {
     let is_png = logo
         .strip_prefix("data:image/png;base64,")
         .is_some_and(|data| {
-            // Every PNG starts with the same eight bytes.
             data.starts_with("iVBORw0KGgo")
                 && data
                     .bytes()
@@ -89,7 +85,6 @@ fn validate(mut config: TenantConfig) -> Result<TenantConfig, AppError> {
     Ok(config)
 }
 
-/// `null` until an Admin saves something.
 async fn get_config(State(pool): State<PgPool>) -> Result<Json<Option<Value>>, AppError> {
     let config = sqlx::query_scalar("SELECT config FROM tenant_config")
         .fetch_optional(&pool)
@@ -165,7 +160,6 @@ mod tests {
         ] {
             assert!(with_logo(bad).is_err());
         }
-        // Saved before logos existed
         let old = json!({"appName": "a", "tagline": "b", "company": {"name": "c"}, "branding": {"primaryColor": "#22c55e"}});
         assert!(serde_json::from_value::<TenantConfig>(old).is_ok());
     }

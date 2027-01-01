@@ -5,11 +5,9 @@ import type { KeycloakConfig, SsoResult } from '@/utils/sso';
 
 export interface AuthConfig {
   googleClientId: string | null;
-  /** `null` when single sign-on is not set up. */
   keycloak: KeycloakConfig | null;
 }
 
-/** `avatar`: a JPEG data URL, `null` to remove the picture, omitted to keep it. */
 export interface ProfileUpdate {
   firstName: string;
   lastName: string;
@@ -51,7 +49,6 @@ export const authApi = {
     return request<AuthUser>('/auth/me', { method: 'PATCH', json: profile });
   },
 
-  /** Saves only the given settings. `keepalive` lets it finish while the page closes. */
   savePreferences(changes: Preferences): Promise<Preferences> {
     return request<Preferences>('/auth/me/preferences', { method: 'PATCH', json: changes, keepalive: true });
   },

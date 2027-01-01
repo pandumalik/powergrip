@@ -1,9 +1,3 @@
-//! Imports people, departments and reporting lines from Keycloak (which may itself read LDAP/AD).
-//!
-//! Keycloak user attributes read: `manager` (LDAP DN, email or username), `jobTitle`,
-//! `department`, `employeeNumber`. All are optional: a missing or unusable value never stops the
-//! sync, it leaves that field editable in PowerGrip.
-
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -19,7 +13,6 @@ use crate::state::AppState;
 
 const PAGE_SIZE: usize = 200;
 const INTERVAL_MINUTES: i32 = 60;
-/// Any constant works; it only has to be the same in every backend instance.
 const LOCK_KEY: i64 = 0x5047_5359_4e43;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -37,7 +30,6 @@ struct KeycloakUser {
 }
 
 impl KeycloakUser {
-    /// First non-blank value, cut to what the database column holds.
     fn attr(&self, name: &str, max_chars: usize) -> Option<String> {
         clean(
             self.attributes.get(name)?.iter().map(String::as_str),
@@ -67,11 +59,8 @@ pub struct SyncReport {
     pub updated: usize,
     pub unchanged: usize,
     pub offboarded: usize,
-    /// People who have no manager in Keycloak nor in PowerGrip. Normal for the head of the company.
     pub no_manager: Vec<String>,
-    /// Records an Admin should look at. None of them stopped the sync.
     pub issues: Vec<String>,
-    /// Set when the whole run failed; nothing was changed then.
     pub error: Option<String>,
 }
 
@@ -93,7 +82,6 @@ struct Existing {
     status: String,
 }
 
-/// Compares DNs and addresses regardless of case and of spaces around separators.
 fn normalize_ref(raw: &str) -> String {
     raw.split(',')
         .map(|part| part.split('=').map(str::trim).collect::<Vec<_>>().join("="))
@@ -102,7 +90,6 @@ fn normalize_ref(raw: &str) -> String {
         .to_lowercase()
 }
 
-/// Everyone who sits on a reporting loop.
 fn on_a_loop(managers: &HashMap<Uuid, Option<Uuid>>) -> HashSet<Uuid> {
     let next = |id: &Uuid| managers.get(id).copied().flatten();
     let mut done: HashSet<Uuid> = HashSet::new();
@@ -128,8 +115,6 @@ fn on_a_loop(managers: &HashMap<Uuid, Option<Uuid>>) -> HashSet<Uuid> {
     looping
 }
 
-/// Applies the directory's managers over the current ones. A directory manager that closes a
-/// loop is ignored in favour of the current one. Returns the managers and who was ignored.
 fn merge_managers(
     current: &HashMap<Uuid, Option<Uuid>>,
     directory: &HashMap<Uuid, Uuid>,
@@ -138,7 +123,6 @@ fn merge_managers(
     merged.extend(directory.iter().map(|(id, m)| (*id, Some(*m))));
     let mut ignored = HashSet::new();
     loop {
-        // The current managers have no loop, so every loop holds at least one directory link.
         let bad: Vec<Uuid> = on_a_loop(&merged)
             .into_iter()
             .filter(|id| directory.contains_key(id) && !ignored.contains(id))
@@ -157,7 +141,6 @@ pub fn is_enabled(state: &AppState) -> bool {
     state.config.keycloak_sync_client.is_some()
 }
 
-/// Whether the next sync would import this person (again).
 pub async fn has_enabled_account(
     state: &AppState,
     user_id: Option<Uuid>,
@@ -170,7 +153,6 @@ pub async fn has_enabled_account(
     Ok(found.iter().any(|u| u.enabled))
 }
 
-/// All users that match `filter`; an empty filter lists everyone.
 async fn query_users(
     state: &AppState,
     filter: &[(&str, &str)],
@@ -192,7 +174,6 @@ async fn query_users(
     let mut users: Vec<KeycloakUser> = Vec::new();
     let mut seen = HashSet::new();
     for page in 0.. {
-        // A fresh token per page: large directories can outlive a short token lifetime.
         let res = state
             .http
             .post(cfg.keycloak_token_url())
@@ -287,7 +268,6 @@ async fn load_existing(
         .collect())
 }
 
-/// Finds the department by name or code, or creates it.
 async fn department_id(
     tx: &mut Transaction<'_, Postgres>,
     cache: &mut HashMap<String, Uuid>,
@@ -326,8 +306,6 @@ async fn department_id(
     Ok(id)
 }
 
-/// Pairs every Keycloak user with an employee, by Keycloak ID and then by email, and gives new
-/// people an ID. Returns the pairs with the email to store, and all employees that were found.
 fn pair_users<'a>(
     users: &'a [KeycloakUser],
     existing: &HashMap<Uuid, Existing>,
@@ -355,7 +333,6 @@ fn pair_users<'a>(
 
         if let Some(&id) = by_user_id.get(&user.id) {
             let current = &existing[&id].profile.email;
-            // Without an email in Keycloak the current one stays; a disabled account still counts.
             let email = email.unwrap_or_else(|| current.clone());
             if *email_owner.entry(email.clone()).or_insert(id) == id {
                 pairs.push((user, email, id));
@@ -396,7 +373,6 @@ fn pair_users<'a>(
     (pairs, claimed)
 }
 
-/// The managers that Keycloak names, for those who are found among the paired people.
 fn directory_managers(
     pairs: &[(&KeycloakUser, String, Uuid)],
     issues: &mut Vec<String>,
@@ -416,7 +392,6 @@ fn directory_managers(
             continue;
         };
         match people.get(&normalize_ref(&raw)) {
-            // Directories often list the head of the company as their own manager.
             Some(manager) if manager == id => {}
             Some(manager) => {
                 managers.insert(*id, *manager);
@@ -431,7 +406,6 @@ fn directory_managers(
     managers
 }
 
-/// `None` when another run is busy.
 async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<Option<SyncReport>, AppError> {
     let mut report = SyncReport::default();
     let mut tx = pool.begin().await?;
@@ -450,14 +424,12 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<Option<SyncRep
         .collect();
     let (pairs, claimed) = pair_users(&users, &existing, &mut report.issues);
 
-    // Loops are judged on the whole result, so a reorganisation is applied at once.
     let mut current_managers: HashMap<Uuid, Option<Uuid>> =
         pairs.iter().map(|(_, _, id)| (*id, None)).collect();
     current_managers.extend(existing.iter().map(|(id, e)| (*id, e.profile.manager_id)));
     let directory_managers = directory_managers(&pairs, &mut report.issues);
     let (managers, looping) = merge_managers(&current_managers, &directory_managers);
 
-    // Write people first without managers: a manager may be created after their reports.
     let mut departments = HashMap::new();
     let mut manager_changes: Vec<(Uuid, Option<Uuid>)> = Vec::new();
     for (user, email, id) in &pairs {
@@ -600,7 +572,6 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<Option<SyncRep
     }
     rebuild_hierarchy(&mut tx).await?;
 
-    // Accounts that vanished are only reported: a wrong LDAP filter must not offboard people.
     for (id, e) in &existing {
         if e.profile.user_id.is_some()
             && !claimed.contains(id)
@@ -618,14 +589,12 @@ async fn apply(pool: &PgPool, users: Vec<KeycloakUser>) -> Result<Option<SyncRep
     Ok(Some(report))
 }
 
-/// Runs one sync and stores its result, including a failure, for the Employees page.
 pub async fn run(state: &AppState) -> Result<(), AppError> {
     let result = match fetch_users(state).await {
         Ok(users) => apply(&state.pool, users).await,
         Err(e) => Err(e),
     };
     let report = match &result {
-        // The run that is busy will store its own result.
         Ok(None) => {
             return Err(AppError::Conflict(
                 "A Keycloak sync is already running.".to_string(),
@@ -681,7 +650,6 @@ pub async fn run_if_due(state: &AppState) -> Result<(), AppError> {
     run(state).await
 }
 
-/// `{ enabled, finishedAt, report }`; the last two are null before the first run.
 pub async fn status(state: &AppState) -> Result<Value, AppError> {
     let last = sqlx::query("SELECT report, finished_at FROM directory_sync")
         .fetch_optional(&state.pool)
@@ -719,7 +687,6 @@ mod tests {
 
     #[test]
     fn swapping_a_manager_and_report_is_not_a_loop() {
-        // 1 reported to 2; now 2 reports to 1 and 1 reports to 3.
         let current = HashMap::from([(id(1), Some(id(2))), (id(2), None), (id(3), None)]);
         let directory = HashMap::from([(id(1), id(3)), (id(2), id(1))]);
         let (merged, ignored) = merge_managers(&current, &directory);
@@ -730,7 +697,6 @@ mod tests {
 
     #[test]
     fn a_loop_keeps_the_current_managers_and_spares_everyone_else() {
-        // The directory says 1 -> 2 -> 1; an Admin had set 1 -> 3 by hand. 4 -> 1 is fine.
         let current = HashMap::from([
             (id(1), Some(id(3))),
             (id(2), None),
@@ -747,7 +713,6 @@ mod tests {
 
     #[test]
     fn a_manual_manager_cannot_close_a_loop_with_the_directory() {
-        // By hand: 1 -> 2. The directory adds 2 -> 1.
         let current = HashMap::from([(id(1), Some(id(2))), (id(2), None)]);
         let directory = HashMap::from([(id(2), id(1))]);
         let (merged, ignored) = merge_managers(&current, &directory);

@@ -1,5 +1,3 @@
-//! Checks for request fields, shared by all routes.
-
 use uuid::Uuid;
 
 use crate::error::AppError;
@@ -12,12 +10,10 @@ pub fn required(value: &str, field: &str) -> Result<String, AppError> {
     Ok(trimmed.to_string())
 }
 
-/// For partial updates: the field may be left out, but not be blank.
 pub fn required_if_sent(value: Option<String>, field: &str) -> Result<Option<String>, AppError> {
     value.map(|v| required(&v, field)).transpose()
 }
 
-/// Trims the value; blank counts as missing.
 pub fn non_blank(value: Option<String>) -> Option<String> {
     value
         .map(|v| v.trim().to_string())
@@ -37,7 +33,6 @@ pub fn email(raw: &str, field: &str) -> Result<String, AppError> {
     Ok(email.to_string())
 }
 
-/// A code such as `CLI-1A2B3C4D` for records that were sent without one.
 pub fn generated_code(prefix: &str) -> String {
     let id = Uuid::new_v4().simple().to_string();
     format!("{prefix}-{}", id[..8].to_uppercase())

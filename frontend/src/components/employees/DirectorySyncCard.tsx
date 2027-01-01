@@ -19,7 +19,6 @@ const NameList: React.FC<{ title: string; items: string[] }> = ({ title, items }
     </details>
   );
 
-/** Admins only. Hidden until the server has a Keycloak sync client. */
 export const DirectorySyncCard: React.FC<{ onSynced: () => Promise<void> }> = ({ onSynced }) => {
   const [sync, setSync] = useState<DirectorySync | null>(null);
   const [isRunning, setIsRunning] = useState(false);

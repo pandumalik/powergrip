@@ -12,7 +12,6 @@ import { BrandLogo } from '@/components/layout/BrandLogo';
 import { LoginIllustration } from '@/components/layout/LoginIllustration';
 import { Alert, Avatar, Button, Field, IconButton, Input, cn } from '@/components/ui';
 
-/** Local Keycloak demo users. Only `npm run dev` has them: a production build drops this list and its section. */
 const DEMO_ACCOUNTS = import.meta.env.DEV
   ? [
       { email: 'admin@powergrip.internal', role: 'Admin', firstName: 'Sarah', lastName: 'Jenkins' },
@@ -21,7 +20,6 @@ const DEMO_ACCOUNTS = import.meta.env.DEV
     ]
   : [];
 
-/** `launching`: signed in, and the illustration plays its liftoff before the app shows. `arriving`: just signed out. */
 export const LoginPage: React.FC<{ launching: boolean; arriving: boolean }> = ({ launching, arriving }) => {
   const { loginWithGoogle, loginWithCredentials, loginWithSso } = useAuth();
   const { config, companyUrl } = useTenantConfig();
@@ -34,7 +32,6 @@ export const LoginPage: React.FC<{ launching: boolean; arriving: boolean }> = ({
   const isSubmitting = isRequesting || launching;
   const [errorMessageText, setErrorMessage] = useState<string | null>(null);
 
-  // Google OAuth client id comes only from the backend (/auth/config).
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
   const [keycloak, setKeycloak] = useState<KeycloakConfig | null>(null);
   const [authConfigLoaded, setAuthConfigLoaded] = useState(false);
@@ -61,7 +58,6 @@ export const LoginPage: React.FC<{ launching: boolean; arriving: boolean }> = ({
     return () => controller.abort();
   }, []);
 
-  // Back from Keycloak's sign-in page.
   useEffect(() => {
     void (async () => {
       try {
@@ -88,7 +84,6 @@ export const LoginPage: React.FC<{ launching: boolean; arriving: boolean }> = ({
     }
   };
 
-  // Trigger Google OAuth 2.0 popup (token client flow); the access token is verified server-side.
   const triggerGoogleLoginPopup = () => {
     if (!googleClientId) return;
 
@@ -167,7 +162,6 @@ export const LoginPage: React.FC<{ launching: boolean; arriving: boolean }> = ({
         'lg:grid lg:grid-cols-[minmax(0,1fr)_30rem] xl:grid-cols-[minmax(0,1fr)_34rem] lg:grid-rows-[minmax(27rem,54dvh)_1fr]',
       )}
     >
-      {/* Brand band. The card overlaps its lower edge. */}
       <header
         data-login-band
         className={cn(
@@ -206,7 +200,6 @@ export const LoginPage: React.FC<{ launching: boolean; arriving: boolean }> = ({
       </header>
 
       <main className="w-full max-w-md lg:max-w-none mx-auto -mt-16 px-4 pb-8 lg:mt-0 lg:py-16 lg:px-0 lg:pr-14 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:self-center">
-        {/* Extra fill on desktop: more of the band lies behind the card there, and small text needs the contrast. */}
         <div className="glass lg:bg-[linear-gradient(rgb(var(--glass-fill)/0.6),rgb(var(--glass-fill)/0.6))] rounded-[2rem] p-6 sm:p-8 lg:p-10">
           <p className="text-sm lg:text-base text-fg-muted">
             <span className="hidden lg:inline">Welcome to </span>

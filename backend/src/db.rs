@@ -4,7 +4,6 @@ use std::time::Duration;
 
 const CONNECT_ATTEMPTS: u32 = 10;
 
-/// Connects to PostgreSQL, retrying for ~30 s so the backend can start alongside the database.
 pub async fn connect_with_retry(
     database_url: &str,
     display_host: &str,

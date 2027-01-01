@@ -55,9 +55,6 @@ pub fn router() -> Router<AppState> {
         .route("/inventories/:id/history", get(get_inventory_history))
 }
 
-/// `{history_limit}` is substituted with the number of embedded history entries.
-/// Embedded `access_grants` are filtered by `($1 = false OR ag.employee_id = $2)` so
-/// non-privileged employees never see colleagues' privileged access grants.
 const INVENTORY_SELECT: &str = r#"
     SELECT
         i.id, i.client_id, i.project_id, i.asset_tag, i.name,
@@ -211,7 +208,6 @@ pub async fn record_history(
     Ok(())
 }
 
-/// CLIENT-scoped assets must name their client; INTERNAL assets never have one.
 fn resolve_client_scope(scope: &str, client_id: Option<Uuid>) -> Result<Option<Uuid>, AppError> {
     match scope {
         "INTERNAL" => Ok(None),
@@ -400,7 +396,6 @@ async fn update_inventory(
     Ok(Json(fetch_inventory_by_id(&pool, id).await?))
 }
 
-/// The history entry for an edit: type, summary, and the changed columns before and after.
 fn describe_edit(before: &Value, after: &Value) -> Option<(&'static str, String, Value, Value)> {
     let changed: Vec<&String> = after
         .as_object()?
@@ -419,7 +414,6 @@ fn describe_edit(before: &Value, after: &Value) -> Option<(&'static str, String,
         "UPDATED"
     };
     let names: Vec<String> = changed.iter().map(|c| c.replace('_', " ")).collect();
-    // Connection details may hold secrets, which must not stay in the history.
     let values = |row: &Value| {
         let kept = changed.iter().filter(|c| **c != "connection_info");
         kept.map(|c| ((*c).clone(), row[c.as_str()].clone()))
@@ -451,7 +445,6 @@ async fn delete_inventory(
     Ok(Json(json!({ "success": true, "id": id })))
 }
 
-/// An inventory row as needed for matching against discovered cloud resources.
 #[derive(sqlx::FromRow)]
 pub struct ExistingAsset {
     pub id: Uuid,
@@ -477,8 +470,6 @@ pub async fn load_existing_assets(pool: &PgPool) -> Result<Vec<ExistingAsset>, A
     Ok(rows)
 }
 
-/// Matches a discovered resource to an existing asset by tag, else by name or primary IP.
-/// Names and private IPs repeat between cloud projects, so assets of another project do not count.
 pub fn find_existing<'a>(
     existing: &'a [ExistingAsset],
     c: &DiscoveredResource,
@@ -578,7 +569,6 @@ async fn bulk_import(
         )));
     }
 
-    // All-or-nothing: a failure on any item rolls back the whole import.
     let mut tx = pool.begin().await?;
     let mut imported_ids = Vec::with_capacity(payload.items.len());
 
@@ -822,7 +812,6 @@ mod tests {
         by_ip.asset_tag = "AST-NEW".into();
         by_ip.primary_ip = Some("10.10.0.12".into());
         assert!(find_existing(&existing, &by_ip).is_some());
-        // The same private IP or name in another project is another machine.
         by_ip.name = "prod-api-1".into();
         by_ip.cloud_metadata = json!({ "projectId": "project-b" });
         assert!(find_existing(&existing, &by_ip).is_none());

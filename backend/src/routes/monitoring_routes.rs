@@ -18,7 +18,6 @@ use crate::services::monitoring;
 use crate::services::telegram::{self, Purpose};
 use crate::state::AppState;
 
-// The last label starts with a letter, so a mistyped IP such as 10.0.0.999 is not taken for a hostname.
 static HOSTNAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^([a-z0-9-]+\.)*[a-z][a-z0-9-]*$").expect("valid hostname regex")
 });
@@ -81,7 +80,6 @@ async fn update_settings(
             "Interval must be 5-3600 seconds and timeout 1-30 seconds.".into(),
         ));
     }
-    // Alerts are only turned on once a test message arrives.
     if dto.alerts_enabled && !monitoring::load_settings(&state.pool).await?.alerts_enabled {
         monitoring::send_alert(&state, "PowerGrip monitoring alerts are on.")
             .await
@@ -192,7 +190,6 @@ async fn update_server(
         .await
         .map_err(duplicate(DUPLICATE_HOST))?;
     if host != old_host {
-        // The results described the old address.
         sqlx::query(
             "UPDATE monitor_services SET up = NULL, detail = '', warning = '', latency_ms = NULL, checked_at = NULL
              WHERE server_id = $1",
@@ -224,7 +221,6 @@ async fn delete_server(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Only services that are up can be registered, which catches a wrong port or path early.
 async fn require_up(
     pool: &PgPool,
     host: &str,
@@ -291,7 +287,6 @@ async fn update_service(
     .await?
     .ok_or_else(service_not_found)?;
 
-    // A service that is down can still be renamed: only a new target has to pass the check.
     let updated = if (dto.port, &dto.path, dto.https) == (port, &path, https) {
         sqlx::query("UPDATE monitor_services SET name = $2 WHERE id = $1")
             .bind(id)

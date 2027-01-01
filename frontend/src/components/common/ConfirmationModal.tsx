@@ -21,7 +21,6 @@ export interface ConfirmationModalProps {
 
 type IconProps = { className?: string };
 
-// Tinted header icons; the Modal renders its icon muted by default.
 const DangerIcon: React.FC<IconProps> = ({ className }) => <ShieldAlert className={cn(className, '!text-danger')} aria-hidden />;
 const WarningIcon: React.FC<IconProps> = ({ className }) => <AlertTriangle className={cn(className, '!text-warning')} aria-hidden />;
 const InfoIcon: React.FC<IconProps> = ({ className }) => <Info className={cn(className, '!text-info')} aria-hidden />;

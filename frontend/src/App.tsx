@@ -21,7 +21,6 @@ import { LoginPage } from '@/pages/LoginPage';
 import { clearToken } from '@/services/http';
 import { formatTabHash, normalizeNavOrder, parseTabFromHash, type PageTab } from '@/utils/nav';
 
-// Each page's code is downloaded the first time it is opened.
 const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const ClientsPage = lazy(() => import('@/pages/ClientsPage').then((m) => ({ default: m.ClientsPage })));
 const ProjectsPage = lazy(() => import('@/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
@@ -32,7 +31,6 @@ const TimesheetsPage = lazy(() => import('@/pages/TimesheetsPage').then((m) => (
 const MonitoringPage = lazy(() => import('@/pages/MonitoringPage').then((m) => ({ default: m.MonitoringPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
-/** Only the active page is mounted, so each tab refetches when opened, over its last known data (useCachedState). */
 const ActivePage: React.FC<{
   tab: NavTab;
   setActiveTab: (t: NavTab) => void;
@@ -67,12 +65,10 @@ const MainLayout: React.FC = () => {
   const navOrder = useMemo(() => normalizeNavOrder(preferences.navOrder), [preferences.navOrder]);
   const setNavOrder = useCallback((order: PageTab[]) => updatePreferences({ navOrder: order }), [updatePreferences]);
   const { config } = useTenantConfig();
-  // null: the URL names no page, so the first one in the user's menu opens.
   const [chosenTab, setChosenTab] = useState<NavTab | null>(() => parseTabFromHash(window.location.hash));
   const activeTab = chosenTab ?? navOrder[0];
   const wasAuthenticatedRef = useRef(isAuthenticated);
 
-  // During render, so the sign-in page stays mounted and its look is read before the account's own applies.
   const [loginLeaving, setLoginLeaving] = useState<LoginLook | null>(null);
   const [seenStatus, setSeenStatus] = useState(status);
   if (seenStatus !== status) {
@@ -81,10 +77,8 @@ const MainLayout: React.FC = () => {
   }
   const finishLogin = useCallback(() => setLoginLeaving(null), []);
 
-  // Sign-out button only. A session that expires goes straight to the sign-in page.
   const [signOutStep, setSignOutStep] = useState<'cover' | 'uncover' | null>(null);
   const signOut = useCallback(() => {
-    // At once, not after the animation: closing the tab meanwhile must not leave the session behind.
     clearToken();
     setSignOutStep('cover');
   }, []);
@@ -116,7 +110,6 @@ const MainLayout: React.FC = () => {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Forget the page on logout so the next user doesn't inherit the previous tab.
   useEffect(() => {
     if (wasAuthenticatedRef.current && !isAuthenticated) {
       setChosenTab(null);
@@ -138,7 +131,6 @@ const MainLayout: React.FC = () => {
     }
   }, [title, config.appName, isAuthenticated]);
 
-  // Before paint, so the new page never flashes at the old scroll position.
   useLayoutEffect(() => {
     if (isAuthenticated) {
       window.scrollTo(0, 0);
@@ -170,7 +162,6 @@ const MainLayout: React.FC = () => {
           <div className="flex-1 flex flex-col min-w-0 max-w-[110rem] mx-auto">
             <Navbar title={title} onSignOut={signOut} />
 
-            {/* Keyed by session so no page state survives a logout */}
             <main id="main-content" key={sessionKey} className="flex-1 w-full px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 lg:pb-8">
               <ErrorBoundary resetKey={`${sessionKey}:${activeTab}`}>
                 <Suspense fallback={<LoadingState />}>

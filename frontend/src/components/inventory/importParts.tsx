@@ -23,10 +23,6 @@ export const WarningList: React.FC<{ warnings: string[]; title?: string; classNa
   );
 };
 
-/**
- * File picker styled as a drop zone. The native input stays in the tab order
- * (visually hidden) and the zone shows a focus ring when it is focused.
- */
 export const FileDropZone: React.FC<{
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   title: React.ReactNode;
@@ -125,10 +121,6 @@ export function FilterChips<T extends string>({
   );
 }
 
-/**
- * Checkbox row for selectable lists (discovery results, accounts, projects).
- * The whole row is the label, so it is a large touch target on phones.
- */
 export const SelectableRow: React.FC<{
   checked: boolean;
   onToggle: () => void;

@@ -3,10 +3,8 @@ export interface SelectOption {
   label: string;
 }
 
-/** "All clients", "None", "Select an asset…": not a choice among the others, so it stays first. */
 const isGeneral = (option: SelectOption) => option.value === '' || option.value === 'ALL';
 
-/** The options of a Select in A to Z order that match the search. `keepOrder` is for lists such as durations. */
 export function arrangeOptions(options: SelectOption[], query: string, keepOrder = false): SelectOption[] {
   const ordered = keepOrder
     ? options

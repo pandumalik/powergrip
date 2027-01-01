@@ -49,7 +49,6 @@ import {
 
 export const AccessManagementPage: React.FC = () => {
   const { currentUser, permissions } = useAuth();
-  // Employees receive only their own grants and audit entries from the API.
   const { grants, isLoading, loadError: grantsError, reload } = useAccessData();
 
   const [activeTab, setActiveTab] = useState<'matrix' | 'pending' | 'audit'>('matrix');
@@ -203,14 +202,12 @@ export const AccessManagementPage: React.FC = () => {
     await reload();
   };
 
-  // Check if a grant belongs to the currently logged in user (currentUser.id is the employee id)
   const isOwnGrant = (grant: AccessGrant) => {
     if (!currentUser) return false;
     if (grant.employeeId === currentUser.id) return true;
     return !!grant.employee?.email && grant.employee.email.toLowerCase() === currentUser.email.toLowerCase();
   };
 
-  // Employees can ONLY view their own requests and active grants
   const displayGrants = permissions.canViewAllAccessRequests
     ? grants
     : grants.filter(isOwnGrant);

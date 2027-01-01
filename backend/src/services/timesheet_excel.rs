@@ -7,7 +7,6 @@ use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook, XlsxEr
 
 use crate::models::{TelegramProfile, TimesheetEntry};
 
-/// Builds a styled two-sheet Excel workbook (`Timesheet` and `Summary`) in memory.
 pub fn build_workbook_bytes(
     entries: &[TimesheetEntry],
     missing: &[TelegramProfile],

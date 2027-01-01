@@ -90,7 +90,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
     { name: 'Crimson', primary: '#f43f5e' },
   ];
 
-  // Services defined in additional/docker-compose.yml (default host ports).
   const stackServices = [
     { name: 'PostgreSQL 17', role: 'Primary database', port: '5432', icon: Database },
     { name: 'Keycloak 26', role: 'Identity provider', port: '8080', icon: ShieldCheck },
@@ -147,9 +146,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
     let parsed: unknown = null;
     try {
       parsed = JSON.parse(jsonInput);
-    } catch {
-      /* reported below */
-    }
+    } catch {}
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       flashStatus('Invalid JSON. Check the formatting and try again.', 'danger', 4000);
       return;
@@ -164,7 +161,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
 
   const handlePickLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    e.target.value = ''; // so the same file can be picked again
+    e.target.value = '';
     if (!file) return;
     try {
       setLogo(await readLogo(file));

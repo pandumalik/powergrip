@@ -7,7 +7,6 @@ import path from 'path';
 
 const BACKEND = path.resolve(__dirname, '../backend');
 
-/** Backend port per company: one for each backend/.env.<company>, plus the main one, named by COMPANY_CODE in backend/.env. */
 function localCompanies(): { ports: Map<string, string>; mainPort: string; landingPort?: string } {
   const read = (file: string) => parseEnv(readFileSync(path.join(BACKEND, file), 'utf8'));
   const files = readdirSync(BACKEND).filter((f) => /^\.env\.[a-z0-9-]+$/.test(f) && f !== '.env.example');
@@ -18,13 +17,12 @@ function localCompanies(): { ports: Map<string, string>; mainPort: string; landi
   return { ports, mainPort, landingPort: LANDING_PORT };
 }
 
-/** Does locally what a reverse proxy does in production: <company>.localhost reaches that company's backend, plain localhost the home page. */
 function companySubdomains(): Plugin {
   const { ports, mainPort, landingPort } = localCompanies();
   return {
     name: 'company-subdomains',
     config() {
-      if (ports.size) process.env.VITE_API_URL = '/api/v1'; // wins over frontend/.env
+      if (ports.size) process.env.VITE_API_URL = '/api/v1';
     },
     configureServer(server) {
       if (!ports.size) return;
@@ -58,7 +56,6 @@ function companySubdomains(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
-  // Production builds run without the backend folder next to them.
   plugins: [react(), command === 'serve' && companySubdomains()],
   resolve: {
     alias: {

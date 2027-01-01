@@ -9,14 +9,12 @@ interface NavOrderEditorProps {
   onChange: (order: PageTab[]) => void;
 }
 
-/** Reorder the menu by dragging a handle (mouse or touch) or with the arrow buttons. */
 export const NavOrderEditor: React.FC<NavOrderEditorProps> = ({ order, onChange }) => {
   const listRef = useRef<HTMLUListElement>(null);
   const topsRef = useRef(new Map<string, number>());
   const [dragging, setDragging] = useState<PageTab | null>(null);
   const [message, setMessage] = useState('');
 
-  // Rows slide from their previous place to the new one.
   useLayoutEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     for (const row of listRef.current?.children ?? []) {
@@ -43,7 +41,6 @@ export const NavOrderEditor: React.FC<NavOrderEditorProps> = ({ order, onChange 
   const handlePointerMove = (e: React.PointerEvent<HTMLUListElement>) => {
     if (!dragging) return;
     const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
-    // offsetTop ignores the slide animation, so the target never flickers.
     const to = ([...e.currentTarget.children] as HTMLElement[]).findIndex(
       (row) => y >= row.offsetTop && y < row.offsetTop + row.offsetHeight,
     );
@@ -84,7 +81,6 @@ export const NavOrderEditor: React.FC<NavOrderEditorProps> = ({ order, onChange 
                 className="h-full w-10 flex items-center justify-center shrink-0 touch-none cursor-grab active:cursor-grabbing text-fg-subtle"
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
-                  // Captured on the list: a row loses its capture when React moves it.
                   listRef.current?.setPointerCapture(e.pointerId);
                   setDragging(id);
                 }}
@@ -96,7 +92,6 @@ export const NavOrderEditor: React.FC<NavOrderEditorProps> = ({ order, onChange 
                 <span className="block text-sm font-medium text-fg truncate">{label}</span>
                 <span className="block text-xs text-fg-subtle truncate">{inBar ? 'In the bar' : 'Under More'}</span>
               </span>
-              {/* aria-disabled, not disabled: keyboard focus stays when a row reaches the end. */}
               <IconButton
                 icon={ArrowUp}
                 label={`Move ${label} up`}

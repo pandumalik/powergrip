@@ -225,7 +225,7 @@ describe('select options', () => {
     assert.deepEqual(labels(''), ['All industries', 'Agriculture', 'Banking', 'energy']);
     assert.deepEqual(labels(' EN '), ['energy']);
     assert.deepEqual(labels('', true), ['Banking', 'All industries', 'energy', 'Agriculture']);
-    assert.equal(options[0].label, 'Banking'); // the original list is left alone
+    assert.equal(options[0].label, 'Banking');
   });
 });
 

@@ -1,5 +1,3 @@
-//! Telegram bots: which bot serves which purpose, who is connected, and the running bot tasks.
-
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -23,17 +21,13 @@ use crate::config::AppConfig;
 use crate::error::{in_use, AppError};
 use crate::state::AppState;
 
-/// SQL condition on `employees e`; keep in line with `auth::is_active_employment_status`.
 pub const EMPLOYED: &str = "e.employment_status::text IN ('ACTIVE', 'PROBATION', 'ON_LEAVE')";
-/// SQL condition on `employees e`; keep in line with `auth::Role::parse`.
 pub const PRIVILEGED: &str = "LOWER(TRIM(e.metadata->>'role')) IN ('admin', 'manager')";
 
-/// Telegram rejects messages over 4096 characters.
 pub const MAX_MESSAGE_CHARS: usize = 4000;
 const LINK_MINUTES: i32 = 15;
 const RETRY: Duration = Duration::from_secs(30);
 
-// The token becomes part of the request URL, so its shape is checked first.
 static TOKEN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{5,20}:[A-Za-z0-9_-]{30,60}$").expect("valid token regex"));
 
@@ -69,7 +63,6 @@ impl Purpose {
 pub struct RegisteredBot {
     pub id: Uuid,
     pub nickname: String,
-    /// None when it cannot be decrypted, e.g. after CREDENTIALS_ENCRYPTION_KEY changed.
     pub token: Option<String>,
 }
 
@@ -77,12 +70,10 @@ pub struct RegisteredBot {
 pub struct Bots {
     pub list: Vec<RegisteredBot>,
     uses: HashMap<Purpose, Uuid>,
-    /// `TIMEBOT_TELEGRAM_TOKEN`, used for every purpose without a chosen bot.
     env: Option<String>,
 }
 
 impl Bots {
-    /// The registered bot an Admin chose for a purpose.
     pub fn chosen(&self, purpose: Purpose) -> Option<Uuid> {
         self.uses.get(&purpose).copied()
     }
@@ -102,7 +93,6 @@ impl Bots {
         self.token(purpose).map(bot_id)
     }
 
-    /// One entry per distinct bot, with everything it is used for.
     fn distinct(&self) -> Vec<(String, Vec<Purpose>)> {
         let mut bots: Vec<(String, Vec<Purpose>)> = Vec::new();
         for purpose in Purpose::ALL {
@@ -118,7 +108,6 @@ impl Bots {
     }
 }
 
-/// A token is `<bot id>:<secret>`; the id stays the same when the secret is replaced.
 fn bot_id(token: &str) -> &str {
     token.split(':').next().unwrap_or(token)
 }
@@ -184,7 +173,6 @@ pub async fn bot_for(state: &AppState, purpose: Purpose) -> Result<Bot, AppError
         })
 }
 
-/// Asks Telegram who the bot is, which also proves that its token works.
 pub async fn identify(bot: &Bot) -> Result<Me, AppError> {
     match tokio::time::timeout(Duration::from_secs(8), bot.get_me().send()).await {
         Ok(Ok(me)) => Ok(me),
@@ -213,7 +201,6 @@ pub async fn identify_token(state: &AppState, token: &str) -> Result<Me, AppErro
     identify(&build_bot(&state.config, token)).await
 }
 
-/// The unique constraints on `telegram_bots`, as messages people can act on.
 fn on_duplicate(e: sqlx::Error) -> AppError {
     match &e {
         sqlx::Error::Database(db) if db.is_unique_violation() => {
@@ -227,7 +214,6 @@ fn on_duplicate(e: sqlx::Error) -> AppError {
     }
 }
 
-/// Adds a bot whose token was accepted by Telegram.
 pub async fn add_bot(
     state: &AppState,
     nickname: &str,
@@ -248,7 +234,6 @@ pub async fn add_bot(
     Ok(())
 }
 
-/// Renames a bot and optionally replaces its token with a new one for the same bot.
 pub async fn update_bot(
     state: &AppState,
     id: Uuid,
@@ -289,7 +274,6 @@ fn bot_not_found() -> AppError {
     AppError::NotFound("Bot not found. It may have been removed already.".into())
 }
 
-/// Removes a bot that no purpose uses.
 pub async fn remove_bot(state: &AppState, id: Uuid) -> Result<(), AppError> {
     let done = sqlx::query("DELETE FROM telegram_bots WHERE id = $1")
         .bind(id)
@@ -304,8 +288,6 @@ pub async fn remove_bot(state: &AppState, id: Uuid) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Chooses which bot serves a purpose, or none. If that changes the bot, the people connected for
-/// the purpose are disconnected, because a bot can only write to people who started it.
 pub async fn choose_bot(
     state: &AppState,
     purpose: Purpose,
@@ -356,7 +338,6 @@ async fn disconnect_everyone(tx: &mut PgConnection, purpose: Purpose) -> Result<
     Ok(())
 }
 
-/// The Telegram account an employee has connected for a purpose.
 pub async fn connected_account(
     pool: &PgPool,
     employee_id: Uuid,
@@ -390,7 +371,6 @@ pub async fn connected_count(pool: &PgPool, purpose: Purpose) -> Result<i64, sql
     sqlx::query_scalar(&sql).fetch_one(pool).await
 }
 
-/// Creates the one-time code for a personal link, replacing the previous one.
 pub async fn create_link_code(
     pool: &PgPool,
     employee_id: Uuid,
@@ -410,8 +390,6 @@ pub async fn create_link_code(
     .await
 }
 
-/// Uses up a code sent as `/start <code>` and connects the sender to the employee who made it.
-/// Returns the purpose and the employee's name, or None if the code is not valid for this bot.
 pub async fn redeem_code(
     pool: &PgPool,
     code: &str,
@@ -479,7 +457,6 @@ pub async fn redeem_code(
     Ok(Some((purpose, name)))
 }
 
-/// Turns a purpose off for an employee, from Settings.
 pub async fn disconnect(
     pool: &PgPool,
     employee_id: Uuid,
@@ -497,7 +474,6 @@ pub async fn disconnect(
     Ok(())
 }
 
-/// Turns a purpose off for a Telegram account. Returns whether it was on.
 pub async fn disconnect_account(
     pool: &PgPool,
     telegram_id: i64,
@@ -515,7 +491,6 @@ pub async fn disconnect_account(
     Ok(done.rows_affected() > 0)
 }
 
-/// Everyone who gets monitoring alerts: `TIMEBOT_ADMIN_CHAT_IDS` plus connected Admins and Managers.
 pub async fn alert_recipients(pool: &PgPool, config: &AppConfig) -> Result<Vec<i64>, sqlx::Error> {
     let connected: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT s.telegram_id FROM telegram_alert_subscribers s
@@ -530,7 +505,6 @@ pub async fn alert_recipients(pool: &PgPool, config: &AppConfig) -> Result<Vec<i
     Ok(all)
 }
 
-/// Sends a private message. Someone who blocked or never started the bot is disconnected.
 pub async fn deliver(
     bot: &Bot,
     pool: &PgPool,
@@ -558,8 +532,6 @@ pub async fn deliver(
     Err(error.to_string())
 }
 
-/// Runs one polling task per distinct bot and the reminder schedule, and restarts them when an
-/// Admin changes a bot.
 pub fn spawn_bots(state: AppState, mut shutdown: watch::Receiver<bool>) -> JoinHandle<()> {
     tokio::spawn(async move {
         loop {
@@ -638,8 +610,6 @@ async fn run_bot(
                 }
             }
             () = stopped(&mut stop) => {
-                // Finishing the current poll confirms handled messages, so none is saved twice.
-                // Fails when polling had not begun; then there is nothing to finish.
                 if let Ok(done) = shutdown.shutdown() {
                     let _ = tokio::join!(run, done);
                 }

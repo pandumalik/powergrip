@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# PowerGrip local stack runner.
-#
-#   ./dev.sh [start]        start Postgres + Keycloak (Docker), the backend and the frontend
-#   ./dev.sh stop [--down]  stop backend + frontend; --down also stops the Docker containers
-#   ./dev.sh restart        stop, then start
-#   ./dev.sh status         show what is running
-#   ./dev.sh logs [name]    follow logs (backend | frontend | all)
-#
-# Options for start:  --no-docker   skip Docker (Postgres and Keycloak already running elsewhere)
-#
-# Each backend/.env.<company> file adds a local company with its own backend, at
-# http://<company>.localhost:5173 (see "One database per company" in README.md).
-#
-# Works in Git Bash (Windows), Linux and macOS.
 
 set -uo pipefail
 
@@ -36,7 +22,6 @@ die()  { printf '%s ✗ %s%s\n' "$C_RED" "$*" "$C_OFF" >&2; exit 1; }
 
 is_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac; }
 
-# Prints the PID(s) listening on a TCP port (native Windows PIDs under Git Bash).
 port_pids() {
   local port="$1"
   if is_windows; then
@@ -55,13 +40,11 @@ kill_pid_tree() {
   if is_windows; then
     taskkill //PID "$pid" //T //F >/dev/null 2>&1
   else
-    # Children first so `cargo run` / `npm run dev` do not leave the real server behind.
     pkill -TERM -P "$pid" 2>/dev/null
     kill -TERM "$pid" 2>/dev/null
   fi
 }
 
-# Stops a service we started: its pidfile process, then whatever still listens on its port.
 stop_service() {
   local name="$1" port="$2" pidfile="$RUN_DIR/$1.pid"
   [ -f "$pidfile" ] || return 0
@@ -76,8 +59,6 @@ stop_service() {
 
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is required but not installed. $2"; }
 
-# wait_for <label> <timeout-seconds> <command...>
-# If WAIT_PID is set, gives up as soon as that process dies instead of waiting out the timeout.
 wait_for() {
   local label="$1" timeout="$2"; shift 2
   local waited=0
@@ -105,7 +86,6 @@ env_get() { [ -f "$1" ] && grep -E "^$2=" "$1" | head -1 | cut -d= -f2-; }
 gen_hex()    { openssl rand -hex 32 2>/dev/null || python -c 'import secrets;print(secrets.token_hex(32))'; }
 gen_base64() { openssl rand -base64 32 2>/dev/null || python -c 'import secrets,base64;print(base64.b64encode(secrets.token_bytes(32)).decode())'; }
 
-# Copies <example> to <target> with the two required secrets filled in.
 write_env() {
   local example="$1" target="$2" jwt="$3" key="$4"
   (
@@ -119,7 +99,6 @@ write_env() {
   chmod 600 "$target" 2>/dev/null || true
 }
 
-# backend/.env and additional/.env must share the same two secrets.
 ensure_env() {
   local be="$ROOT/backend/.env" ad="$ROOT/additional/.env"
   local jwt key generated=0
@@ -145,7 +124,6 @@ ensure_env() {
   return 0
 }
 
-# Codes of the extra local companies, one per line.
 companies() {
   local file
   for file in "$ROOT"/backend/.env.*; do
@@ -155,10 +133,8 @@ companies() {
 
 company_port() { env_get "$ROOT/backend/.env.$1" PORT | tr -d '\r'; }
 
-# The home page on plain localhost: LANDING_DIR (from the repository root) and LANDING_PORT in backend/.env.
 main_env() { env_get "$ROOT/backend/.env" "$1" | tr -d '\r'; }
 
-# The app works without it, so a problem here only warns.
 start_landing() {
   local dir port
   dir="$(main_env LANDING_DIR)"; port="$(main_env LANDING_PORT)"
@@ -172,7 +148,6 @@ start_landing() {
   WAIT_PID=''
 }
 
-# Runs outside backend/, so a company never picks up the main company's settings from backend/.env.
 start_company() {
   local code="$1" port bin="$ROOT/backend/target/debug/powergrip-backend"
   port="$(company_port "$code")"
@@ -191,7 +166,6 @@ start_company() {
 }
 
 start_service() {
-  # start_service <name> <port> <workdir> <command...>
   local name="$1" port="$2" dir="$3"; shift 3
   if port_in_use "$port"; then
     die "Port $port is already in use, so $name cannot start. Run './dev.sh stop' or free the port."
@@ -280,7 +254,6 @@ EOF
 
   [ -n "$(companies)" ] && for code in $(main_env COMPANY_CODE) $(companies); do printf '  Company   http://%s.localhost:%s\n' "$code" "$FRONTEND_PORT"; done
 
-  # Stay in the foreground so Ctrl+C stops the apps; Docker keeps running for fast restarts.
   trap 'printf "\n"; info "Stopping backend and frontend (Docker containers keep running; ./dev.sh stop --down to stop them)"; cmd_stop; exit 0' INT TERM
   printf '\n%sPress Ctrl+C to stop.%s\n' "$C_DIM" "$C_OFF"
   while port_in_use "$BACKEND_PORT" && port_in_use "$FRONTEND_PORT"; do sleep 3; done
@@ -334,6 +307,21 @@ case "${1:-start}" in
   restart) shift; cmd_stop; cmd_start "$@" ;;
   status)  cmd_status ;;
   logs)    shift; cmd_logs "$@" ;;
-  -h|--help|help) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help)
+    cat <<'EOF'
+PowerGrip local stack runner.
+
+  ./dev.sh [start]        start Postgres + Keycloak (Docker), the backend and the frontend
+  ./dev.sh stop [--down]  stop backend + frontend; --down also stops the Docker containers
+  ./dev.sh restart        stop, then start
+  ./dev.sh status         show what is running
+  ./dev.sh logs [name]    follow logs (backend | frontend | all)
+
+Options for start:  --no-docker   skip Docker (Postgres and Keycloak already running elsewhere)
+
+Each backend/.env.<company> file adds a local company with its own backend, at
+http://<company>.localhost:5173 (see "One database per company" in README.md).
+EOF
+    ;;
   *) die "Unknown command '$1'. Try: start | stop | restart | status | logs" ;;
 esac

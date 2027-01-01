@@ -1,5 +1,3 @@
-//! Background maintenance: grant expiry, the Keycloak sync and scheduled cloud-credential scans.
-
 use std::time::Duration;
 
 use sqlx::{PgPool, Row};
@@ -21,7 +19,6 @@ pub fn spawn_background_jobs(
     mut shutdown_rx: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        // A crash mid-scan would otherwise leave credentials stuck in SCANNING forever.
         if let Err(e) = sqlx::query(
             "UPDATE cloud_credentials SET scan_status = 'IDLE' WHERE scan_status = 'SCANNING'",
         )
@@ -55,7 +52,6 @@ pub fn spawn_background_jobs(
     })
 }
 
-/// Moves ACTIVE grants past `valid_until` to EXPIRED and audits each one, atomically.
 async fn expire_grants(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let res = sqlx::query(
         r#"
@@ -75,7 +71,6 @@ async fn expire_grants(pool: &PgPool) -> Result<u64, sqlx::Error> {
     Ok(res.rows_affected())
 }
 
-/// Parses the UI's interval values ("15m", "1h", "24h", "7d"); "OFF" or anything else disables scanning.
 pub fn parse_scan_interval(raw: &str) -> Option<chrono::Duration> {
     let raw = raw.trim().to_ascii_lowercase();
     if !raw.is_ascii() || raw.len() < 2 {
@@ -131,7 +126,6 @@ async fn run_due_scans(
     Ok(())
 }
 
-/// Encrypts any credential rows still stored as plaintext (written before encryption existed).
 pub async fn encrypt_legacy_credentials(
     pool: &PgPool,
     cipher: &CredentialCipher,

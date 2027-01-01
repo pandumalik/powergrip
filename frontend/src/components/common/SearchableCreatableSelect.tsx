@@ -11,7 +11,6 @@ interface SearchableCreatableSelectProps {
   createLabel?: string;
   className?: string;
   disabled?: boolean;
-  /** id for the trigger button, so a <Field> label can point at it. */
   id?: string;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
@@ -67,7 +66,6 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Merge options with value if value is a custom newly typed string
   const allOptions = [...new Set(value ? [value, ...options] : options)].sort((a, b) => a.localeCompare(b));
 
   const filtered = allOptions.filter((opt) => opt.toLowerCase().includes(query.toLowerCase().trim()));

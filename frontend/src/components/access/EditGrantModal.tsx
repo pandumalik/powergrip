@@ -96,7 +96,6 @@ export const EditGrantModal: React.FC<EditGrantModalProps> = ({
       <Button variant="secondary" onClick={onClose} disabled={isSaving}>
         Cancel
       </Button>
-      {/* PUT /accesses/:id is Admin only */}
       {permissions.canDeleteGrant && (
         <Button type="submit" form="edit-grant-form" variant="primary" icon={Save} loading={isSaving}>
           Save changes
@@ -146,7 +145,6 @@ export const EditGrantModal: React.FC<EditGrantModalProps> = ({
               <span className="text-fg">{grantEmployeeName(editingGrant, 'System service account')}</span>
             </Detail>
             <Detail label="Status">
-              {/* Status changes go only through approve / reject / revoke / cancel. */}
               <StatusBadge status={editingGrant.status} />
             </Detail>
           </dl>

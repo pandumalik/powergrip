@@ -14,7 +14,6 @@ use crate::state::AppState;
 
 const MAX_MISC_KEY_LEN: usize = 128;
 
-/// Industry taxonomy served until an INDUSTRIES entry is saved.
 fn default_industries() -> Vec<Value> {
     [
         "Financial Services",

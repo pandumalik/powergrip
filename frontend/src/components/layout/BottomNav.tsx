@@ -4,17 +4,14 @@ import { cn } from '@/components/ui';
 import { BAR_SIZE, type NavTab, type PageTab } from '@/utils/nav';
 import { NAV_ITEMS, NavFooter, NavList } from './Sidebar';
 
-// Every page can be in the bar, so all labels count for the width.
 const PILL_LABELS = [...NAV_ITEMS.map((item) => item.label), 'More'];
 
 interface BottomNavProps {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
-  /** The first BAR_SIZE pages are in the bar, the rest under More. */
   order: PageTab[];
 }
 
-/** Floating navigation below `lg`: icons only, the active item also shows its label. */
 export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab, order }) => {
   const barRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -28,7 +25,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab, o
   };
 
   const renderItem = (label: string, Icon: React.ElementType, active: boolean, props: React.ComponentProps<'button'>) => {
-    // Going from 0fr to 1fr animates to the content's own width.
     const reveal = cn(
       'grid transition-[grid-template-columns,opacity] duration-300 ease-nav',
       active ? 'grid-cols-[1fr] opacity-100' : 'grid-cols-[0fr] opacity-0',
@@ -45,7 +41,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab, o
         )}
         {...props}
       >
-        {/* All labels stacked invisibly: every pill gets the widest one's width, so the bar never changes size. */}
         <span className="flex invisible" aria-hidden>
           <span className="w-5 shrink-0" />
           <span className={reveal}>
@@ -89,12 +84,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab, o
         })}
       </nav>
 
-      {/* Native popover: the browser closes it on Escape or an outside tap and returns focus. */}
       <div
         ref={moreRef}
         id="more-pages"
         popover="auto"
-        // The popover is in the browser's top layer, so CSS cannot size it from the bar.
         onBeforeToggle={() => {
           if (barRef.current && moreRef.current) moreRef.current.style.width = `${barRef.current.offsetWidth}px`;
         }}

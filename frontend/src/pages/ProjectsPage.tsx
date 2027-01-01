@@ -116,7 +116,6 @@ export const ProjectsPage: React.FC = () => {
   const clients = [...new Map(projects.map((p) => [p.clientId, p.client?.name || 'Unlinked']))].sort((a, b) =>
     a[1].localeCompare(b[1]),
   );
-  // The chosen client leaves the list together with its last project.
   const clientFilter = clients.some(([id]) => id === clientChoice) ? clientChoice : 'ALL';
 
   const filtered = projects.filter(

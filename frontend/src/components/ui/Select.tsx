@@ -6,16 +6,11 @@ import { control } from './Field';
 import { usePopup } from './usePopup';
 
 export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
-  /** Lists the options as written instead of from A to Z. */
   keepOrder?: boolean;
 }
 
 const OPEN_KEYS = ['Enter', ' ', 'ArrowDown', 'ArrowUp', 'F4'];
 
-/**
- * A native select whose list is replaced by a searchable one. The select itself stays: it shows the value,
- * carries the label and `required`, and fires the change event, so it is used like any other select.
- */
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, children, keepOrder, ...rest }, ref) => {
     const selectRef = useRef<HTMLSelectElement>(null);
@@ -23,7 +18,6 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     const searchRef = useRef<HTMLInputElement>(null);
     const wasOpen = useRef(false);
     const listId = useId();
-    // shortcut: read when the list opens; options that load while it is open show the next time
     const [options, setOptions] = useState<SelectOption[] | null>(null);
     const [query, setQuery] = useState('');
     const [active, setActive] = useState(0);
@@ -46,10 +40,9 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       setOptions(next);
       setQuery('');
       setActive(Math.max(0, arrangeOptions(next, '', keepOrder).findIndex((o) => o.value === select.value)));
-      select.focus({ preventScroll: true }); // gets the focus back when the list closes
+      select.focus({ preventScroll: true });
       place();
       listRef.current?.showPopover();
-      // On touch screens the keyboard would cover the list before anyone asked to search.
       if (!window.matchMedia('(pointer: coarse)').matches) searchRef.current?.focus({ preventScroll: true });
     };
     const close = () => listRef.current?.hidePopover();
@@ -77,7 +70,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         choose(shown[active]);
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation(); // closes only the list, not the Modal around it
+        e.stopPropagation();
         close();
       } else if (e.key === 'Tab') {
         close();
@@ -86,7 +79,6 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
 
     return (
       <div onKeyDown={handleKeyDown}>
-        {/* Clicks land here instead of on the select, which would open the browser's own list. */}
         <div
           className={cn('group relative', rest.disabled ? 'cursor-not-allowed' : 'cursor-pointer')}
           onPointerDown={() => {
@@ -134,7 +126,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
               placeholder="Search…"
               value={query}
               onChange={(e) => {
-                e.stopPropagation(); // not a change of the form around it
+                e.stopPropagation();
                 setQuery(e.target.value);
                 setActive(0);
               }}

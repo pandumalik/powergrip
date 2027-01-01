@@ -14,36 +14,23 @@ pub struct AppConfig {
     pub port: u16,
     pub host: String,
     pub database_url: String,
-    /// All backends on one Postgres share its `max_connections` (100 by default).
     pub db_max_connections: u32,
     pub cors_origins: Vec<String>,
     pub jwt_secret: String,
     pub session_ttl_hours: i64,
-    /// 32-byte AES-256-GCM key used to encrypt stored cloud credentials.
     pub credentials_key: [u8; 32],
     pub keycloak_url: String,
     pub keycloak_realm: String,
     pub keycloak_client_id: String,
-    /// Keycloak address as browsers reach it; single sign-on is offered only when set.
     pub keycloak_public_url: Option<String>,
-    /// Client ID and secret of the service account that reads users; sync is off when unset.
     pub keycloak_sync_client: Option<(String, String)>,
-    /// OAuth client ID for Google sign-in; Google sign-in is disabled when unset.
     pub google_client_id: Option<String>,
-    /// Email domains whose Google users are auto-registered as employees on first sign-in.
     pub google_allowed_domains: Vec<String>,
-    /// Emails that are registered with the Admin role on first sign-in.
     pub bootstrap_admin_emails: Vec<String>,
-    /// Fallback bot for every purpose without a bot chosen in Settings > Telegram.
     pub timebot_telegram_token: Option<String>,
-    /// Bot API server; `None` is Telegram's own.
     pub telegram_api_url: Option<reqwest::Url>,
-    /// Extra Telegram user IDs granted TimeBot admin commands, EOD recaps and monitoring alerts.
     pub timebot_admin_chat_ids: Vec<i64>,
-    /// Optional Telegram group/channel ID for EOD Excel recaps (defaults to `timebot_admin_chat_ids`,
-    /// then to the connected Admins and Managers).
     pub timebot_recap_chat_id: Option<i64>,
-    /// IANA timezone for TimeBot weekday schedules and daily grouping (default: `Asia/Jakarta`).
     pub timebot_timezone: Tz,
     pub timebot_morning_cron: String,
     pub timebot_afternoon_cron: String,
@@ -324,7 +311,7 @@ mod tests {
         assert!(!rendered.contains("0123456789abcdef"));
         assert!(!rendered.contains("super_secret_bot_token"));
         assert!(!rendered.contains("sync-secret-value"));
-        assert!(!rendered.contains("171")); // 0xAB = 171
+        assert!(!rendered.contains("171"));
         assert!(rendered.contains("[REDACTED]"));
     }
 

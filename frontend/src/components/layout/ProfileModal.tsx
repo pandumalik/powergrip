@@ -7,14 +7,12 @@ import { Alert, Avatar, Button, Field, Input, Modal } from '@/components/ui';
 
 const PICTURE_PX = 192;
 
-/** Crops to a centered square and shrinks it, so any photo is small enough to store. */
 async function toPicture(file: File): Promise<string> {
   const image = await createImageBitmap(file);
   const side = Math.min(image.width, image.height);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = PICTURE_PX;
   const ctx = canvas.getContext('2d')!;
-  // JPEG has no transparency; without this, see-through areas turn black.
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, PICTURE_PX, PICTURE_PX);
   ctx.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, PICTURE_PX, PICTURE_PX);

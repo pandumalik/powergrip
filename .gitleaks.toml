@@ -5,7 +5,6 @@ useDefault = true
 
 [allowlist]
 description = "Placeholders that are not secrets"
-# Made-up values in unit tests (backend/src/auth.rs, config.rs)
 regexes = [
   '''a_very_strong_test_secret_of_at_least_32_bytes''',
   '''0123456789abcdef0123456789abcdef''',

@@ -1,17 +1,11 @@
 import { useEffect, type RefObject } from 'react';
 
 interface PopupSize {
-  /** Pixels; without it the popup is as wide as its field. */
   width?: number;
-  /** Opens upwards when there is less room than this below the field and more above it. */
   roomNeeded: number;
   maxHeight: number;
 }
 
-/**
- * Keeps a popover next to its field while it is open. It is in the browser's top layer, where a modal
- * cannot cut it off and CSS cannot place it. Call the returned function just before showing it.
- */
 export function usePopup(
   fieldRef: RefObject<HTMLElement | null>,
   popupRef: RefObject<HTMLElement | null>,

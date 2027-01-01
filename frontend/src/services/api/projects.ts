@@ -8,7 +8,6 @@ export const projectsApi = {
     return request<Project[]>('/projects', { signal });
   },
 
-  /** `clientId` is required by the backend (400 otherwise). */
   createProject(data: Partial<Project> & { clientId: string }): Promise<Project> {
     return request<Project>('/projects', { method: 'POST', json: data });
   },

@@ -1,6 +1,3 @@
-// Minimal typings for the subset of Google Identity Services used by the login page.
-// The script is loaded from https://accounts.google.com/gsi/client in index.html.
-
 interface GoogleCredentialResponse {
   credential?: string;
   select_by?: string;

@@ -27,7 +27,6 @@ export interface DiscoverCloudResult {
   discoveredCount: number;
   duplicateCount: number;
   resources: DiscoveredResource[];
-  /** Non-fatal discovery notes, e.g. "Cloud SQL API not enabled for project X". */
   warnings?: string[];
 }
 
@@ -50,7 +49,6 @@ export const inventoriesApi = {
     return request<InventoryItem[]>('/inventories', { signal });
   },
 
-  /** With `assetScope: 'CLIENT'` the backend requires `clientId`. */
   createInventory(data: Partial<InventoryItem>): Promise<InventoryItem> {
     return request<InventoryItem>('/inventories', { method: 'POST', json: data });
   },
@@ -67,10 +65,6 @@ export const inventoriesApi = {
     return deleteMany(ids, (id) => inventoriesApi.deleteInventory(id));
   },
 
-  /**
-   * Runs real cloud discovery on the backend (GCP only; other providers return 400).
-   * May take 10-30 s and may return an empty resource list.
-   */
   discoverCloudAssets(
     provider?: CloudProvider,
     credentials?: unknown,

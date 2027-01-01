@@ -3,7 +3,6 @@ import { ArrowRight } from 'lucide-react';
 import { Button, Field, Input } from '@/components/ui';
 import { companyAddress } from '@/utils/company';
 
-/** Sends people to their company's own address, where they sign in. `onCancel` is set when one is already open. */
 export const CompanyForm: React.FC<{ companyUrl: string; onCancel?: () => void }> = ({ companyUrl, onCancel }) => {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);

@@ -24,7 +24,6 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'timesheets', label: 'Timesheets', icon: Clock },
   { id: 'monitoring', label: 'Monitoring', icon: Activity },
 ];
-/** Listed apart from the main pages, next to the theme switch. */
 export const SETTINGS_ITEM: NavItem = { id: 'settings', label: 'Settings', icon: Settings };
 
 const rowClass = 'w-full flex items-center gap-3 h-10 px-3 rounded-lg text-sm font-medium cursor-pointer transition-colors duration-150';
@@ -76,7 +75,6 @@ interface SidebarProps {
   order: PageTab[];
 }
 
-/** Desktop navigation, from `lg` up. Smaller screens use BottomNav. */
 export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, order }) => {
   const { config } = useTenantConfig();
   const items = order.map((id) => NAV_ITEMS.find((item) => item.id === id)!);

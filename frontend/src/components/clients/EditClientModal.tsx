@@ -21,7 +21,6 @@ interface EditClientModalProps {
 const FORM_ID = 'edit-client-form';
 const STATUSES: ClientStatus[] = ['ACTIVE', 'INACTIVE', 'PROSPECT', 'SUSPENDED'];
 
-/** Edit Client Modal. Keeps an editable draft; the parent diffs it against the original on save. */
 export const EditClientModal: React.FC<EditClientModalProps> = ({
   client,
   industries,

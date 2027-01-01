@@ -14,7 +14,6 @@ function readJson(key: string): unknown {
   }
 }
 
-/** Settings from before they were saved to the account, when each browser kept its own. */
 function takeBrowserSettings(userId: string): { found: Preferences; clear: () => void } {
   const keys = ['powergrip_tenant_config', `powergrip_nav_order:${userId}`];
   const found: Preferences = {};
@@ -27,18 +26,14 @@ function takeBrowserSettings(userId: string): { found: Preferences; clear: () =>
     clear: () => {
       try {
         keys.forEach((key) => localStorage.removeItem(key));
-      } catch {
-        /* storage unavailable */
-      }
+      } catch {}
     },
   };
 }
 
 interface PreferencesContextType {
   preferences: Preferences;
-  /** Applies at once and saves to the account shortly after. */
   updatePreferences: (patch: Preferences) => void;
-  /** The last save did not reach the server; it is retried with the next change. */
   saveFailed: boolean;
 }
 
@@ -46,7 +41,6 @@ const PreferencesContext = createContext<PreferencesContextType | undefined>(und
 
 export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser, status } = useAuth();
-  // The cached copy only avoids a flash of the default look while the session is restored.
   const [preferences, setPreferences] = useState<Preferences>(() =>
     status === 'checking' ? ((readJson(CACHE_KEY) as Preferences | null) ?? {}) : {},
   );
@@ -56,7 +50,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const timerRef = useRef<number | undefined>(undefined);
   const userIdRef = useRef<string | null>(null);
 
-  // During render, so a new session never paints with the previous one's look.
   const userId = currentUser?.id ?? null;
   const savedPreferences = currentUser?.preferences;
   const session = savedPreferences ?? status;
@@ -71,7 +64,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     window.clearTimeout(timerRef.current);
     const userId = userIdRef.current;
     const patch = pendingRef.current;
-    // One request at a time, so an older change can never overwrite a newer one.
     if (!userId || savingRef.current || Object.keys(patch).length === 0) return;
     pendingRef.current = {};
     savingRef.current = true;
@@ -114,21 +106,16 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return;
     }
     setPreferences(found);
-    api.savePreferences(found).then(clear, () => {
-      /* kept in the browser and tried again on the next visit */
-    });
+    api.savePreferences(found).then(clear, () => {});
   }, [userId, savedPreferences]);
 
   useEffect(() => {
     try {
       if (status === 'authenticated') localStorage.setItem(CACHE_KEY, JSON.stringify(preferences));
       if (status === 'anonymous') localStorage.removeItem(CACHE_KEY);
-    } catch {
-      /* storage unavailable */
-    }
+    } catch {}
   }, [preferences, status]);
 
-  // A change made just before closing or reloading the page is still sent.
   useEffect(() => {
     const onHide = () => void flush();
     window.addEventListener('pagehide', onHide);

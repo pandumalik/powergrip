@@ -9,10 +9,6 @@ type EmployeeForm = Pick<
   'firstName' | 'lastName' | 'jobTitle' | 'email' | 'employmentStatus' | 'departmentId' | 'managerId'
 >;
 
-/**
- * Builds a PUT payload containing only the fields the user changed. Optional
- * relations are sent as `null` only when the user explicitly cleared them.
- */
 export function buildEmployeeChanges(original: Employee, form: EmployeeForm): UpdatePayload<Employee> {
   const changes: UpdatePayload<Employee> = {};
   if (form.firstName !== original.firstName) changes.firstName = form.firstName;
@@ -30,7 +26,6 @@ interface EditEmployeeModalProps {
   employees: Employee[];
   departments: Department[];
   onClose: () => void;
-  /** Persists the changed fields; rejects with the backend error (e.g. 400 on a hierarchy cycle). */
   onSave: (changes: UpdatePayload<Employee>) => Promise<void>;
 }
 

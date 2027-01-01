@@ -19,10 +19,6 @@ export interface BulkActionToolbarProps {
   }>;
 }
 
-/**
- * Selection bar. Pinned to the bottom of the viewport on phones (index.css
- * pads the page so it never hides the last rows) and sticky under the navbar from `md` up.
- */
 export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
   selectedCount,
   totalCount,

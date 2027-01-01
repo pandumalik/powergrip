@@ -2,11 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useCachedState } from '@/hooks/useCachedState';
 import { errorMessage } from '@/services/api';
 
-/**
- * Loads a list only while `enabled`: for data that one dialog or tab needs, not the whole page.
- * Refetches each time it opens. `isLoading` is true only while there is nothing to show yet.
- * `load` must be a stable function, such as an `api` method.
- */
 export function useOnDemand<T>(key: string, load: (signal: AbortSignal) => Promise<T[]>, enabled = true) {
   const [data, setData] = useCachedState<T[] | null>(key, null);
   const [error, setError] = useState<string | null>(null);

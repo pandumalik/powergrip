@@ -4,7 +4,7 @@ export interface RolePermissions {
   role: UserRole;
   roleDisplayName: string;
   roleBadgeClass: string;
-  hierarchyLevel: number; // 1 = Admin, 2 = Manager, 3 = Employee
+  hierarchyLevel: number;
 
   canCreateClient: boolean;
   canEditClient: boolean;
@@ -22,8 +22,8 @@ export interface RolePermissions {
 
   canRequestAccess: boolean;
   canViewAllAccessRequests: boolean;
-  canApproveStandardGrant: boolean; // OPERATOR, READ_WRITE
-  canApproveElevatedGrant: boolean; // ADMIN, ROOT_SUPERADMIN
+  canApproveStandardGrant: boolean;
+  canApproveElevatedGrant: boolean;
   canRevokeAnyGrant: boolean;
   canRevokeOwnGrant: boolean;
   canDeleteGrant: boolean;
@@ -34,11 +34,9 @@ export interface RolePermissions {
   canEditEmployee: boolean;
   canOffboardEmployee: boolean;
 
-  // Company details and config file, shared by everyone
   canEditCompany: boolean;
 }
 
-/** Exact, case-insensitive role match. Anything unrecognised is treated as Employee. */
 export function normalizeRole(role?: string | null): UserRole {
   switch ((role || '').trim().toLowerCase()) {
     case 'admin':
@@ -60,7 +58,6 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         roleDisplayName: 'System Administrator (Level 1)',
         roleBadgeClass: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30',
         hierarchyLevel: 1,
-
 
         canCreateClient: true,
         canEditClient: true,
@@ -100,7 +97,6 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         roleBadgeClass: 'bg-blue-500/10 text-blue-400 border border-blue-500/30',
         hierarchyLevel: 2,
 
-
         canCreateClient: false,
         canEditClient: true,
         canDeleteClient: false,
@@ -139,7 +135,6 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         roleDisplayName: 'Standard Engineer (Level 3)',
         roleBadgeClass: 'bg-purple-500/10 text-purple-400 border border-purple-500/30',
         hierarchyLevel: 3,
-
 
         canCreateClient: false,
         canEditClient: false,

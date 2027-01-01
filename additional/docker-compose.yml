@@ -36,7 +36,6 @@ services:
     networks:
       - powergrip-net
 
-  # Local dev mode. For production, layer additional/docker-compose.prod.yml.
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.0
     container_name: powergrip-keycloak

@@ -70,7 +70,6 @@ export const TimesheetsPage: React.FC = () => {
 
   const isFiltered = Boolean(fromDate || toDate || clientFilter || statusFilter);
   const [summary, setSummary] = useCachedState<TimesheetSummary | null>('timesheetSummary', null);
-  // The page always opens unfiltered, so only the unfiltered list is worth remembering.
   const [entries, setEntries] = useCachedState<TimesheetEntry[]>(isFiltered ? null : 'timesheetEntries', []);
   const isProfilesOpen = isPrivileged && activeTab === 'profiles';
   const { data: profiles, ...profilesLoad } = useOnDemand('timesheetProfiles', api.getTelegramProfiles, isProfilesOpen);

@@ -1,5 +1,3 @@
-//! PulseOps: checks whether deployed services are up and announces changes on Telegram.
-
 use std::collections::HashMap;
 use std::error::Error;
 use std::sync::LazyLock;
@@ -17,13 +15,11 @@ use crate::error::AppError;
 use crate::models::{MonitorServer, MonitorService, MonitorServiceDto, MonitorSettings};
 use crate::state::AppState;
 
-/// Shortest allowed interval; the loop wakes this often to see whether a check is due.
 const TICK: Duration = Duration::from_secs(5);
 const CERT_WARNING_DAYS: i64 = 14;
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
-        // Servers are registered by IP, which certificates rarely name, so only the expiry is checked.
         .danger_accept_invalid_certs(true)
         .tls_info(true)
         .redirect(reqwest::redirect::Policy::none())
@@ -120,7 +116,6 @@ async fn check_http(
     }
 }
 
-/// The innermost error, without reqwest's "error sending request for url" prefixes.
 fn reason(err: &reqwest::Error) -> String {
     if err.is_timeout() {
         return "Timed out".into();
@@ -132,7 +127,6 @@ fn reason(err: &reqwest::Error) -> String {
     inner.to_string()
 }
 
-/// Splits one DER element into (tag, content, rest).
 fn der_element(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let (&tag, rest) = input.split_first()?;
     let (&first, mut rest) = rest.split_first()?;
@@ -151,11 +145,9 @@ fn der_element(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     Some((tag, rest.get(..len)?, &rest[len..]))
 }
 
-/// Reads `notAfter` from an X.509 certificate in DER form.
 fn certificate_expiry(der: &[u8]) -> Option<DateTime<Utc>> {
     let (_, certificate, _) = der_element(der)?;
     let (_, mut fields, _) = der_element(certificate)?;
-    // [0] version is optional; then serial, signature algorithm and issuer precede the validity.
     if fields.first() == Some(&0xa0) {
         fields = der_element(fields)?.2;
     }
@@ -166,7 +158,6 @@ fn certificate_expiry(der: &[u8]) -> Option<DateTime<Utc>> {
     let (tag, not_after, _) = der_element(der_element(validity)?.2)?;
     let text = std::str::from_utf8(not_after).ok()?;
     let full = match tag {
-        // UTCTime has a two-digit year; RFC 5280 puts 50-99 in the 1900s.
         0x17 => format!("{}{text}", if text.get(..2)? < "50" { "20" } else { "19" }),
         _ => text.to_string(),
     };
@@ -200,7 +191,6 @@ pub async fn load_servers(pool: &PgPool) -> Result<Vec<MonitorServer>, sqlx::Err
     Ok(servers)
 }
 
-/// Checks the services of every server, or of one, at the same time and stores the results.
 pub async fn check_all(pool: &PgPool, only_server: Option<Uuid>) -> Result<(), sqlx::Error> {
     let timeout = Duration::from_secs(load_settings(pool).await?.timeout_seconds as u64);
     let mut tasks = JoinSet::new();
@@ -212,7 +202,6 @@ pub async fn check_all(pool: &PgPool, only_server: Option<Uuid>) -> Result<(), s
             let (pool, host) = (pool.clone(), server.host.clone());
             tasks.spawn(async move {
                 let result = check(&host, s.port, &s.path, s.https, timeout).await;
-                // Drops the result if the service or its server was edited during the check.
                 sqlx::query(
                     "UPDATE monitor_services s
                      SET up = $1, detail = $2, warning = $3, latency_ms = $4, checked_at = $5
@@ -255,19 +244,15 @@ pub async fn check_new(
     Ok(check(host, dto.port, &dto.path, dto.https, timeout).await)
 }
 
-/// What alerting remembers about one service between scheduled checks.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Incident {
     fails: u32,
     since: Option<DateTime<Utc>>,
-    /// A "down" message was sent and no recovery yet.
     alerted: bool,
-    /// The certificate warning already sent.
     warned: String,
 }
 
 impl Incident {
-    /// Returns the state after a check and the news to announce, if any.
     fn next(
         &self,
         up: bool,
@@ -281,7 +266,6 @@ impl Incident {
             if now.fails == 1 {
                 now.since = Some(at);
             }
-            // One failed check is often just a restart during a deployment.
             if now.fails >= 2 && !now.alerted {
                 now.alerted = true;
                 return (now, Some(format!("is down: {detail}")));
@@ -309,7 +293,6 @@ impl Incident {
     }
 }
 
-/// Sends `text` to everyone connected to the alerts. Succeeds if at least one receives it.
 pub async fn send_alert(state: &AppState, text: &str) -> Result<(), AppError> {
     let bot = telegram::bot_for(state, Purpose::Monitoring).await?;
     let text: String = text.chars().take(telegram::MAX_MESSAGE_CHARS).collect();
@@ -330,7 +313,6 @@ pub async fn send_alert(state: &AppState, text: &str) -> Result<(), AppError> {
     }
 }
 
-/// Announces changes since the previous scheduled check in one message.
 async fn announce(
     state: &AppState,
     seen: &HashMap<Uuid, Incident>,
@@ -357,7 +339,6 @@ async fn announce(
         }
     }
     if !lines.is_empty() && send_alert(state, &lines.join("\n\n")).await.is_err() {
-        // Not delivered: announce again after the next check.
         for id in announced {
             let before = seen.get(&id).cloned().unwrap_or_default();
             if let Some(incident) = now.get_mut(&id) {
@@ -369,10 +350,8 @@ async fn announce(
     Ok(now)
 }
 
-/// Runs the scheduled checks until the returned task is aborted.
 pub fn spawn_monitor(state: AppState) -> JoinHandle<()> {
     tokio::spawn(async move {
-        // shortcut: kept in memory, so services still down are announced again after a restart.
         let mut seen = HashMap::new();
         let mut last: Option<Instant> = None;
         let mut tick = tokio::time::interval(TICK);
@@ -381,7 +360,6 @@ pub fn spawn_monitor(state: AppState) -> JoinHandle<()> {
             tick.tick().await;
             let run = async {
                 let settings = load_settings(&state.pool).await?;
-                // The margin keeps timer jitter from pushing a due check to the next tick.
                 let interval = Duration::from_secs(settings.interval_seconds as u64)
                     - Duration::from_millis(500);
                 if last.is_some_and(|t| t.elapsed() < interval) {
@@ -487,7 +465,6 @@ mod tests {
         assert!(!check("127.0.0.1", port, "", false, SECOND).await.up);
     }
 
-    /// Self-signed, public part only.
     const TEST_CERT: &str = "MIIBbTCCAROgAwIBAgIUJ9q5zy97jnZQKeur2/aJhxM5VOEwCgYIKoZIzj0EAwIwDDEKMAgGA1UEAwwBdDAeFw0yNjAxMDEwMDAwMDBaFw0zMDA2MTUxMjAwMDBaMAwxCjAIBgNVBAMMAXQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQJVp42qsO7m39taBQ+K98vwxoVxACZ042lL55oeAIa6ck+TExuL0XtU0gZKrrVjd9Tt3Jqu+Tzog1MaOj6WVS4o1MwUTAdBgNVHQ4EFgQUvduabhI26NhTd3Kcnu1pNL1mHsEwHwYDVR0jBBgwFoAUvduabhI26NhTd3Kcnu1pNL1mHsEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiEAqBTsMTNzUzVZnWFu3VsR2aoVLuTOxZm0/xIRqQpzoN8CICj3yR4Gf7uxwMSxgvHp3So+ks9maRsc9VzlmW6x3UZm";
     const TEST_CERT_EXPIRY: &str = "2030-06-15";
 }

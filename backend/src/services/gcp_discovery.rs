@@ -1,5 +1,3 @@
-//! Live GCP asset discovery using a service-account key (Compute Engine, Cloud SQL, GKE).
-
 use std::sync::OnceLock;
 
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
@@ -19,7 +17,6 @@ pub struct DiscoveryOutcome {
     pub project_id: String,
     pub account_email: String,
     pub resources: Vec<DiscoveredResource>,
-    /// Per-API failures that did not abort the whole discovery (e.g. API disabled).
     pub warnings: Vec<String>,
 }
 
@@ -41,7 +38,6 @@ struct AssertionClaims<'a> {
     exp: i64,
 }
 
-/// Validates a GCP project ID (6-30 chars, lowercase letters, digits, hyphens).
 pub fn is_valid_gcp_project_id(id: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$").unwrap())
@@ -157,7 +153,6 @@ async fn get_json(
     Ok(body)
 }
 
-/// "asia-southeast2-a" -> "asia-southeast2"
 pub fn region_of(location: &str) -> String {
     location.split('-').take(2).collect::<Vec<_>>().join("-")
 }

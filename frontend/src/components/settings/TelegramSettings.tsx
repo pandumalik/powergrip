@@ -30,7 +30,6 @@ const POLL_MS = 3000;
 
 export const TelegramSettings: React.FC = () => {
   const { permissions } = useAuth();
-  // Changing a bot can enable or disconnect the Admin's own messages, so load them again.
   const [botChanges, setBotChanges] = useState(0);
   return (
     <div className="space-y-8">
@@ -62,7 +61,6 @@ const MyConnections: React.FC = () => {
     return () => controller.abort();
   }, [load]);
 
-  // The connection is made in Telegram, so watch for it while a link is open.
   useEffect(() => {
     if (!link) return;
     const controller = new AbortController();

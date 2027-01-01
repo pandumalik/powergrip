@@ -91,7 +91,6 @@ fn is_sensitive_key(key: &str) -> bool {
     SENSITIVE_BLOB_KEYS.contains(&lower.as_str())
 }
 
-/// Recursively replaces secret material with placeholders; identifying fields stay visible.
 fn mask_key_blob(blob: &Value) -> Value {
     match blob {
         Value::Object(map) => {
@@ -398,7 +397,6 @@ async fn delete_credential(
     Ok(Json(json!({ "success": true, "id": id })))
 }
 
-/// Spec keys whose change between scans counts as configuration drift.
 fn spec_changes(previous: &Value, current: &Value) -> Vec<String> {
     let Some(cur) = current.as_object() else {
         return Vec::new();
@@ -431,7 +429,6 @@ pub async fn scan_credential_internal(
 ) -> Result<ReScanSummaryResult, AppError> {
     let pool = &state.pool;
 
-    // Atomically claim the credential so concurrent manual/scheduled scans never overlap.
     let claimed = sqlx::query(
         r#"
         UPDATE cloud_credentials
@@ -457,8 +454,6 @@ pub async fn scan_credential_internal(
         });
     };
 
-    // A task of its own: when a browser tab closes, its request is dropped halfway, and the
-    // credential would stay SCANNING until the next restart.
     let state = state.clone();
     tokio::spawn(async move {
         let (name, provider) = (row.get("name"), row.get("provider"));
@@ -573,8 +568,6 @@ async fn run_claimed_scan(
         });
     }
 
-    // Assets previously imported from this project that the cloud no longer reports.
-    // Only meaningful when every API answered; they are reported, not modified.
     let mut decommissioned_assets_count = 0;
     if outcome.warnings.is_empty() {
         for ex in existing.iter().filter(|e| {
@@ -661,16 +654,12 @@ async fn scan_all_credentials(
     Ok(Json(results))
 }
 
-// Local gcloud CLI integration. These shell out on the *server*, so they only work
-// where the backend runs next to an authenticated gcloud CLI (local development).
-
 #[derive(Debug, serde::Deserialize)]
 pub struct GcpSyncRequest {
     pub project_ids: Option<Vec<String>>,
 }
 
 async fn execute_gcloud_json(args: &[&str]) -> Result<Value, String> {
-    // On Windows gcloud is a .cmd shim, which must be started through cmd.exe.
     #[cfg(windows)]
     let mut cmd = {
         let mut c = tokio::process::Command::new("cmd");
@@ -749,11 +738,10 @@ fn asset_status_for_vm(gce_status: &str) -> &'static str {
     match gce_status.to_ascii_uppercase().as_str() {
         "RUNNING" => "ACTIVE",
         "PROVISIONING" | "STAGING" => "PROVISIONING",
-        _ => "MAINTENANCE", // STOPPING, TERMINATED, SUSPENDED, REPAIRING
+        _ => "MAINTENANCE",
     }
 }
 
-/// One asset found by the gcloud CLI, ready to upsert.
 struct LocalAsset {
     asset_tag: String,
     name: String,
@@ -767,7 +755,6 @@ struct LocalAsset {
 }
 
 fn local_tag(kind: &str, project: &str, name: &str) -> String {
-    // asset_tag is VARCHAR(100)
     format!("AST-{kind}-GCP-{}-{}", project, name)
         .to_uppercase()
         .chars()
@@ -775,7 +762,6 @@ fn local_tag(kind: &str, project: &str, name: &str) -> String {
         .collect()
 }
 
-/// The entries of a JSON list; none if it is not a list.
 fn items(list: &Value) -> impl Iterator<Item = &Value> {
     list.as_array().into_iter().flatten()
 }

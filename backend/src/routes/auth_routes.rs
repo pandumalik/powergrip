@@ -22,7 +22,6 @@ pub struct LoginRequest {
     pub password: String,
 }
 
-/// Result of the browser redirect to Keycloak (authorization code flow with PKCE).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeycloakCodeRequest {
@@ -34,9 +33,7 @@ pub struct KeycloakCodeRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoogleAuthRequest {
-    /// Google Identity Services ID token.
     pub credential: Option<String>,
-    /// OAuth2 access token from the Google token client flow.
     pub access_token: Option<String>,
 }
 
@@ -101,7 +98,6 @@ pub struct AuthResponse {
     pub user: AuthUser,
 }
 
-/// Routes reachable without a session.
 pub fn public_router() -> Router<AppState> {
     Router::new()
         .route("/auth/config", get(auth_config))
@@ -134,20 +130,16 @@ async fn get_current_user(
     Ok(Json(AuthUser::load(&pool, &user).await?))
 }
 
-/// What people may change about themselves. Role, email and the rest stay with Admins.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProfileUpdate {
     first_name: String,
-    /// May be empty: some people have a single name.
     last_name: String,
-    /// An uploaded picture as a data URL; `null` removes it.
     #[serde(default)]
     avatar: Patch<String>,
 }
 
 const MAX_NAME_CHARS: usize = 100;
-// shortcut: pictures live in employees.metadata, move them to file storage if they need to be larger.
 const MAX_AVATAR_BYTES: usize = 64 * 1024;
 
 fn validate_profile(mut p: ProfileUpdate) -> Result<ProfileUpdate, AppError> {
@@ -187,7 +179,6 @@ async fn update_profile(
     sqlx::query(
         r#"
         UPDATE employees SET
-            -- Names that come from Keycloak stay as they are.
             first_name = CASE WHEN 'firstName' = ANY(directory_fields) THEN first_name ELSE $2 END,
             last_name = CASE WHEN 'lastName' = ANY(directory_fields) THEN last_name ELSE $3 END,
             metadata = CASE
@@ -211,7 +202,6 @@ async fn update_profile(
 
 const MAX_PREFERENCES_BYTES: usize = 16 * 1024;
 
-/// Checks a partial update; `null` resets a setting.
 fn validate_preferences(changes: &Value) -> Result<(), AppError> {
     let bad = |msg: &str| Err(AppError::BadRequest(msg.to_string()));
     let Some(entries) = changes.as_object() else {
@@ -236,7 +226,6 @@ fn validate_preferences(changes: &Value) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Saves only the settings that were sent, so two devices changing different ones do not clash.
 async fn update_preferences(
     State(pool): State<PgPool>,
     user: CurrentUser,
@@ -259,8 +248,6 @@ async fn update_preferences(
     Ok(Json(saved))
 }
 
-/// Finds the employee and their employment status. The Keycloak ID wins over the email, so
-/// sign-in keeps working when someone's email changes.
 async fn find_employee(
     state: &AppState,
     keycloak_id: Option<Uuid>,
@@ -307,14 +294,11 @@ async fn finish_login(
     Ok(Json(AuthResponse { token, user }))
 }
 
-/// Decodes the payload of a JWT that was received directly from the issuer over a
-/// server-to-server call (so its signature does not need re-checking here).
 fn jwt_payload(token: &str) -> Option<Value> {
     let part = token.split('.').nth(1)?;
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
 }
 
-/// Extracts the highest-precedence PowerGrip role from Keycloak realm_access claims.
 fn extract_keycloak_role(claims: &Value) -> Option<Role> {
     claims
         .pointer("/realm_access/roles")
@@ -393,7 +377,6 @@ async fn keycloak_code_handler(
     sign_in_keycloak_user(&state, &claims, "").await
 }
 
-/// Calls Keycloak's token endpoint and returns the claims of the access token.
 async fn keycloak_claims(
     state: &AppState,
     form: &[(&str, &str)],
@@ -446,7 +429,6 @@ async fn sign_in_keycloak_user(
         .get("sub")
         .and_then(|v| v.as_str())
         .and_then(|s| Uuid::parse_str(s).ok());
-    // Keycloak realm roles are authoritative for Keycloak users.
     let kc_role = extract_keycloak_role(claims);
 
     let (employee_id, emp_status) = find_employee(state, kc_sub, &kc_email).await?.ok_or_else(|| {
@@ -457,8 +439,6 @@ async fn sign_in_keycloak_user(
     ensure_active_employee(&emp_status)?;
 
     let mut tx = state.pool.begin().await?;
-    // Losing every role in Keycloak ends Admin/Manager here too, except for bootstrap Admins:
-    // a realm without these role names would lock everyone out.
     let new_role = kc_role.or_else(|| {
         (!state.config.bootstrap_admin_emails.contains(&kc_email)).then_some(Role::Employee)
     });
@@ -545,7 +525,6 @@ async fn google_auth_handler(
             AppError::Unauthorized("Your Google account email is not verified.".to_string())
         })?;
 
-    // Access tokens carry no profile; fetch it with the (already verified) token.
     let profile: Value = if query_key == "access_token" {
         let userinfo_res = state
             .http
@@ -588,7 +567,6 @@ async fn google_auth_handler(
                 UPDATE employees SET
                     metadata = COALESCE(metadata, '{}'::jsonb)
                         || jsonb_strip_nulls(jsonb_build_object(
-                            -- A picture the person uploaded wins over the Google one.
                             'avatar', CASE WHEN metadata->>'avatar' LIKE 'data:%' THEN metadata->>'avatar' ELSE $2::text END,
                             'google_sub', $3::text,
                             'auth_provider', 'google',

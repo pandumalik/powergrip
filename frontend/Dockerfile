@@ -2,7 +2,6 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-# Install exact locked dependencies first for Docker layer caching
 COPY package.json package-lock.json ./
 RUN npm ci
 
@@ -13,7 +12,6 @@ ENV VITE_API_URL=${VITE_API_URL}
 
 RUN npm run build
 
-# Stage 2: Unprivileged Nginx runtime (runs as UID 101 by default)
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 
 LABEL org.opencontainers.image.title="powergrip-frontend" \

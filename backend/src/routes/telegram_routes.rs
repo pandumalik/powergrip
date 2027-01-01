@@ -22,13 +22,11 @@ pub fn router() -> Router<AppState> {
         .route("/telegram/me/:purpose", post(connect).delete(disconnect))
 }
 
-/// What an Admin sees. Tokens are never returned.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BotsView {
     bots: Vec<BotView>,
     uses: Vec<UseView>,
-    /// A server environment token serves every purpose without a chosen bot.
     env_fallback: bool,
 }
 
@@ -52,7 +50,6 @@ struct UseView {
 #[derive(Deserialize)]
 struct BotDto {
     nickname: String,
-    /// Required for a new bot; when editing, leaving it out keeps the current one.
     token: Option<String>,
 }
 
@@ -102,7 +99,6 @@ impl BotDto {
 
 async fn view(state: &AppState) -> Result<Json<BotsView>, AppError> {
     let loaded = telegram::load_bots(state).await?;
-    // Asked at the same time, so slow answers do not add up over many bots.
     let checks: Vec<_> = loaded
         .list
         .iter()

@@ -5,10 +5,6 @@ use base64::Engine;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-/// Encrypts cloud credential key blobs at rest.
-///
-/// Stored form: `{"enc": "v1", "nonce": "<b64>", "ct": "<b64>"}`. Rows written before
-/// encryption existed are plain JSON objects; `decrypt` passes those through unchanged.
 #[derive(Clone)]
 pub struct CredentialCipher {
     cipher: Arc<Aes256Gcm>,

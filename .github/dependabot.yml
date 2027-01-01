@@ -1,13 +1,10 @@
 version: 2
 
-# Everything lands in one weekly pull request on one branch.
 multi-ecosystem-groups:
   all-dependencies:
     schedule:
       interval: weekly
 
-# `ignore` holds back versions that failed CI on their own (December 2026) and would block the
-# whole pull request. Remove an entry when you do that upgrade.
 updates:
   - package-ecosystem: cargo
     directory: /backend

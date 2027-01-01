@@ -11,17 +11,12 @@ export interface DateInputProps extends Omit<React.InputHTMLAttributes<HTMLInput
   max?: string;
 }
 
-/**
- * A native date field, so a date can still be typed, with our own calendar instead of the browser's.
- * `className` sizes the whole field.
- */
 export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(({ className, ...rest }, ref) => {
   const { min, max, required } = rest;
   const inputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
   const focusDay = useRef(false);
-  /** The day the keyboard is on; its month is shown. `null` while closed. */
   const [cursor, setCursor] = useState<string | null>(null);
   useImperativeHandle(ref, () => inputRef.current!);
 
@@ -50,7 +45,6 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(({ c
     const input = inputRef.current;
     if (!input) return;
     close();
-    // React only notices a value set through the browser's own setter.
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, day);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   };
@@ -88,15 +82,14 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(({ c
       onKeyDown={(e) => {
         if (isOpen && e.key === 'Escape') {
           e.preventDefault();
-          e.stopPropagation(); // closes only the calendar, not the Modal around it
+          e.stopPropagation();
           close();
         } else if (e.target === inputRef.current && ([' ', 'F4'].includes(e.key) || (e.altKey && e.key === 'ArrowDown'))) {
-          e.preventDefault(); // these open the browser's own calendar
+          e.preventDefault();
           open();
         }
       }}
     >
-      {/* On touch screens a tap anywhere opens the calendar; with a mouse the field itself is for typing. */}
       <div
         className="relative"
         onPointerDown={() => {

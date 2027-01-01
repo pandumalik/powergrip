@@ -13,28 +13,23 @@ export interface DirectorySync {
     offboarded: number;
     noManager: string[];
     issues: string[];
-    /** Set when the whole run failed. */
     error: string | null;
   } | null;
 }
 
 export const employeesApi = {
-  /** Current staff only. */
   getEmployees(signal?: AbortSignal): Promise<Employee[]> {
     return request<Employee[]>('/employees', { signal });
   },
 
-  /** People who left: terminated or resigned. */
   getArchivedEmployees(signal?: AbortSignal): Promise<Employee[]> {
     return request<Employee[]>('/employees?archived=true', { signal });
   },
 
-  /** Changing `managerId` recomputes the hierarchy server-side (400 if it would create a cycle). */
   updateEmployee(id: string, data: UpdatePayload<Employee>): Promise<Employee> {
     return request<Employee>(`/employees/${enc(id)}`, { method: 'PUT', json: data });
   },
 
-  /** Also revokes the employee's active grants and cancels pending ones. */
   offboardEmployee(id: string, exitDate?: string): Promise<Employee> {
     return request<Employee>(`/employees/${enc(id)}/offboard`, { method: 'PATCH', json: { exitDate } });
   },
@@ -51,7 +46,6 @@ export const employeesApi = {
     return request<DirectorySync>('/employees/directory-sync', { signal });
   },
 
-  /** Imports people and reporting lines from Keycloak and returns the new status. */
   runDirectorySync(): Promise<DirectorySync> {
     return request<DirectorySync>('/employees/directory-sync', { method: 'POST' });
   },

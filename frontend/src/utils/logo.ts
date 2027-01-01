@@ -1,6 +1,5 @@
 const MAX_SIDE = 128;
 
-/** Any image the browser can show, as a small PNG data URL. That keeps it well under the server's limit. */
 export async function readLogo(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {

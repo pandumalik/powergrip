@@ -29,10 +29,6 @@ interface ProjectEditModalProps {
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/**
- * Builds a PUT payload containing only the fields the user changed.
- * Optional fields the user emptied are sent as explicit `null` ("clear").
- */
 function buildProjectUpdate(original: Project, draft: Project, tags: string[]): UpdatePayload<Project> {
   const payload: UpdatePayload<Project> = {};
   if (draft.name !== original.name) payload.name = draft.name;

@@ -33,7 +33,6 @@ interface ServiceAccountManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdated: () => void;
-  /** Opens the cloud import, where new assets get their client. */
   onImport: () => void;
 }
 
@@ -44,7 +43,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   onImport,
 }) => {
   const { permissions } = useAuth();
-  // Credential deletion is Admin-only on the server.
   const canDeleteCredential = permissions.role === 'Admin';
   const clients = useOnDemand('clients', api.getClients, isOpen);
   const [credentials, setCredentials] = useState<CloudCredential[]>([]);
@@ -387,7 +385,6 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
   };
 
   const activeScannersCount = credentials.filter((c) => c.isActive && c.autoScanInterval !== 'OFF').length;
-
 
   const gcpQuery = gcpSearchQuery.toLowerCase();
   const visibleGcpProjects = gcpProjects.filter(

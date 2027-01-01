@@ -3,8 +3,6 @@ import type { CloudCredential, CloudProvider, ReScanSummaryResult, UpdatePayload
 import { enc, toDeleteResult } from './_helpers';
 import type { DeleteResult } from './types';
 
-// All endpoints here are Admin/Manager only: the backend answers 403 for Employees.
-
 export interface CreateCloudCredentialInput {
   name?: string;
   provider?: CloudProvider;
@@ -47,7 +45,6 @@ export const cloudCredentialsApi = {
     return toDeleteResult(() => request<void>(`/cloud-credentials/${enc(id)}`, { method: 'DELETE' }));
   },
 
-  /** Real GCP discovery; can take 10-30 s. */
   scanCloudCredential(id: string): Promise<ReScanSummaryResult> {
     return request<ReScanSummaryResult>(`/cloud-credentials/${enc(id)}/scan`, { method: 'POST' });
   },

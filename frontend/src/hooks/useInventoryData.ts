@@ -3,10 +3,6 @@ import { useCachedState } from '@/hooks/useCachedState';
 import { api, errorMessage, isAbortError } from '@/services/api';
 import type { CloudCredential, InventoryItem } from '@/types';
 
-/**
- * Loads the data backing the inventory page. Cloud credentials are only fetched
- * for roles allowed to manage them (the endpoint is 403 for Employees).
- */
 export function useInventoryData(canLoadCredentials: boolean) {
   const [inventories, setInventories] = useCachedState<InventoryItem[]>('inventories', []);
   const [savedCredentials, setSavedCredentials] = useCachedState<CloudCredential[]>('credentials', []);

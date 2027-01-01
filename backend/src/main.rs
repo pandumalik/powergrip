@@ -102,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     let _ = shutdown_tx.send(true);
-    monitor_handle.abort(); // only reads and overwrites check results, so it is safe to cut off
+    monitor_handle.abort();
     match tokio::time::timeout(Duration::from_secs(10), bg_handle).await {
         Ok(Ok(())) => tracing::info!("Background maintenance task stopped cleanly."),
         Ok(Err(e)) => tracing::warn!("Background maintenance task ended with join error: {}", e),

@@ -1,7 +1,6 @@
 import React, { useId } from 'react';
 import { cn } from './cn';
 
-/** Shared look of every field. */
 export const control =
   'w-full rounded-lg border border-line-strong bg-surface/60 text-fg text-sm placeholder:text-fg-subtle ' +
   'transition-colors duration-150 hover:border-fg-subtle focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30 ' +
@@ -13,11 +12,9 @@ export interface FieldProps {
   error?: React.ReactNode;
   required?: boolean;
   className?: string;
-  /** Receives the generated id so the control can be linked to its label. */
   children: (ids: { id: string; describedBy?: string; invalid: boolean }) => React.ReactNode;
 }
 
-/** Visible label + control + hint/error, linked for screen readers. */
 export const Field: React.FC<FieldProps> = ({ label, hint, error, required, className, children }) => {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
@@ -53,7 +50,6 @@ Textarea.displayName = 'Textarea';
 
 export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
   label?: React.ReactNode;
-  /** Accessible name when no visible label is rendered (e.g. table row selection). */
   'aria-label'?: string;
   indeterminate?: boolean;
 }

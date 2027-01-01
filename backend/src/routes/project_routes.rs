@@ -254,7 +254,6 @@ async fn delete_project(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(ADMIN)?;
 
-    // Everything that refers to a project keeps existing without it.
     let deleted = sqlx::query("DELETE FROM projects WHERE id = $1")
         .bind(id)
         .execute(&pool)

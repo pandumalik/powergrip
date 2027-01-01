@@ -10,13 +10,10 @@ pub struct MonitorService {
     pub server_id: Uuid,
     pub name: String,
     pub port: i32,
-    /// Empty: TCP check only.
     pub path: String,
     pub https: bool,
-    /// `None` until the first check.
     pub up: Option<bool>,
     pub detail: String,
-    /// Set while up, such as a certificate about to expire.
     pub warning: String,
     pub latency_ms: Option<i32>,
     pub checked_at: Option<DateTime<Utc>>,
@@ -44,7 +41,6 @@ pub struct MonitorSettings {
 pub struct MonitorState {
     pub servers: Vec<MonitorServer>,
     pub settings: MonitorSettings,
-    /// The bot token and at least one admin chat are configured.
     pub alerts_available: bool,
 }
 

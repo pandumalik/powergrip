@@ -3,7 +3,6 @@ import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Button, Card } from '@/components/ui';
 
 interface ErrorBoundaryProps {
-  /** Changing this key clears a caught error (e.g. when switching tabs or sessions). */
   resetKey?: string;
   children: React.ReactNode;
 }

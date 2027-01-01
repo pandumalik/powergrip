@@ -13,10 +13,6 @@ interface EditInventoryModalProps {
   onDeleteClick: (item: InventoryItem) => void;
 }
 
-/**
- * Builds a PUT payload containing only fields the user changed. An emptied
- * Primary IP is sent as an explicit `null` (clear); untouched fields are omitted.
- */
 function buildInventoryPatch(original: InventoryItem, edited: InventoryItem): UpdatePayload<InventoryItem> {
   const patch: UpdatePayload<InventoryItem> = {};
   if (edited.name !== original.name) patch.name = edited.name;

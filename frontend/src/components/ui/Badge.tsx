@@ -25,7 +25,6 @@ const dots: Record<Tone, string> = {
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   tone?: Tone;
-  /** Leading status dot. Pair with text; never rely on color alone. */
   dot?: boolean;
   mono?: boolean;
 }
@@ -45,7 +44,6 @@ export const Badge: React.FC<BadgeProps> = ({ tone = 'neutral', dot, mono, class
   </span>
 );
 
-/** Turns an ENUM_VALUE into "Enum value" for display. */
 export const humanize = (value: string | null | undefined): string => {
   if (!value) return '—';
   const s = value.replace(/_/g, ' ').toLowerCase();
