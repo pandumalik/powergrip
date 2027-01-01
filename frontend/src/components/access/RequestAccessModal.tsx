@@ -163,7 +163,7 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
 
           <Field label="Duration">
             {({ id }) => (
-              <Select id={id} value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))}>
+              <Select keepOrder id={id} value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))}>
                 <option value={1}>1 hour</option>
                 <option value={2}>2 hours</option>
                 <option value={4}>4 hours (standard)</option>

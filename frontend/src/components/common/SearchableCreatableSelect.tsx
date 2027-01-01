@@ -68,7 +68,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
   }, []);
 
   // Merge options with value if value is a custom newly typed string
-  const allOptions = value && !options.includes(value) ? [value, ...options] : options;
+  const allOptions = [...new Set(value ? [value, ...options] : options)].sort((a, b) => a.localeCompare(b));
 
   const filtered = allOptions.filter((opt) => opt.toLowerCase().includes(query.toLowerCase().trim()));
 

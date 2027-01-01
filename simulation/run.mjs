@@ -98,7 +98,6 @@ const sql = (db, query) => docker(['exec', '-i', NAMES.db, 'psql', '-qAtX', '-v'
 // --- One PowerGrip per scenario ----------------------------------------------------------------
 async function startPowerGrip(realm, port, db) {
   sql('postgres', `CREATE DATABASE ${db}`);
-  docker(['exec', NAMES.db, 'psql', '-qX', '-v', 'ON_ERROR_STOP=1', '-U', 'pg', '-d', db, '-f', '/init/01-init.sql']);
   const log = [];
   const child = spawn(BIN, {
     cwd: HERE, // no .env here, so nothing from the dev setup leaks in
@@ -425,7 +424,7 @@ process.on('SIGINT', () => process.exit(130));
 
 docker(['network', 'create', NAMES.net]);
 docker(['run', '-d', '--name', NAMES.db, '--network', NAMES.net, '-p', `127.0.0.1:${PG_PORT}:5432`, '-e', 'POSTGRES_USER=pg', '-e', `POSTGRES_PASSWORD=${PASSWORD}`,
-  '--tmpfs', '/var/lib/postgresql/data', '-v', `${join(ROOT, 'additional/init-db')}:/init:ro`, 'postgres:17-alpine']);
+  '--tmpfs', '/var/lib/postgresql/data', 'postgres:17-alpine']);
 docker(['run', '-d', '--name', NAMES.ldap, '--ulimit', 'nofile=1024:1024', '--network', NAMES.net, '-e', 'LDAP_ORGANISATION=Company', '-e', 'LDAP_DOMAIN=company.test',
   '-e', `LDAP_ADMIN_PASSWORD=${PASSWORD}`, '-e', 'LDAP_TLS=false', 'osixia/openldap:1.5.0']);
 docker(['run', '-d', '--name', NAMES.kc, '--network', NAMES.net, '-p', '127.0.0.1:58080:8080', '-m', '1500m', '-e', 'KC_BOOTSTRAP_ADMIN_USERNAME=admin',

@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Layers } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { cn } from '@/components/ui';
 import { brandPalette } from '@/utils/palette';
@@ -50,7 +51,9 @@ const BrandMark: React.FC<{ className?: string; children?: React.ReactNode }> = 
         className,
       )}
     >
-      <Layers className="w-12 h-12" aria-hidden />
+      <BrandLogo logo={sharedConfig.branding.logo} className="w-12 h-12">
+        <Layers className="w-12 h-12" aria-hidden />
+      </BrandLogo>
       <p className="max-w-full truncate text-xl font-semibold">{sharedConfig.appName}</p>
       {/* The space is kept without a bar, so the logo stays put. */}
       <div className="relative w-28 h-[3px] mt-1 rounded-full overflow-hidden">{children}</div>

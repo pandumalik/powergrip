@@ -14,6 +14,8 @@ pub struct AppConfig {
     pub port: u16,
     pub host: String,
     pub database_url: String,
+    /// All backends on one Postgres share its `max_connections` (100 by default).
+    pub db_max_connections: u32,
     pub cors_origins: Vec<String>,
     pub jwt_secret: String,
     pub session_ttl_hours: i64,
@@ -55,6 +57,7 @@ impl fmt::Debug for AppConfig {
             .field("port", &self.port)
             .field("host", &self.host)
             .field("database_url", &"[REDACTED]")
+            .field("db_max_connections", &self.db_max_connections)
             .field("cors_origins", &self.cors_origins)
             .field("jwt_secret", &"[REDACTED]")
             .field("session_ttl_hours", &self.session_ttl_hours)
@@ -167,6 +170,11 @@ impl AppConfig {
         let port = var_or("PORT", "4000")
             .parse()
             .map_err(|_| "PORT must be a number between 0 and 65535".to_string())?;
+        let db_max_connections = var_or("DB_MAX_CONNECTIONS", "25")
+            .parse()
+            .ok()
+            .filter(|n| *n >= 2)
+            .ok_or("DB_MAX_CONNECTIONS must be a number of at least 2")?;
         let cors_origins = var_or("CORS_ORIGINS", "http://localhost:5173")
             .split(',')
             .map(|s| s.trim().to_string())
@@ -222,6 +230,7 @@ impl AppConfig {
                 "DATABASE_URL",
                 "postgresql://powergrip_user:powergrip_secure_password_2026@localhost:5432/powergrip_db",
             ),
+            db_max_connections,
             cors_origins,
             jwt_secret,
             session_ttl_hours,
@@ -287,6 +296,7 @@ mod tests {
             port: 4000,
             host: "127.0.0.1".into(),
             database_url: "postgresql://user:super_secret_pw@db:5432/app".into(),
+            db_max_connections: 25,
             cors_origins: vec!["http://localhost:5173".into()],
             jwt_secret: "0123456789abcdef0123456789abcdef".into(),
             session_ttl_hours: 8,

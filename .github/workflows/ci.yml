@@ -83,10 +83,11 @@ jobs:
       - name: Validate Keycloak realm JSON
         run: python3 -m json.tool additional/keycloak/realm-powergrip.json > /dev/null
 
-      - name: Validate dev.sh syntax and shellcheck
+      - name: Validate shell scripts (syntax and shellcheck)
         run: |
           bash -n dev.sh
-          shellcheck -S warning dev.sh
+          bash -n additional/create-company-db.sh
+          shellcheck -S warning dev.sh additional/create-company-db.sh
 
       - name: Validate Docker Compose (dev config)
         env:

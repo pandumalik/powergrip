@@ -167,11 +167,11 @@ const MainLayout: React.FC = () => {
 
           <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} order={navOrder} />
 
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 flex flex-col min-w-0 max-w-[110rem] mx-auto">
             <Navbar title={title} onSignOut={signOut} />
 
             {/* Keyed by session so no page state survives a logout */}
-            <main id="main-content" key={sessionKey} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 lg:pb-8">
+            <main id="main-content" key={sessionKey} className="flex-1 w-full px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 lg:pb-8">
               <ErrorBoundary resetKey={`${sessionKey}:${activeTab}`}>
                 <Suspense fallback={<LoadingState />}>
                   <ActivePage tab={activeTab} setActiveTab={setActiveTab} navOrder={navOrder} setNavOrder={setNavOrder} />

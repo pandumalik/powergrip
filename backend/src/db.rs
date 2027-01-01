@@ -8,11 +8,12 @@ const CONNECT_ATTEMPTS: u32 = 10;
 pub async fn connect_with_retry(
     database_url: &str,
     display_host: &str,
+    max_connections: u32,
 ) -> Result<PgPool, sqlx::Error> {
     let mut attempt = 1;
     loop {
         let result = PgPoolOptions::new()
-            .max_connections(25)
+            .max_connections(max_connections)
             .min_connections(2)
             .acquire_timeout(Duration::from_secs(5))
             .idle_timeout(Duration::from_secs(600))

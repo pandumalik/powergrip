@@ -12,6 +12,8 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 const MAX_TEXT_CHARS: usize = 100;
+/// The app sends at most 128x128 pixels, which stays below this even when nothing compresses.
+const MAX_LOGO_CHARS: usize = 100_000;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -32,6 +34,9 @@ struct Company {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Branding {
     primary_color: String,
+    /// PNG data URL, or empty. Missing in configurations saved before logos existed.
+    #[serde(default)]
+    logo: String,
 }
 
 /// Public: the sign-in page shows the name and colors too.
@@ -64,6 +69,21 @@ fn validate(mut config: TenantConfig) -> Result<TenantConfig, AppError> {
     if !is_hex {
         return Err(AppError::BadRequest(
             "The primary color must be a hex value such as #22c55e.".to_string(),
+        ));
+    }
+    let logo = &config.branding.logo;
+    let is_png = logo
+        .strip_prefix("data:image/png;base64,")
+        .is_some_and(|data| {
+            // Every PNG starts with the same eight bytes.
+            data.starts_with("iVBORw0KGgo")
+                && data
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+        });
+    if !logo.is_empty() && (!is_png || logo.len() > MAX_LOGO_CHARS) {
+        return Err(AppError::BadRequest(
+            "The logo must be a small PNG image. Upload it on the Company tab.".to_string(),
         ));
     }
     Ok(config)
@@ -109,6 +129,7 @@ mod tests {
             },
             branding: Branding {
                 primary_color: color.to_string(),
+                logo: String::new(),
             },
         }
     }
@@ -124,5 +145,28 @@ mod tests {
         for color in ["22c55e", "#22c", "#22c55g", "red; }"] {
             assert!(validate(config("Grip", color)).is_err(), "{color}");
         }
+    }
+
+    #[test]
+    fn accepts_only_small_png_logos() {
+        let with_logo = |logo: String| {
+            let mut config = config("Grip", "#22c55e");
+            config.branding.logo = logo;
+            validate(config)
+        };
+        let png = "data:image/png;base64,iVBORw0KGgo";
+        assert!(with_logo(format!("{png}AAAA+/==")).is_ok());
+        for bad in [
+            "https://example.com/logo.png".to_string(),
+            "data:image/svg+xml;base64,PHN2Zz4=".to_string(),
+            "data:image/png;base64,PHN2Zz4=".to_string(),
+            format!("{png}\" onerror=\"x"),
+            format!("{png}{}", "A".repeat(MAX_LOGO_CHARS)),
+        ] {
+            assert!(with_logo(bad).is_err());
+        }
+        // Saved before logos existed
+        let old = json!({"appName": "a", "tagline": "b", "company": {"name": "c"}, "branding": {"primaryColor": "#22c55e"}});
+        assert!(serde_json::from_value::<TenantConfig>(old).is_ok());
     }
 }

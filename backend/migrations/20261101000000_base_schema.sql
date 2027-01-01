@@ -1,5 +1,6 @@
-CREATE SCHEMA IF NOT EXISTS keycloak;
-
+-- Base tables, so the backend can set up any empty database. Every statement is safe to repeat:
+-- the local Docker setup also runs this file before it adds the demo users, and older databases
+-- already have these tables.
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE EXTENSION IF NOT EXISTS "ltree";

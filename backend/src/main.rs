@@ -42,7 +42,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let db_host = config::extract_db_display_host(&config.database_url);
-    let pool = db::connect_with_retry(&config.database_url, &db_host).await?;
+    let pool =
+        db::connect_with_retry(&config.database_url, &db_host, config.db_max_connections).await?;
 
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("Database migrations applied.");

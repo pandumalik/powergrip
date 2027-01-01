@@ -13,6 +13,7 @@ export interface TenantConfig {
   };
   branding: {
     primaryColor: string; // e.g. '#22c55e'; every other brand color is derived from it
+    logo: string; // PNG data URL (see utils/logo.ts); empty shows the PowerGrip icon
   };
 }
 
@@ -25,6 +26,7 @@ export const defaultTenantConfig: TenantConfig = {
   },
   branding: {
     primaryColor: '#22c55e',
+    logo: '',
   },
 };
 
@@ -37,6 +39,8 @@ interface TenantConfigContextType {
   saveSharedConfig: (changes: unknown) => Promise<void>;
   /** This installation's details before an Admin changed anything. */
   defaultConfig: TenantConfig;
+  /** Address of each company, e.g. `https://{company}.example.com`, from /app.config.json. Empty: this installation has one company. */
+  companyUrl: string;
   hasOwnColor: boolean;
   /** Saves the color to the user's account; `null` goes back to the shared one. */
   setOwnColor: (primaryColor: string | null) => void;
@@ -51,6 +55,7 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // Built-in defaults, then this installation's /app.config.json, then what an Admin saved.
   const defaultConfig = useMemo(() => applyOverrides(defaultTenantConfig, fileConfig), [fileConfig]);
+  const { companyUrl } = applyOverrides({ companyUrl: '' }, fileConfig);
   const sharedConfig = useMemo(() => applyOverrides(defaultConfig, savedConfig), [defaultConfig, savedConfig]);
   // Of the user's own settings only the color counts: accounts may still hold company details from when those were personal.
   const ownBranding = preferences.config?.branding;
@@ -100,8 +105,8 @@ export const TenantConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const value = useMemo(
-    () => ({ config, sharedConfig, saveSharedConfig, defaultConfig, hasOwnColor: !!ownBranding, setOwnColor }),
-    [config, sharedConfig, saveSharedConfig, defaultConfig, ownBranding, setOwnColor],
+    () => ({ config, sharedConfig, saveSharedConfig, defaultConfig, companyUrl, hasOwnColor: !!ownBranding, setOwnColor }),
+    [config, sharedConfig, saveSharedConfig, defaultConfig, companyUrl, ownBranding, setOwnColor],
   );
 
   return <TenantConfigContext.Provider value={value}>{children}</TenantConfigContext.Provider>;

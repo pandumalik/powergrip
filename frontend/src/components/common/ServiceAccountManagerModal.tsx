@@ -608,7 +608,7 @@ export const ServiceAccountManagerModal: React.FC<ServiceAccountManagerModalProp
               </Field>
               <Field label="Re-scan interval">
                 {({ id }) => (
-                  <Select id={id} value={defaultInterval} onChange={(e) => setDefaultInterval(e.target.value)}>
+                  <Select keepOrder id={id} value={defaultInterval} onChange={(e) => setDefaultInterval(e.target.value)}>
                     {SCAN_INTERVALS.map((i) => (
                       <option key={i.value} value={i.value}>
                         {i.value === '1h' ? `${i.label} (recommended)` : i.label}

@@ -9,6 +9,9 @@
 #
 # Options for start:  --no-docker   skip Docker (Postgres and Keycloak already running elsewhere)
 #
+# Each backend/.env.<company> file adds a local company with its own backend, at
+# http://<company>.localhost:5173 (see "One database per company" in README.md).
+#
 # Works in Git Bash (Windows), Linux and macOS.
 
 set -uo pipefail
@@ -142,6 +145,51 @@ ensure_env() {
   return 0
 }
 
+# Codes of the extra local companies, one per line.
+companies() {
+  local file
+  for file in "$ROOT"/backend/.env.*; do
+    [ -f "$file" ] && [ "${file##*/.env.}" != example ] && printf '%s\n' "${file##*/.env.}"
+  done
+}
+
+company_port() { env_get "$ROOT/backend/.env.$1" PORT | tr -d '\r'; }
+
+# The home page on plain localhost: LANDING_DIR (from the repository root) and LANDING_PORT in backend/.env.
+main_env() { env_get "$ROOT/backend/.env" "$1" | tr -d '\r'; }
+
+# The app works without it, so a problem here only warns.
+start_landing() {
+  local dir port
+  dir="$(main_env LANDING_DIR)"; port="$(main_env LANDING_PORT)"
+  [ -n "$dir" ] && [ -n "$port" ] || return 0
+  if [ ! -f "$ROOT/$dir/package.json" ]; then warn "LANDING_DIR has no package.json, so there is no home page."; return 0; fi
+  if [ ! -d "$ROOT/$dir/node_modules" ]; then ( cd "$ROOT/$dir" && npm ci ) || { warn "npm ci failed in $dir"; return 0; }; fi
+  if port_in_use "$port"; then ok "home page is already running"; return 0; fi
+  start_service landing "$port" "$ROOT/$dir" npm start
+  WAIT_PID="$(cat "$RUN_DIR/landing.pid")"
+  wait_for "home page" 30 http_ok "http://localhost:$port/health" || warn "The home page did not start. See .run/landing.log"
+  WAIT_PID=''
+}
+
+# Runs outside backend/, so a company never picks up the main company's settings from backend/.env.
+start_company() {
+  local code="$1" port bin="$ROOT/backend/target/debug/powergrip-backend"
+  port="$(company_port "$code")"
+  [ -n "$port" ] || die "backend/.env.$code has no PORT."
+  mkdir -p "$RUN_DIR/$code"
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  start_service "backend-$code" "$port" "$RUN_DIR/$code" \
+    bash -c 'set -a; . "$1"; exec "$2"' _ "$ROOT/backend/.env.$code" "$bin"
+  WAIT_PID="$(cat "$RUN_DIR/backend-$code.pid")"
+  if ! wait_for "backend of $code" 60 http_ok "http://localhost:$port/health"; then
+    WAIT_PID=''
+    tail -n 25 "$RUN_DIR/backend-$code.log"
+    cmd_stop
+    die "The backend of $code failed to start. Full log: .run/backend-$code.log"
+  fi
+}
+
 start_service() {
   # start_service <name> <port> <workdir> <command...>
   local name="$1" port="$2" dir="$3"; shift 3
@@ -198,6 +246,10 @@ cmd_start() {
     die "Backend failed to start. Full log: .run/backend.log"
   fi
 
+  local code
+  for code in $(companies); do start_company "$code"; done
+  start_landing
+
   info "Starting frontend"
   WAIT_PID=''
   start_service frontend "$FRONTEND_PORT" "$ROOT/frontend" npm run dev -- --port "$FRONTEND_PORT" --strictPort
@@ -226,6 +278,8 @@ ${C_BOLD}PowerGrip is running${C_OFF}
   Stop      Ctrl+C here, or ./dev.sh stop [--down]
 EOF
 
+  [ -n "$(companies)" ] && for code in $(main_env COMPANY_CODE) $(companies); do printf '  Company   http://%s.localhost:%s\n' "$code" "$FRONTEND_PORT"; done
+
   # Stay in the foreground so Ctrl+C stops the apps; Docker keeps running for fast restarts.
   trap 'printf "\n"; info "Stopping backend and frontend (Docker containers keep running; ./dev.sh stop --down to stop them)"; cmd_stop; exit 0' INT TERM
   printf '\n%sPress Ctrl+C to stop.%s\n' "$C_DIM" "$C_OFF"
@@ -240,6 +294,9 @@ cmd_stop() {
   for arg in "$@"; do [ "$arg" = "--down" ] && down=1; done
   stop_service frontend "$FRONTEND_PORT"
   stop_service backend "$BACKEND_PORT"
+  local code
+  stop_service landing "$(main_env LANDING_PORT)"
+  for code in $(companies); do stop_service "backend-$code" "$(company_port "$code")"; done
   if [ "$down" -eq 1 ]; then
     command -v docker >/dev/null 2>&1 && "${COMPOSE[@]}" stop postgres keycloak >/dev/null 2>&1 && ok "stopped Postgres and Keycloak"
   fi
@@ -247,8 +304,10 @@ cmd_stop() {
 }
 
 cmd_status() {
-  local name port
-  for entry in "backend:$BACKEND_PORT" "frontend:$FRONTEND_PORT"; do
+  local name port code entries=("backend:$BACKEND_PORT" "frontend:$FRONTEND_PORT")
+  for code in $(companies); do entries+=("backend-$code:$(company_port "$code")"); done
+  [ -n "$(main_env LANDING_PORT)" ] && entries+=("landing:$(main_env LANDING_PORT)")
+  for entry in "${entries[@]}"; do
     name="${entry%%:*}"; port="${entry##*:}"
     if port_in_use "$port"; then ok "$name listening on :$port"; else printf ' -  %s not running\n' "$name"; fi
   done
@@ -263,8 +322,8 @@ cmd_status() {
 cmd_logs() {
   local which="${1:-all}"
   case "$which" in
-    backend|frontend) tail -n 50 -f "$RUN_DIR/$which.log" ;;
-    all) tail -n 20 -f "$RUN_DIR/backend.log" "$RUN_DIR/frontend.log" ;;
+    backend|frontend|landing|backend-*) tail -n 50 -f "$RUN_DIR/$which.log" ;;
+    all) tail -n 20 -f "$RUN_DIR"/*.log ;;
     *) die "Usage: ./dev.sh logs [backend|frontend|all]" ;;
   esac
 }

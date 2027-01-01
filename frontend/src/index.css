@@ -335,3 +335,30 @@ body:has(.login-lifting) #main-content {
     --glass-alpha: 0.95;
   }
 }
+
+/* The list of a Select and the calendar of a DateInput. More fill than .glass: it floats over text. */
+.popup-pane {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  flex-direction: column;
+  border: 1px solid var(--glass-line);
+  border-radius: 12px;
+  background: rgb(var(--glass-fill) / max(var(--glass-alpha), 0.9));
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 0 0 1px rgb(var(--line)), var(--glass-shadow);
+  color: rgb(var(--fg));
+}
+.popup-pane:popover-open {
+  display: flex;
+}
+.popup-pane [role='listbox'] {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-strong)) transparent;
+}
+/* DateInput has its own button. */
+.date-input::-webkit-calendar-picker-indicator {
+  display: none;
+}

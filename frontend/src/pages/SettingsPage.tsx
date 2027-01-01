@@ -7,6 +7,7 @@ import {
   Moon,
   Sun,
   Laptop,
+  Layers,
   Database,
   ShieldCheck,
   Server,
@@ -22,10 +23,12 @@ import {
   Save,
   type LucideIcon,
 } from 'lucide-react';
+import { BrandLogo } from '@/components/layout/BrandLogo';
 import { NavOrderEditor } from '@/components/layout/NavOrderEditor';
 import { TelegramSettings } from '@/components/settings/TelegramSettings';
 import { errorMessage } from '@/services/api';
 import type { PageTab } from '@/utils/nav';
+import { readLogo } from '@/utils/logo';
 import { brandPalette } from '@/utils/palette';
 import { Alert, Badge, Button, Card, CardBody, Field, Input, PageHeader, Tabs, Textarea, cn, type TabItem } from '@/components/ui';
 
@@ -58,6 +61,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
   const [isSaving, setIsSaving] = useState(false);
   const [jsonStatus, setJsonStatus] = useState<string>('');
   const [jsonStatusTone, setJsonStatusTone] = useState<'success' | 'danger'>('success');
+  const logoInputRef = React.useRef<HTMLInputElement>(null);
   const statusTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
@@ -155,6 +159,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
 
   const setCompany = (patch: Partial<TenantConfig['company']>) =>
     setFormData({ ...formData, company: { ...formData.company, ...patch } });
+
+  const setLogo = (logo: string) => setFormData((form) => ({ ...form, branding: { ...form.branding, logo } }));
+
+  const handlePickLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // so the same file can be picked again
+    if (!file) return;
+    try {
+      setLogo(await readLogo(file));
+    } catch {
+      flashStatus('This file could not be read as an image. Try a PNG, JPG or SVG.', 'danger', 6000);
+    }
+  };
 
   const customColor = (value: string) =>
     handleApplyColorPreset({ name: 'Custom', primary: value });
@@ -294,6 +311,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
               <p className="text-sm text-fg-muted">
                 {canEditCompany ? 'Changes apply to everyone.' : 'Only an Admin can change these details.'}
               </p>
+              <div className="flex items-center gap-4">
+                <BrandLogo logo={formData.branding.logo} className="w-16 h-16 border border-line">
+                  <span className="w-16 h-16 rounded-lg bg-primary text-primary-on flex items-center justify-center shrink-0">
+                    <Layers className="w-8 h-8" aria-hidden />
+                  </span>
+                </BrandLogo>
+                <div className="min-w-0 space-y-2">
+                  <p className="text-xs font-medium text-fg-muted">Logo</p>
+                  {canEditCompany && (
+                    <>
+                      <input ref={logoInputRef} type="file" accept="image/*" hidden onChange={handlePickLogo} />
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" icon={Upload} onClick={() => logoInputRef.current?.click()}>
+                          {formData.branding.logo ? 'Change logo' : 'Upload logo'}
+                        </Button>
+                        {formData.branding.logo && (
+                          <Button size="sm" variant="ghost" onClick={() => setLogo('')}>
+                            Remove logo
+                          </Button>
+                        )}
+                      </div>
+                      <p className="text-xs text-fg-subtle">Shown on white, on the sign-in page and in the menu. Square works best.</p>
+                    </>
+                  )}
+                </div>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Application name" required={canEditCompany}>
                   {({ id, describedBy }) => (
@@ -355,7 +398,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ navOrder, setNavOrde
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <p className="text-sm text-fg-muted">
                   Deployable configuration file (<code className="font-mono text-fg">app.config.json</code>) for this
-                  installation. Applying it changes the name, company and default color for everyone.
+                  installation. Applying it changes the name, company, logo and default color for everyone.
                 </p>
                 <Button size="sm" icon={Download} onClick={handleDownloadConfig} className="self-start sm:self-auto">
                   Download

@@ -13,9 +13,12 @@ import {
 } from '../src/components/access/grantUtils.ts';
 import { needsAttention, serverHealth, serviceAddress } from '../src/utils/monitoring.ts';
 import { brandPalette, contrast } from '../src/utils/palette.ts';
+import { addDays, addMonths, clampDate, monthDays, today } from '../src/utils/calendar.ts';
+import { arrangeOptions } from '../src/utils/options.ts';
 import { applyOverrides } from '../src/utils/preferences.ts';
 import { describeScan } from '../src/utils/scan.ts';
 import { readSsoAnswer } from '../src/utils/sso.ts';
+import { companyAddress, currentCompany } from '../src/utils/company.ts';
 import type { AccessGrant } from '../src/types/index.ts';
 
 describe('permissions', () => {
@@ -209,6 +212,40 @@ describe('menu order', () => {
   });
 });
 
+describe('select options', () => {
+  const options = [
+    ['b', 'Banking'],
+    ['ALL', 'All industries'],
+    ['e', 'energy'],
+    ['a', 'Agriculture'],
+  ].map(([value, label]) => ({ value, label }));
+  const labels = (...args: [string, boolean?]) => arrangeOptions(options, ...args).map((o) => o.label);
+
+  it('sorts from A to Z with the general choice first, and searches', () => {
+    assert.deepEqual(labels(''), ['All industries', 'Agriculture', 'Banking', 'energy']);
+    assert.deepEqual(labels(' EN '), ['energy']);
+    assert.deepEqual(labels('', true), ['Banking', 'All industries', 'energy', 'Agriculture']);
+    assert.equal(options[0].label, 'Banking'); // the original list is left alone
+  });
+});
+
+describe('calendar', () => {
+  it('moves by days and months without skipping or repeating a day', () => {
+    assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+    assert.equal(addMonths('2027-01-31', 1), '2027-02-28');
+    assert.equal(addMonths('2028-02-29', 12), '2029-02-28');
+    assert.equal(addMonths('2027-01-15', -1), '2026-12-15');
+    assert.equal(today(new Date(2027, 0, 1, 0, 30)), '2027-01-01');
+  });
+  it('shows six full weeks from Sunday and keeps dates inside the limits', () => {
+    const days = monthDays('2026-12-26');
+    assert.deepEqual([days.length, days[0], days[41]], [42, '2026-11-29', '2027-01-09']);
+    assert.equal(new Set(days).size, 42);
+    assert.equal(clampDate('2026-01-01', '2026-05-01'), '2026-05-01');
+    assert.equal(clampDate('2026-06-01', '2026-05-01', '2026-05-31'), '2026-05-31');
+  });
+});
+
 describe('saved preferences', () => {
   const defaults = { appName: 'PowerGrip', branding: { primaryColor: '#22c55e', logoText: 'P' } };
 
@@ -236,6 +273,19 @@ describe('single sign-on answer', () => {
     assert.throws(() => readSsoAnswer('?state=s1&code=c', null), /not started here/);
     assert.throws(() => readSsoAnswer('?state=s1&error=access_denied', stored), /cancelled/);
   });
+});
+
+it('a company code leads only to that company\'s own address', () => {
+  const template = 'https://{company}.pg.example';
+  assert.equal(companyAddress(template, ' Acme-1 '), 'https://acme-1.pg.example');
+  for (const bad of ['', 'ab', '-acme', 'acme-', 'evil.com/', 'evil.com#', 'a@b', 'app', 'auth', 'a'.repeat(31)]) {
+    assert.equal(companyAddress(template, bad), null, bad);
+  }
+  const at = (url: string) => currentCompany(template, new URL(url));
+  assert.equal(at('https://acme.pg.example/#clients'), 'acme');
+  assert.equal(at('https://app.pg.example'), null);
+  assert.equal(at('https://pg.example'), null);
+  assert.equal(at('https://acme.other.example'), null);
 });
 
 it('a scan says which assets still have to be imported', () => {

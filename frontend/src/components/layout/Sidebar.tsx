@@ -3,6 +3,7 @@ import { LayoutDashboard, Building2, FolderGit2, Server, KeyRound, Users, Clock,
 import { useTheme } from '@/context/ThemeContext';
 import { useTenantConfig } from '@/context/TenantConfigContext';
 import { cn } from '@/components/ui';
+import { BrandLogo } from './BrandLogo';
 
 import type { NavTab, PageTab } from '@/utils/nav';
 export type { NavTab };
@@ -86,9 +87,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, order
       className="glass hidden lg:flex flex-col w-64 shrink-0 sticky top-3 my-3 ml-3 h-[calc(100dvh-1.5rem)] rounded-2xl"
     >
       <div className="flex items-center gap-2.5 h-14 px-4 border-b border-line">
-        <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shrink-0">
-          <Layers className="w-4 h-4 text-primary-on" aria-hidden />
-        </div>
+        <BrandLogo logo={config.branding.logo} className="w-8 h-8">
+          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4 text-primary-on" aria-hidden />
+          </div>
+        </BrandLogo>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-fg leading-tight truncate">{config.appName}</p>
           <p className="text-xs text-fg-subtle truncate">{config.tagline}</p>

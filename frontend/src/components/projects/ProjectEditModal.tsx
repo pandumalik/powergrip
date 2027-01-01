@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FolderGit2, Trash2, UserPlus, Users } from 'lucide-react';
-import { Alert, Avatar, Badge, Button, Field, IconButton, Input, Modal, Select, Textarea, humanize } from '@/components/ui';
+import { Alert, Avatar, Badge, Button, Field, IconButton, DateInput, Input, Modal, Select, Textarea, humanize } from '@/components/ui';
 import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
 import type { RolePermissions } from '@/utils/permissions';
@@ -256,9 +256,8 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
           </Field>
           <Field label="Start date" required>
             {({ id }) => (
-              <Input
+              <DateInput
                 id={id}
-                type="date"
                 required
                 readOnly={!canEdit}
                 value={editingProject.startDate}
@@ -271,9 +270,8 @@ export const ProjectEditModal: React.FC<ProjectEditModalProps> = ({
           </Field>
           <Field label="Target end date" error={editDateError || undefined}>
             {({ id, describedBy, invalid }) => (
-              <Input
+              <DateInput
                 id={id}
-                type="date"
                 min={editingProject.startDate}
                 readOnly={!canEdit}
                 aria-describedby={describedBy}

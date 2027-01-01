@@ -1,8 +1,8 @@
 import React, { useId } from 'react';
-import { ChevronDown } from 'lucide-react';
 import { cn } from './cn';
 
-const control =
+/** Shared look of every field. */
+export const control =
   'w-full rounded-lg border border-line-strong bg-surface/60 text-fg text-sm placeholder:text-fg-subtle ' +
   'transition-colors duration-150 hover:border-fg-subtle focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30 ' +
   'disabled:opacity-60 disabled:cursor-not-allowed aria-[invalid=true]:border-danger';
@@ -50,18 +50,6 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
   ),
 );
 Textarea.displayName = 'Textarea';
-
-export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
-  ({ className, children, ...rest }, ref) => (
-    <div className="relative">
-      <select ref={ref} className={cn(control, 'h-10 sm:h-9 pl-3 pr-9 appearance-none cursor-pointer', className)} {...rest}>
-        {children}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle" aria-hidden />
-    </div>
-  ),
-);
-Select.displayName = 'Select';
 
 export interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
   label?: React.ReactNode;
