@@ -43,8 +43,7 @@ pub fn router() -> Router<AppState> {
         .route("/employees/:id/offboard", patch(offboard_employee))
 }
 
-const EMPLOYEE_SELECT_SCOPED: &str = r#"
-    SELECT
+const EMPLOYEE_COLUMNS: &str = r#"
         e.id, e.user_id, e.department_id, e.manager_id, e.employee_number,
         e.first_name, e.last_name, e.email, e.job_title,
         e.hierarchy_path::text as hierarchy_path,
@@ -60,7 +59,10 @@ const EMPLOYEE_SELECT_SCOPED: &str = r#"
                 SELECT id, employee_number, first_name, last_name, email, job_title
                 FROM employees WHERE id = e.manager_id
             ) m
-        )::json, 'null'::json) AS manager,
+        )::json, 'null'::json) AS manager
+"#;
+
+const EMPLOYEE_ACCESS_GRANTS: &str = r#"
         COALESCE((
             SELECT json_agg(json_build_object(
                 'id', ag.id,
@@ -72,7 +74,6 @@ const EMPLOYEE_SELECT_SCOPED: &str = r#"
             )) FROM access_grants ag
             WHERE ag.employee_id = e.id AND ($1 = false OR ag.employee_id = $2)
         ), '[]'::json) AS access_grants
-    FROM employees e
 "#;
 
 async fn fetch_employee_by_id_scoped(
@@ -83,13 +84,15 @@ async fn fetch_employee_by_id_scoped(
     let own_only = viewer.is_some_and(|u| !u.is_privileged());
     let viewer_id = viewer.map(|u| u.id);
 
-    sqlx::query_as::<_, Employee>(&format!("{EMPLOYEE_SELECT_SCOPED} WHERE e.id = $3"))
-        .bind(own_only)
-        .bind(viewer_id)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| not_found(id))
+    sqlx::query_as::<_, Employee>(&format!(
+        "SELECT {EMPLOYEE_COLUMNS}, {EMPLOYEE_ACCESS_GRANTS} FROM employees e WHERE e.id = $3"
+    ))
+    .bind(own_only)
+    .bind(viewer_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| not_found(id))
 }
 
 async fn fetch_employee_by_id(pool: &PgPool, id: Uuid) -> Result<Employee, AppError> {
@@ -163,15 +166,11 @@ struct ListQuery {
 
 async fn list_employees(
     State(pool): State<PgPool>,
-    user: CurrentUser,
     Query(query): Query<ListQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let own_only = !user.is_privileged();
     let rows = sqlx::query_as::<_, Employee>(&format!(
-        "{EMPLOYEE_SELECT_SCOPED} WHERE (e.employment_status::text = ANY($3)) <> $4 ORDER BY e.created_at DESC"
+        "SELECT {EMPLOYEE_COLUMNS} FROM employees e WHERE (e.employment_status::text = ANY($1)) <> $2 ORDER BY e.created_at DESC"
     ))
-    .bind(own_only)
-    .bind(user.id)
     .bind(ACTIVE_STATUSES)
     .bind(query.archived)
     .fetch_all(&pool)

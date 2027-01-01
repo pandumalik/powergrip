@@ -4,6 +4,7 @@ pub mod jobs;
 pub mod monitoring;
 pub mod telegram;
 pub mod timebot;
+mod timebot_commands;
 pub mod timesheet_excel;
 pub mod timesheet_parser;
 

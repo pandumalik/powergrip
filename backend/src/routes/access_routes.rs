@@ -14,8 +14,8 @@ use crate::auth::{is_active_employment_status, CurrentUser, Role, ADMIN, ADMIN_M
 use crate::error::AppError;
 use crate::input::{non_blank, required, required_if_sent};
 use crate::models::{
-    AccessAuditLog, AccessGrant, RequestAccessDto, ReviewNotesDto, RevokeReasonDto,
-    UpdateAccessGrantDto,
+    AccessAuditLog, AccessGrant, AccessLevel, AccessStatus, GrantType, RequestAccessDto,
+    ReviewNotesDto, RevokeReasonDto, UpdateAccessGrantDto,
 };
 use crate::state::AppState;
 
@@ -36,16 +36,14 @@ pub fn router() -> Router<AppState> {
         .route("/accesses/:id/cancel", patch(cancel_access))
 }
 
-const ELEVATED_LEVELS: &[&str] = &["ADMIN", "ROOT_SUPERADMIN"];
-const OPEN_STATES: &[&str] = &["PENDING", "ENDORSED"];
+const ELEVATED_LEVELS: &[AccessLevel] = &[AccessLevel::Admin, AccessLevel::RootSuperadmin];
+const OPEN_STATES: &[AccessStatus] = &[AccessStatus::Pending, AccessStatus::Endorsed];
 const DEFAULT_DURATION_HOURS: i64 = 4;
 const MAX_DURATION_HOURS: i64 = 24 * 30;
 
-const GRANT_SELECT: &str = r#"
-    SELECT
+const GRANT_COLUMNS: &str = r#"
         ag.id, ag.employee_id, ag.inventory_id, ag.project_id,
-        ag.access_level::text as access_level, ag.grant_type::text as grant_type,
-        ag.status::text as status, ag.justification,
+        ag.access_level, ag.grant_type, ag.status, ag.justification,
         ag.requested_start_time, ag.requested_end_time,
         ag.valid_from, ag.valid_until,
         ag.reviewed_by, ag.reviewed_at, ag.review_notes,
@@ -62,21 +60,25 @@ const GRANT_SELECT: &str = r#"
                 SELECT id, asset_tag as "assetTag", name, provider::text as provider, region, host(primary_ip) as "primaryIp"
                 FROM inventories WHERE id = ag.inventory_id
             ) i
-        ) AS inventory,
+        ) AS inventory
+"#;
+
+const GRANT_PROJECT: &str = r#"
         COALESCE((
             SELECT to_json(p) FROM (
                 SELECT id, code, name FROM projects WHERE id = ag.project_id
             ) p
         )::json, 'null'::json) AS project
-    FROM access_grants ag
 "#;
 
 async fn fetch_access_grant_by_id(pool: &PgPool, id: Uuid) -> Result<AccessGrant, AppError> {
-    sqlx::query_as::<_, AccessGrant>(&format!("{GRANT_SELECT} WHERE ag.id = $1"))
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| not_found(id))
+    sqlx::query_as::<_, AccessGrant>(&format!(
+        "SELECT {GRANT_COLUMNS}, {GRANT_PROJECT} FROM access_grants ag WHERE ag.id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| not_found(id))
 }
 
 fn not_found(id: Uuid) -> AppError {
@@ -85,11 +87,11 @@ fn not_found(id: Uuid) -> AppError {
 
 #[derive(sqlx::FromRow)]
 struct LockedGrant {
-    status: String,
+    status: AccessStatus,
     employee_id: Uuid,
     inventory_id: Uuid,
-    access_level: String,
-    grant_type: String,
+    access_level: AccessLevel,
+    grant_type: GrantType,
     valid_from: Option<DateTime<Utc>>,
     valid_until: Option<DateTime<Utc>>,
     metadata: Option<Value>,
@@ -98,8 +100,7 @@ struct LockedGrant {
 async fn lock_grant(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<LockedGrant, AppError> {
     sqlx::query_as(
         r#"
-        SELECT status::text AS status, employee_id, inventory_id,
-               access_level::text AS access_level, grant_type::text AS grant_type,
+        SELECT status, employee_id, inventory_id, access_level, grant_type,
                valid_from, valid_until, metadata
         FROM access_grants WHERE id = $1 FOR UPDATE
         "#,
@@ -139,7 +140,11 @@ async fn audit<'a>(
     Ok(())
 }
 
-fn require_state(status: &str, allowed: &[&str], action: &str) -> Result<(), AppError> {
+fn require_state(
+    status: AccessStatus,
+    allowed: &[AccessStatus],
+    action: &str,
+) -> Result<(), AppError> {
     if allowed.contains(&status) {
         Ok(())
     } else {
@@ -185,7 +190,7 @@ async fn employment_status(
 fn validate_approval(
     actor: &CurrentUser,
     grant_employee_id: Uuid,
-    access_level: &str,
+    access_level: AccessLevel,
 ) -> Result<(), AppError> {
     actor.require(ADMIN_MANAGER)?;
     if grant_employee_id == actor.id {
@@ -204,10 +209,10 @@ fn validate_approval(
 
 fn compute_approved_valid_until(
     now: DateTime<Utc>,
-    grant_type: &str,
+    grant_type: GrantType,
     metadata: Option<&Value>,
 ) -> Option<DateTime<Utc>> {
-    if grant_type == "PERMANENT" {
+    if grant_type == GrantType::Permanent {
         return None;
     }
     let hours = metadata
@@ -226,8 +231,8 @@ fn edited_valid_until(
     grant: &LockedGrant,
     dto: &UpdateAccessGrantDto,
 ) -> Result<Option<DateTime<Utc>>, AppError> {
-    let grant_type = dto.grant_type.as_deref().unwrap_or(&grant.grant_type);
-    if grant_type == "PERMANENT" {
+    let grant_type = dto.grant_type.unwrap_or(grant.grant_type);
+    if grant_type == GrantType::Permanent {
         if dto.valid_until.is_some() {
             return Err(AppError::BadRequest(
                 "A permanent grant has no validUntil.".to_string(),
@@ -237,7 +242,7 @@ fn edited_valid_until(
         return Ok(grant.valid_until.filter(|_| !made_permanent));
     }
     let until = dto.valid_until.or(grant.valid_until);
-    if until.is_none() && grant.status == "ACTIVE" {
+    if until.is_none() && grant.status == AccessStatus::Active {
         return Ok(compute_approved_valid_until(
             now,
             grant_type,
@@ -265,7 +270,7 @@ async fn list_accesses(
 ) -> Result<impl IntoResponse, AppError> {
     let own_only = !user.is_privileged();
     let rows = sqlx::query_as::<_, AccessGrant>(&format!(
-        "{GRANT_SELECT} WHERE ($1 = false OR ag.employee_id = $2) ORDER BY ag.created_at DESC"
+        "SELECT {GRANT_COLUMNS} FROM access_grants ag WHERE ($1 = false OR ag.employee_id = $2) ORDER BY ag.created_at DESC"
     ))
     .bind(own_only)
     .bind(user.id)
@@ -329,12 +334,12 @@ async fn request_access(
         .transpose()?;
     let justification = required(&dto.justification, "justification")?;
 
-    let access_level = dto.access_level.unwrap_or_else(|| "READ_ONLY".to_string());
-    let grant_type = dto
-        .grant_type
-        .unwrap_or_else(|| "TEMPORARY_TIMED".to_string());
+    let access_level = dto.access_level.unwrap_or(AccessLevel::ReadOnly);
+    let grant_type = dto.grant_type.unwrap_or(GrantType::TemporaryTimed);
     let duration_hours = dto.duration_hours.unwrap_or(DEFAULT_DURATION_HOURS);
-    if grant_type == "TEMPORARY_TIMED" && !(1..=MAX_DURATION_HOURS).contains(&duration_hours) {
+    if grant_type == GrantType::TemporaryTimed
+        && !(1..=MAX_DURATION_HOURS).contains(&duration_hours)
+    {
         return Err(AppError::BadRequest(format!(
             "durationHours must be between 1 and {}.",
             MAX_DURATION_HOURS
@@ -343,7 +348,7 @@ async fn request_access(
 
     let now = Utc::now();
     let requested_end_time =
-        (grant_type == "TEMPORARY_TIMED").then(|| now + Duration::hours(duration_hours));
+        (grant_type == GrantType::TemporaryTimed).then(|| now + Duration::hours(duration_hours));
 
     let mut tx = pool.begin().await?;
     let status = employment_status(&mut tx, emp_id).await?;
@@ -361,7 +366,7 @@ async fn request_access(
         )
         VALUES (
             $1, $2, $3,
-            $4::access_level_enum, $5::access_grant_type_enum, 'PENDING'::access_status_enum, $6,
+            $4, $5, 'PENDING', $6,
             $7, $8, $9
         )
         RETURNING id
@@ -370,8 +375,8 @@ async fn request_access(
     .bind(emp_id)
     .bind(inv_id)
     .bind(proj_id)
-    .bind(&access_level)
-    .bind(&grant_type)
+    .bind(access_level)
+    .bind(grant_type)
     .bind(justification)
     .bind(now)
     .bind(requested_end_time)
@@ -419,8 +424,8 @@ async fn update_access_grant(
 
     let query = r#"
         UPDATE access_grants SET
-            access_level = COALESCE($2::access_level_enum, access_level),
-            grant_type = COALESCE($3::access_grant_type_enum, grant_type),
+            access_level = COALESCE($2, access_level),
+            grant_type = COALESCE($3, grant_type),
             justification = COALESCE($4, justification),
             valid_from = COALESCE($5, valid_from),
             valid_until = $6,
@@ -433,8 +438,8 @@ async fn update_access_grant(
 
     sqlx::query(query)
         .bind(id)
-        .bind(&dto.access_level)
-        .bind(&dto.grant_type)
+        .bind(dto.access_level)
+        .bind(dto.grant_type)
         .bind(&justification)
         .bind(dto.valid_from)
         .bind(effective_until)
@@ -473,8 +478,8 @@ async fn approve_access(
 
     let mut tx = pool.begin().await?;
     let grant = lock_grant(&mut tx, id).await?;
-    require_state(&grant.status, OPEN_STATES, "approve")?;
-    validate_approval(&user, grant.employee_id, &grant.access_level)?;
+    require_state(grant.status, OPEN_STATES, "approve")?;
+    validate_approval(&user, grant.employee_id, grant.access_level)?;
 
     let status = employment_status(&mut tx, grant.employee_id).await?;
     if !is_active_employment_status(&status) {
@@ -498,7 +503,7 @@ async fn approve_access(
     }
 
     let now = Utc::now();
-    let valid_until = compute_approved_valid_until(now, &grant.grant_type, grant.metadata.as_ref());
+    let valid_until = compute_approved_valid_until(now, grant.grant_type, grant.metadata.as_ref());
     let notes = dto
         .notes
         .or(dto.reason)
@@ -543,7 +548,7 @@ async fn reject_access(
 
     let mut tx = pool.begin().await?;
     let grant = lock_grant(&mut tx, id).await?;
-    require_state(&grant.status, OPEN_STATES, "reject")?;
+    require_state(grant.status, OPEN_STATES, "reject")?;
 
     let notes = dto
         .notes
@@ -607,10 +612,18 @@ async fn close_grant(
     verb: &str,
     reason: &str,
 ) -> Result<Json<AccessGrant>, AppError> {
-    let (allowed, status, action): (&[&str], _, _) = if verb == "revoke" {
-        (&["ACTIVE"], "REVOKED", "ACCESS_REVOKED")
+    let (allowed, status, action): (&[AccessStatus], _, _) = if verb == "revoke" {
+        (
+            &[AccessStatus::Active],
+            AccessStatus::Revoked,
+            "ACCESS_REVOKED",
+        )
     } else {
-        (OPEN_STATES, "CANCELLED", "ACCESS_REQUEST_CANCELLED")
+        (
+            OPEN_STATES,
+            AccessStatus::Cancelled,
+            "ACCESS_REQUEST_CANCELLED",
+        )
     };
     let mut tx = pool.begin().await?;
     let grant = lock_grant(&mut tx, id).await?;
@@ -619,12 +632,12 @@ async fn close_grant(
             "You can only {verb} your own access."
         )));
     }
-    require_state(&grant.status, allowed, verb)?;
+    require_state(grant.status, allowed, verb)?;
 
     sqlx::query(
         r#"
         UPDATE access_grants SET
-            status = $4::access_status_enum,
+            status = $4,
             revoked_by = $2, revoked_at = CURRENT_TIMESTAMP, revocation_reason = $3,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
@@ -714,7 +727,7 @@ pub async fn close_all_grants_for_employee(
             revoked_by = $2, revoked_at = CURRENT_TIMESTAMP, revocation_reason = $3,
             updated_at = CURRENT_TIMESTAMP
         WHERE employee_id = $1 AND status IN ('ACTIVE', 'PENDING', 'ENDORSED')
-        RETURNING id, inventory_id, status::text AS status
+        RETURNING id, inventory_id, status
         "#,
     )
     .bind(employee_id)
@@ -724,8 +737,8 @@ pub async fn close_all_grants_for_employee(
     .await?;
 
     for row in &rows {
-        let status: String = row.get("status");
-        let action = if status == "REVOKED" {
+        let status: AccessStatus = row.get("status");
+        let action = if status == AccessStatus::Revoked {
             "ACCESS_REVOKED"
         } else {
             "ACCESS_REQUEST_CANCELLED"
@@ -768,31 +781,35 @@ mod tests {
         let employee = user_with_role(Role::Employee);
         let requester = Uuid::new_v4();
 
-        assert!(validate_approval(&admin, admin.id, "READ_ONLY").is_err());
-        assert!(validate_approval(&manager, manager.id, "READ_ONLY").is_err());
+        assert!(validate_approval(&admin, admin.id, AccessLevel::ReadOnly).is_err());
+        assert!(validate_approval(&manager, manager.id, AccessLevel::ReadOnly).is_err());
 
-        assert!(validate_approval(&employee, requester, "READ_ONLY").is_err());
+        assert!(validate_approval(&employee, requester, AccessLevel::ReadOnly).is_err());
 
-        assert!(validate_approval(&manager, requester, "READ_ONLY").is_ok());
-        assert!(validate_approval(&manager, requester, "READ_WRITE").is_ok());
-        assert!(validate_approval(&manager, requester, "ADMIN").is_err());
-        assert!(validate_approval(&manager, requester, "ROOT_SUPERADMIN").is_err());
+        assert!(validate_approval(&manager, requester, AccessLevel::ReadOnly).is_ok());
+        assert!(validate_approval(&manager, requester, AccessLevel::ReadWrite).is_ok());
+        assert!(validate_approval(&manager, requester, AccessLevel::Admin).is_err());
+        assert!(validate_approval(&manager, requester, AccessLevel::RootSuperadmin).is_err());
 
-        assert!(validate_approval(&admin, requester, "ADMIN").is_ok());
-        assert!(validate_approval(&admin, requester, "ROOT_SUPERADMIN").is_ok());
+        assert!(validate_approval(&admin, requester, AccessLevel::Admin).is_ok());
+        assert!(validate_approval(&admin, requester, AccessLevel::RootSuperadmin).is_ok());
     }
 
     #[test]
     fn approved_valid_until_clamps_duration_safely() {
         let now = Utc::now();
         assert_eq!(
-            compute_approved_valid_until(now, "PERMANENT", Some(&json!({"durationHours": 8}))),
+            compute_approved_valid_until(
+                now,
+                GrantType::Permanent,
+                Some(&json!({"durationHours": 8}))
+            ),
             None
         );
         assert_eq!(
             compute_approved_valid_until(
                 now,
-                "TEMPORARY_TIMED",
+                GrantType::TemporaryTimed,
                 Some(&json!({"durationHours": 12}))
             ),
             Some(now + Duration::hours(12))
@@ -800,7 +817,7 @@ mod tests {
         assert_eq!(
             compute_approved_valid_until(
                 now,
-                "TEMPORARY_TIMED",
+                GrantType::TemporaryTimed,
                 Some(&json!({"durationHours": -10}))
             ),
             Some(now + Duration::hours(DEFAULT_DURATION_HOURS))
@@ -808,7 +825,7 @@ mod tests {
         assert_eq!(
             compute_approved_valid_until(
                 now,
-                "TEMPORARY_TIMED",
+                GrantType::TemporaryTimed,
                 Some(&json!({"durationHours": i64::MAX}))
             ),
             Some(now + Duration::hours(MAX_DURATION_HOURS))
@@ -819,46 +836,67 @@ mod tests {
     fn edits_keep_the_end_date_in_line_with_the_grant_type() {
         let now = Utc::now();
         let later = Some(now + Duration::hours(9));
-        let edit = |status: &str, grant_type: &str, valid_until, change: Value| {
+        let edit = |status: AccessStatus, grant_type: GrantType, valid_until, change: Value| {
             let grant = LockedGrant {
-                status: status.into(),
+                status,
                 employee_id: Uuid::nil(),
                 inventory_id: Uuid::nil(),
-                access_level: "READ_ONLY".into(),
-                grant_type: grant_type.into(),
+                access_level: AccessLevel::ReadOnly,
+                grant_type,
                 valid_from: Some(now),
                 valid_until,
                 metadata: Some(json!({ "durationHours": 2 })),
             };
             edited_valid_until(now, &grant, &serde_json::from_value(change).unwrap())
         };
-        let (permanent, timed) = ("PERMANENT", "TEMPORARY_TIMED");
-        let to = |grant_type: &str| json!({ "grantType": grant_type });
+        let (permanent, timed) = (GrantType::Permanent, GrantType::TemporaryTimed);
+        let to = |grant_type: GrantType| json!({ "grantType": grant_type });
 
-        assert_eq!(edit("ACTIVE", timed, later, to(permanent)).unwrap(), None);
         assert_eq!(
-            edit("ACTIVE", permanent, None, to(timed)).unwrap(),
+            edit(AccessStatus::Active, timed, later, to(permanent)).unwrap(),
+            None
+        );
+        assert_eq!(
+            edit(AccessStatus::Active, permanent, None, to(timed)).unwrap(),
             Some(now + Duration::hours(2)),
             "a temporary grant must end"
         );
-        assert_eq!(edit("PENDING", permanent, None, to(timed)).unwrap(), None);
+        assert_eq!(
+            edit(AccessStatus::Pending, permanent, None, to(timed)).unwrap(),
+            None
+        );
         for grant_type in [permanent, timed] {
             let unrelated = json!({ "justification": "x" });
-            assert_eq!(edit("ACTIVE", grant_type, later, unrelated).unwrap(), later);
+            assert_eq!(
+                edit(AccessStatus::Active, grant_type, later, unrelated).unwrap(),
+                later
+            );
         }
         assert_eq!(
-            edit("ACTIVE", timed, None, json!({ "validUntil": later })).unwrap(),
+            edit(
+                AccessStatus::Active,
+                timed,
+                None,
+                json!({ "validUntil": later })
+            )
+            .unwrap(),
             later
         );
-        assert!(edit("ACTIVE", permanent, None, json!({ "validUntil": later })).is_err());
+        assert!(edit(
+            AccessStatus::Active,
+            permanent,
+            None,
+            json!({ "validUntil": later })
+        )
+        .is_err());
     }
 
     #[test]
     fn state_and_window_validation() {
-        assert!(require_state("PENDING", OPEN_STATES, "approve").is_ok());
-        assert!(require_state("ENDORSED", OPEN_STATES, "approve").is_ok());
-        assert!(require_state("ACTIVE", OPEN_STATES, "approve").is_err());
-        assert!(require_state("REVOKED", &["ACTIVE"], "revoke").is_err());
+        assert!(require_state(AccessStatus::Pending, OPEN_STATES, "approve").is_ok());
+        assert!(require_state(AccessStatus::Endorsed, OPEN_STATES, "approve").is_ok());
+        assert!(require_state(AccessStatus::Active, OPEN_STATES, "approve").is_err());
+        assert!(require_state(AccessStatus::Revoked, &[AccessStatus::Active], "revoke").is_err());
 
         let now = Utc::now();
         assert!(validate_valid_window(Some(now), Some(now + Duration::hours(1))).is_ok());

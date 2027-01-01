@@ -50,7 +50,6 @@ fn validate_contract_inputs(
 }
 
 const CLIENT_COLUMNS: &str = r#"
-    SELECT
         c.id, c.code, c.name, c.status::text as status, c.industry, c.billing_email, c.contact_phone,
         c.country, c.city, c.address, c.timezone, c.metadata, c.created_at, c.updated_at,
         COALESCE((
@@ -70,7 +69,10 @@ const CLIENT_COLUMNS: &str = r#"
                 'createdAt', ct.created_at,
                 'updatedAt', ct.updated_at
             )) FROM contracts ct WHERE ct.client_id = c.id
-        ), '[]'::json) AS contracts,
+        ), '[]'::json) AS contracts
+"#;
+
+const CLIENT_DETAILS: &str = r#"
         COALESCE((
             SELECT json_agg(json_build_object(
                 'id', p.id,
@@ -86,16 +88,7 @@ const CLIENT_COLUMNS: &str = r#"
                 'createdAt', p.created_at,
                 'updatedAt', p.updated_at
             )) FROM projects p WHERE p.client_id = c.id
-        ), '[]'::json) AS projects
-"#;
-
-const CONTRACT_COLUMNS: &str = "id, client_id, contract_number, title,
-    contract_type::text AS contract_type, start_date, end_date, sla_level, status::text AS status,
-    to_json(value) AS value, currency, document_url, created_at, updated_at";
-
-async fn fetch_client_by_id(pool: &PgPool, id: Uuid) -> Result<Client, AppError> {
-    let query = format!(
-        r#"{CLIENT_COLUMNS},
+        ), '[]'::json) AS projects,
         COALESCE((
             SELECT json_agg(json_build_object(
                 'id', i.id,
@@ -113,13 +106,20 @@ async fn fetch_client_by_id(pool: &PgPool, id: Uuid) -> Result<Client, AppError>
                 'updatedAt', i.updated_at
             )) FROM inventories i WHERE i.client_id = c.id
         ), '[]'::json) AS inventories
-        FROM clients c WHERE c.id = $1"#
-    );
-    sqlx::query_as::<_, Client>(&query)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| not_found(id))
+"#;
+
+const CONTRACT_COLUMNS: &str = "id, client_id, contract_number, title,
+    contract_type::text AS contract_type, start_date, end_date, sla_level, status::text AS status,
+    to_json(value) AS value, currency, document_url, created_at, updated_at";
+
+async fn fetch_client_by_id(pool: &PgPool, id: Uuid) -> Result<Client, AppError> {
+    sqlx::query_as::<_, Client>(&format!(
+        "SELECT {CLIENT_COLUMNS}, {CLIENT_DETAILS} FROM clients c WHERE c.id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| not_found(id))
 }
 
 fn not_found(id: Uuid) -> AppError {
@@ -127,7 +127,7 @@ fn not_found(id: Uuid) -> AppError {
 }
 
 async fn list_clients(State(pool): State<PgPool>) -> Result<Json<Vec<Client>>, AppError> {
-    let query = format!("{CLIENT_COLUMNS} FROM clients c ORDER BY c.created_at DESC");
+    let query = format!("SELECT {CLIENT_COLUMNS} FROM clients c ORDER BY c.created_at DESC");
     let rows = sqlx::query_as::<_, Client>(&query).fetch_all(&pool).await?;
     Ok(Json(rows))
 }

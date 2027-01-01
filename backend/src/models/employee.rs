@@ -33,6 +33,7 @@ pub struct Employee {
     pub manager: Option<Value>,
     #[sqlx(json(nullable))]
     #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub access_grants: Option<Vec<Value>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

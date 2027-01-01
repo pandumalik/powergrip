@@ -44,8 +44,7 @@ fn validate_roster(members: Value) -> Result<Value, AppError> {
     Ok(members)
 }
 
-const PROJECT_SELECT: &str = r#"
-    SELECT
+const PROJECT_COLUMNS: &str = r#"
         p.id, p.client_id, p.contract_id, p.project_manager_id, p.code, p.name,
         p.project_type::text as project_type, p.status::text as status,
         p.start_date, p.end_date, p.description, p.assigned_members, p.tags, p.version,
@@ -55,7 +54,10 @@ const PROJECT_SELECT: &str = r#"
                 SELECT id, code, name, status::text as status, billing_email, country, timezone
                 FROM clients WHERE id = p.client_id
             ) c
-        ) AS client,
+        ) AS client
+"#;
+
+const PROJECT_DETAILS: &str = r#"
         COALESCE((
             SELECT to_json(ct) FROM (
                 SELECT id, contract_number, title, contract_type::text as contract_type, status::text as status
@@ -85,7 +87,6 @@ const PROJECT_SELECT: &str = r#"
                 'updatedAt', i.updated_at
             )) FROM inventories i WHERE i.project_id = p.id
         ), '[]'::json) AS inventories
-    FROM projects p
 "#;
 
 fn not_found(id: Uuid) -> AppError {
@@ -93,15 +94,17 @@ fn not_found(id: Uuid) -> AppError {
 }
 
 async fn fetch_project_by_id(pool: &PgPool, id: Uuid) -> Result<Project, AppError> {
-    sqlx::query_as::<_, Project>(&format!("{PROJECT_SELECT} WHERE p.id = $1"))
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| not_found(id))
+    sqlx::query_as::<_, Project>(&format!(
+        "SELECT {PROJECT_COLUMNS}, {PROJECT_DETAILS} FROM projects p WHERE p.id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| not_found(id))
 }
 
 async fn list_projects(State(pool): State<PgPool>) -> Result<Json<Vec<Project>>, AppError> {
-    let query = format!("{PROJECT_SELECT} ORDER BY p.created_at DESC");
+    let query = format!("SELECT {PROJECT_COLUMNS} FROM projects p ORDER BY p.created_at DESC");
     let rows = sqlx::query_as::<_, Project>(&query)
         .fetch_all(&pool)
         .await?;

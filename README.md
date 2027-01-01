@@ -327,6 +327,8 @@ cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && 
 cd frontend && npm run typecheck && npm test && npm run build
 ```
 
+`cargo test` needs a Postgres in `DATABASE_URL` and creates a temporary database there for each API test. [CLAUDE.md](CLAUDE.md) shows how to start one.
+
 [GitHub Actions](.github/workflows/ci.yml) runs these on every pull request, builds both container images, and scans for leaked secrets, unsafe configuration and vulnerable dependencies. The design rules are in [MASTER.md](design-system/powergrip/MASTER.md).
 
 ## Repository layout
@@ -335,10 +337,10 @@ cd frontend && npm run typecheck && npm test && npm run build
 additional/     docker-compose (Postgres, Keycloak, backend, frontend), DB init scripts, Keycloak realm and login theme
 backend/        Rust API: src/routes (HTTP handlers), src/services (GCP discovery, monitoring,
                 Telegram bots, background jobs),
-                src/auth.rs (sessions, roles), migrations/
+                src/auth.rs (sessions, roles), migrations/, tests/ (API tests against a real database)
 frontend/       React app: src/pages, src/components, src/services/api (one module per resource)
 context/        Notes on the Telegram timesheet bot
-simulation/     Tests the Keycloak import against real containers, with its latest results
+simulation/     Tests the Keycloak import against real containers, with its latest results; perf.mjs compares the speed of two builds (results in PERFORMANCE.md)
 design-system/  Colors, typography and component rules
 docs/           Screenshots used in this file
 ```

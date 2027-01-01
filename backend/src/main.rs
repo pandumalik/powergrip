@@ -1,15 +1,3 @@
-mod auth;
-mod config;
-mod crypto;
-mod db;
-mod error;
-mod input;
-mod models;
-mod patch;
-mod routes;
-mod services;
-mod state;
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,8 +8,9 @@ use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::crypto::CredentialCipher;
-use crate::state::AppState;
+use powergrip_backend::crypto::CredentialCipher;
+use powergrip_backend::state::AppState;
+use powergrip_backend::{config, db, routes, services};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -32,12 +32,15 @@ pub struct Inventory {
     pub client: Option<Value>,
     #[sqlx(json(nullable))]
     #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<Value>,
     #[sqlx(json(nullable))]
     #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub access_grants: Option<Vec<Value>>,
     #[sqlx(json(nullable))]
     #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<Vec<Value>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

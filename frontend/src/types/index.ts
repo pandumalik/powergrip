@@ -66,8 +66,6 @@ export interface Client {
   timezone: string;
   metadata?: Record<string, any>;
   contracts?: Contract[];
-  projects?: Project[];
-  inventories?: InventoryItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -112,9 +110,6 @@ export interface Project {
   assignedMembers: AssignedMember[];
   tags?: string[];
   client?: Client;
-  contract?: Contract;
-  projectManager?: Employee;
-  inventories?: InventoryItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -166,7 +161,6 @@ export interface InventoryItem {
   connectionInfo: Record<string, any>;
   tags?: Record<string, any>;
   client?: Client;
-  project?: Project;
   createdAt: string;
   updatedAt: string;
 }
@@ -193,7 +187,6 @@ export interface AccessGrant {
   metadata?: Record<string, any>;
   employee?: Employee;
   inventory?: InventoryItem;
-  project?: Project;
   createdAt: string;
   updatedAt: string;
 }

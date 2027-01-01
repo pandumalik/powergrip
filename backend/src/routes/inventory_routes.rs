@@ -55,8 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/inventories/:id/history", get(get_inventory_history))
 }
 
-const INVENTORY_SELECT: &str = r#"
-    SELECT
+const INVENTORY_COLUMNS: &str = r#"
         i.id, i.client_id, i.project_id, i.asset_tag, i.name,
         i.asset_scope::text as asset_scope, i.asset_type::text as asset_type,
         i.environment::text as environment, i.status::text as status,
@@ -67,7 +66,10 @@ const INVENTORY_SELECT: &str = r#"
                 SELECT id, code, name, status::text as status, billing_email, country
                 FROM clients WHERE id = i.client_id
             ) c
-        )::json, 'null'::json) AS client,
+        )::json, 'null'::json) AS client
+"#;
+
+const INVENTORY_DETAILS: &str = r#"
         COALESCE((
             SELECT to_json(p) FROM (
                 SELECT id, code, name, project_type::text as project_type, status::text as status
@@ -95,15 +97,10 @@ const INVENTORY_SELECT: &str = r#"
                 'source', h.source,
                 'createdAt', h.created_at
             ) ORDER BY h.created_at DESC) FROM (
-                SELECT * FROM inventory_history WHERE inventory_id = i.id ORDER BY created_at DESC LIMIT {history_limit}
+                SELECT * FROM inventory_history WHERE inventory_id = i.id ORDER BY created_at DESC LIMIT 25
             ) h
         ), '[]'::json) AS history
-    FROM inventories i
 "#;
-
-fn inventory_select(history_limit: u32) -> String {
-    INVENTORY_SELECT.replace("{history_limit}", &history_limit.to_string())
-}
 
 fn not_found(id: Uuid) -> AppError {
     AppError::NotFound(format!("Inventory item {id} not found"))
@@ -121,23 +118,18 @@ fn validate_optional_ip(raw: Option<String>) -> Result<Option<String>, AppError>
 
 async fn list_inventories(
     State(pool): State<PgPool>,
-    user: CurrentUser,
     Query(filters): Query<InventoryFilterQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let own_only = !user.is_privileged();
     let query = format!(
-        r#"{}
-        WHERE ($3::text IS NULL OR i.asset_scope::text = $3)
-          AND ($4::text IS NULL OR i.asset_type::text = $4)
-          AND ($5::text IS NULL OR i.provider::text = $5)
-          AND ($6::uuid IS NULL OR i.client_id = $6)
-        ORDER BY i.created_at DESC"#,
-        inventory_select(10)
+        r#"SELECT {INVENTORY_COLUMNS} FROM inventories i
+        WHERE ($1::text IS NULL OR i.asset_scope::text = $1)
+          AND ($2::text IS NULL OR i.asset_type::text = $2)
+          AND ($3::text IS NULL OR i.provider::text = $3)
+          AND ($4::uuid IS NULL OR i.client_id = $4)
+        ORDER BY i.created_at DESC"#
     );
 
     let rows = sqlx::query_as::<_, Inventory>(&query)
-        .bind(own_only)
-        .bind(user.id)
         .bind(filters.scope)
         .bind(filters.r#type)
         .bind(filters.provider)
@@ -156,13 +148,15 @@ async fn fetch_inventory_by_id_scoped(
     let own_only = viewer.is_some_and(|u| !u.is_privileged());
     let viewer_id = viewer.map(|u| u.id);
 
-    sqlx::query_as::<_, Inventory>(&format!("{} WHERE i.id = $3", inventory_select(25)))
-        .bind(own_only)
-        .bind(viewer_id)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| not_found(id))
+    sqlx::query_as::<_, Inventory>(&format!(
+        "SELECT {INVENTORY_COLUMNS}, {INVENTORY_DETAILS} FROM inventories i WHERE i.id = $3"
+    ))
+    .bind(own_only)
+    .bind(viewer_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| not_found(id))
 }
 
 async fn fetch_inventory_by_id(pool: &PgPool, id: Uuid) -> Result<Inventory, AppError> {
@@ -639,11 +633,8 @@ async fn bulk_import(
     tx.commit().await?;
 
     let imported = sqlx::query_as::<_, Inventory>(&format!(
-        "{} WHERE i.id = ANY($3) ORDER BY i.created_at DESC",
-        inventory_select(25)
+        "SELECT {INVENTORY_COLUMNS} FROM inventories i WHERE i.id = ANY($1) ORDER BY i.created_at DESC"
     ))
-    .bind(false)
-    .bind(user.id)
     .bind(&imported_ids)
     .fetch_all(&pool)
     .await?;
