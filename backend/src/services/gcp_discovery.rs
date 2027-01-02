@@ -135,9 +135,14 @@ async fn get_json(
     url: &str,
     api: &str,
 ) -> Result<Value, String> {
-    let res = http
-        .get(url)
-        .bearer_auth(token)
+    send_json(http.get(url).bearer_auth(token), api).await
+}
+
+pub(super) async fn send_json(
+    request: reqwest::RequestBuilder,
+    api: &str,
+) -> Result<Value, String> {
+    let res = request
         .send()
         .await
         .map_err(|e| format!("{api}: request failed: {e}"))?;

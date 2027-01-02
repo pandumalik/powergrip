@@ -11,6 +11,14 @@ export function formatTabHash(tab: NavTab): string {
   return `#/${tab}`;
 }
 
+export function parseTerminalHash(hash: string): string | null {
+  return /^#\/terminal\/([\w-]+)$/.exec(hash)?.[1] ?? null;
+}
+
+export function formatTerminalHash(grantId: string): string {
+  return `#/terminal/${grantId}`;
+}
+
 export type PageTab = Exclude<NavTab, 'settings'>;
 
 export const BAR_SIZE = 4;

@@ -8,7 +8,7 @@ authors = ["PowerGrip Engineering"]
 [dependencies]
 tokio = { version = "1.40", features = ["full"] }
 
-axum = { version = "0.7", features = ["macros", "json", "multipart"] }
+axum = { version = "0.7", features = ["macros", "json", "multipart", "ws"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
 
 serde = { version = "1.0", features = ["derive"] }
@@ -42,6 +42,9 @@ base64 = "0.22"
 regex = "1"
 jsonwebtoken = "9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+russh = { version = "0.67", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 
 [profile.dev.package."*"]
 debug = false

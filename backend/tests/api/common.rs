@@ -30,7 +30,7 @@ pub fn state(pool: PgPool) -> AppState {
             keycloak_client_id: "test".into(),
             keycloak_public_url: None,
             keycloak_sync_client: None,
-            google_client_id: None,
+            google_client_id: Some("test-client".into()),
             google_allowed_domains: vec![],
             bootstrap_admin_emails: vec![],
             timebot_telegram_token: None,
@@ -59,6 +59,10 @@ pub async fn add_employee(pool: &PgPool, name: &str, role: &str) -> Uuid {
     .fetch_one(pool)
     .await
     .unwrap()
+}
+
+pub fn token(user: Uuid) -> String {
+    issue_token_with_secret(JWT_SECRET, 1, user, "test").unwrap()
 }
 
 pub struct Api {
@@ -96,8 +100,7 @@ impl Api {
     ) -> (u16, Value) {
         let mut request = self.http.request(method, format!("{}{path}", self.base));
         if let Some(id) = user {
-            request =
-                request.bearer_auth(issue_token_with_secret(JWT_SECRET, 1, id, "test").unwrap());
+            request = request.bearer_auth(token(id));
         }
         if !body.is_null() {
             request = request.json(&body);

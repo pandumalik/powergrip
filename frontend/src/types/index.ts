@@ -187,7 +187,17 @@ export interface AccessGrant {
   metadata?: Record<string, any>;
   employee?: Employee;
   inventory?: InventoryItem;
+  hasTerminal: boolean;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface SshAccount {
+  accessLevel: AccessLevel;
+  host: string;
+  port: number;
+  username: string;
+  hostKey: string | null;
   updatedAt: string;
 }
 

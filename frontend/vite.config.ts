@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { request } from 'node:http';
+import { connect } from 'node:net';
 import { parseEnv } from 'node:util';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -19,6 +20,7 @@ function localCompanies(): { ports: Map<string, string>; mainPort: string; landi
 
 function companySubdomains(): Plugin {
   const { ports, mainPort, landingPort } = localCompanies();
+  const companyOf = (host = '') => /^([^.]+)\.localhost(?::\d+)?$/.exec(host)?.[1];
   return {
     name: 'company-subdomains',
     config() {
@@ -26,8 +28,19 @@ function companySubdomains(): Plugin {
     },
     configureServer(server) {
       if (!ports.size) return;
+      server.httpServer?.on('upgrade', (req, socket, head) => {
+        const port = ports.get(companyOf(req.headers.host) ?? '');
+        if (!port || !req.url?.startsWith('/api/')) return;
+        const backend = connect(Number(port), '127.0.0.1');
+        backend.on('error', () => socket.destroy());
+        socket.on('error', () => backend.destroy());
+        const headers = req.rawHeaders.map((part, i) => part + (i % 2 ? '\r\n' : ': ')).join('');
+        backend.write(`${req.method} ${req.url} HTTP/1.1\r\n${headers}\r\n`);
+        backend.write(head);
+        backend.pipe(socket).pipe(backend);
+      });
       server.middlewares.use((req, res, next) => {
-        const [, company] = /^([^.]+)\.localhost(?::\d+)?$/.exec(req.headers.host ?? '') ?? [];
+        const company = companyOf(req.headers.host);
         const port = company ? ports.get(company) : landingPort || mainPort;
         const isLanding = !company && !!landingPort;
         if (!port) {

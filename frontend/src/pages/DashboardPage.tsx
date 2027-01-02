@@ -3,6 +3,7 @@ import { isCached, useCachedState } from '@/hooks/useCachedState';
 import { api, errorMessage, isAbortError } from '@/services/api';
 import { Client, Project, InventoryItem, AccessGrant } from '@/types';
 import { StatusBadge, statusLabel } from '@/components/common/StatusBadge';
+import { accessLevelLabel } from '@/components/access/grantUtils';
 import { useAuth } from '@/context/AuthContext';
 import { Building2, FolderGit2, Server, KeyRound, ShieldCheck, Clock, ArrowRight, CheckCircle2, Check } from 'lucide-react';
 import { NavTab } from '@/components/layout/Sidebar';
@@ -212,7 +213,7 @@ export const DashboardPage: React.FC<{ setActiveTab: (t: NavTab) => void }> = ({
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <StatusBadge status={grant.accessLevel} dot={false} />
+                            <StatusBadge status={grant.accessLevel} label={accessLevelLabel(grant.accessLevel, grant.inventory?.assetType)} dot={false} />
                             <StatusBadge status={grant.status} />
                             {duration ? (
                               <Badge>

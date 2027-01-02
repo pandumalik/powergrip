@@ -9,7 +9,7 @@ const PATCH: Method = Method::PATCH;
 const DELETE: Method = Method::DELETE;
 
 async fn add_server(api: &Api) -> String {
-    let body = json!({ "name": "web-1", "assetScope": "INTERNAL", "provider": "GCP" });
+    let body = json!({ "name": "db-1", "assetType": "DATABASE", "assetScope": "INTERNAL", "provider": "GCP" });
     let server = api.send(api.admin, POST, "/inventories", body, 201).await;
     server["id"].as_str().unwrap().to_string()
 }
@@ -197,7 +197,7 @@ async fn inventory_can_be_filtered_edited_and_deleted(pool: PgPool) {
     let found = api
         .get(
             api.admin,
-            "/inventories?scope=INTERNAL&provider=GCP&type=VIRTUAL_MACHINE",
+            "/inventories?scope=INTERNAL&provider=GCP&type=DATABASE",
         )
         .await;
     assert_eq!(found.as_array().unwrap().len(), 1);

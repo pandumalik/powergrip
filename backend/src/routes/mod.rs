@@ -7,6 +7,7 @@ pub mod inventory_routes;
 pub mod misc_routes;
 pub mod monitoring_routes;
 pub mod project_routes;
+pub mod ssh_routes;
 pub mod telegram_routes;
 pub mod tenant_config_routes;
 pub mod timesheet_routes;
@@ -30,6 +31,7 @@ pub fn create_api_router(state: AppState) -> Router {
         .merge(inventory_routes::router())
         .merge(cloud_credential_routes::router())
         .merge(access_routes::router())
+        .merge(ssh_routes::router())
         .merge(employee_routes::router())
         .merge(timesheet_routes::router())
         .merge(monitoring_routes::router())
@@ -40,6 +42,7 @@ pub fn create_api_router(state: AppState) -> Router {
 
     let api_v1 = auth_routes::public_router()
         .merge(tenant_config_routes::public_router())
+        .merge(ssh_routes::public_router())
         .route("/health", get(health_check))
         .merge(protected);
 

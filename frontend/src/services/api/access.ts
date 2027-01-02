@@ -1,4 +1,4 @@
-import { request } from '../http';
+import { API_BASE, getToken, request } from '../http';
 import type { AccessAuditLog, AccessGrant, AccessGrantType, AccessLevel, UpdatePayload } from '@/types';
 import { deleteMany, enc, toDeleteResult } from './_helpers';
 import type { BulkDeleteResult, DeleteResult } from './types';
@@ -15,12 +15,16 @@ export interface RequestAccessInput {
 
 export type AccessGrantUpdate = Omit<
   UpdatePayload<AccessGrant>,
-  'status' | 'id' | 'employee' | 'inventory' | 'project' | 'createdAt' | 'updatedAt'
+  'status' | 'id' | 'employee' | 'inventory' | 'project' | 'hasTerminal' | 'createdAt' | 'updatedAt'
 >;
 
 export const accessApi = {
   getAccessGrants(signal?: AbortSignal): Promise<AccessGrant[]> {
     return request<AccessGrant[]>('/accesses', { signal });
+  },
+
+  getAccessGrant(id: string): Promise<AccessGrant> {
+    return request<AccessGrant>(`/accesses/${enc(id)}`);
   },
 
   requestAccess(data: RequestAccessInput): Promise<AccessGrant> {
@@ -53,6 +57,15 @@ export const accessApi = {
 
   cancelAccessRequest(grantId: string, reason = 'Cancelled by requester'): Promise<AccessGrant> {
     return request<AccessGrant>(`/accesses/${enc(grantId)}/cancel`, { method: 'PATCH', json: { reason } });
+  },
+
+  openTerminal(grantId: string, size: () => { cols: number; rows: number }): WebSocket {
+    const url = new URL(`${API_BASE}/accesses/${enc(grantId)}/terminal`, window.location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(url);
+    socket.binaryType = 'arraybuffer';
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ token: getToken(), ...size() })));
+    return socket;
   },
 
   getAuditLogs(signal?: AbortSignal): Promise<AccessAuditLog[]> {

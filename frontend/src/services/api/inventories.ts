@@ -1,5 +1,14 @@
 import { request } from '../http';
-import type { AssetScope, AssetType, CloudProvider, InventoryHistory, InventoryItem, UpdatePayload } from '@/types';
+import type {
+  AccessLevel,
+  AssetScope,
+  AssetType,
+  CloudProvider,
+  InventoryHistory,
+  InventoryItem,
+  SshAccount,
+  UpdatePayload,
+} from '@/types';
 import { deleteMany, enc, toDeleteResult } from './_helpers';
 import type { BulkDeleteResult, DeleteResult } from './types';
 
@@ -44,6 +53,15 @@ export interface BulkImportItem {
   tags?: string[];
 }
 
+export type SaveSshAccountInput =
+  | {
+      host: string;
+      port: number;
+      username: string;
+      secret: { password: string } | { privateKey: string };
+    }
+  | { secret: { googleCloud: null } };
+
 export const inventoriesApi = {
   getInventories(signal?: AbortSignal): Promise<InventoryItem[]> {
     return request<InventoryItem[]>('/inventories', { signal });
@@ -84,5 +102,19 @@ export const inventoriesApi = {
 
   getInventoryHistory(inventoryId: string, signal?: AbortSignal): Promise<InventoryHistory[]> {
     return request<InventoryHistory[]>(`/inventories/${enc(inventoryId)}/history`, { signal });
+  },
+
+  getSshAccounts(inventoryId: string): Promise<SshAccount[]> {
+    return request<SshAccount[]>(`/inventories/${enc(inventoryId)}/ssh-accounts`);
+  },
+
+  saveSshAccount(inventoryId: string, level: AccessLevel, data: SaveSshAccountInput): Promise<SshAccount> {
+    return request<SshAccount>(`/inventories/${enc(inventoryId)}/ssh-accounts/${level}`, { method: 'PUT', json: data });
+  },
+
+  deleteSshAccount(inventoryId: string, level: AccessLevel): Promise<DeleteResult> {
+    return toDeleteResult(() =>
+      request<void>(`/inventories/${enc(inventoryId)}/ssh-accounts/${level}`, { method: 'DELETE' }),
+    );
   },
 };

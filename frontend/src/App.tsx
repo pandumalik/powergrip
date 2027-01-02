@@ -19,7 +19,7 @@ import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { LoadingState } from '@/components/ui';
 import { LoginPage } from '@/pages/LoginPage';
 import { clearToken } from '@/services/http';
-import { formatTabHash, normalizeNavOrder, parseTabFromHash, type PageTab } from '@/utils/nav';
+import { formatTabHash, normalizeNavOrder, parseTabFromHash, parseTerminalHash, type PageTab } from '@/utils/nav';
 
 const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const ClientsPage = lazy(() => import('@/pages/ClientsPage').then((m) => ({ default: m.ClientsPage })));
@@ -29,6 +29,7 @@ const AccessManagementPage = lazy(() => import('@/pages/AccessManagementPage').t
 const OrgHierarchyPage = lazy(() => import('@/pages/OrgHierarchyPage').then((m) => ({ default: m.OrgHierarchyPage })));
 const TimesheetsPage = lazy(() => import('@/pages/TimesheetsPage').then((m) => ({ default: m.TimesheetsPage })));
 const MonitoringPage = lazy(() => import('@/pages/MonitoringPage').then((m) => ({ default: m.MonitoringPage })));
+const TerminalPage = lazy(() => import('@/pages/TerminalPage').then((m) => ({ default: m.TerminalPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const ActivePage: React.FC<{
@@ -66,6 +67,7 @@ const MainLayout: React.FC = () => {
   const setNavOrder = useCallback((order: PageTab[]) => updatePreferences({ navOrder: order }), [updatePreferences]);
   const { config } = useTenantConfig();
   const [chosenTab, setChosenTab] = useState<NavTab | null>(() => parseTabFromHash(window.location.hash));
+  const [terminalGrantId, setTerminalGrantId] = useState(() => parseTerminalHash(window.location.hash));
   const activeTab = chosenTab ?? navOrder[0];
   const wasAuthenticatedRef = useRef(isAuthenticated);
 
@@ -105,6 +107,7 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     const onHashChange = () => {
       setChosenTab(parseTabFromHash(window.location.hash));
+      setTerminalGrantId(parseTerminalHash(window.location.hash));
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -113,6 +116,7 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     if (wasAuthenticatedRef.current && !isAuthenticated) {
       setChosenTab(null);
+      setTerminalGrantId(null);
       if (window.location.hash) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
@@ -126,10 +130,10 @@ const MainLayout: React.FC = () => {
     const appName = config.appName || 'PowerGrip';
     if (!isAuthenticated) {
       document.title = `Sign in · ${appName}`;
-    } else {
+    } else if (!terminalGrantId) {
       document.title = title ? `${title} · ${appName}` : appName;
     }
-  }, [title, config.appName, isAuthenticated]);
+  }, [title, config.appName, isAuthenticated, terminalGrantId]);
 
   useLayoutEffect(() => {
     if (isAuthenticated) {
@@ -143,6 +147,14 @@ const MainLayout: React.FC = () => {
         <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
         <span>Restoring session…</span>
       </div>
+    );
+  }
+
+  if (isAuthenticated && terminalGrantId) {
+    return (
+      <Suspense fallback={<LoadingState />}>
+        <TerminalPage key={terminalGrantId} grantId={terminalGrantId} />
+      </Suspense>
     );
   }
 

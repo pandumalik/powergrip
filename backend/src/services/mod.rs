@@ -1,7 +1,9 @@
 pub mod directory_sync;
 pub mod gcp_discovery;
+pub mod gcp_ssh;
 pub mod jobs;
 pub mod monitoring;
+pub mod ssh;
 pub mod telegram;
 pub mod timebot;
 mod timebot_commands;

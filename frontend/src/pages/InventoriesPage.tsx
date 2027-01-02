@@ -12,7 +12,8 @@ import { InventoryHistoryModal } from '@/components/common/InventoryHistoryModal
 import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { CreateInventoryModal } from '@/components/inventory/CreateInventoryModal';
 import { EditInventoryModal } from '@/components/inventory/EditInventoryModal';
-import { assetTypeLabel, providerLabel } from '@/components/inventory/labels';
+import { SshAccountsModal } from '@/components/inventory/SshAccountsModal';
+import { assetTypeLabel, providerLabel, publicIp } from '@/components/inventory/labels';
 import { describeScan } from '@/utils/scan';
 import {
   Alert,
@@ -65,6 +66,7 @@ export const InventoriesPage: React.FC = () => {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCloudImportOpen, setIsCloudImportOpen] = useState(false);
   const [isSaManagerOpen, setIsSaManagerOpen] = useState(false);
+  const [sshTargetItem, setSshTargetItem] = useState<InventoryItem | null>(null);
   const [historyTargetItem, setHistoryTargetItem] = useState<InventoryItem | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [selectedJson, setSelectedJson] = useState<{ title: string; data: unknown } | null>(null);
@@ -145,7 +147,8 @@ export const InventoriesPage: React.FC = () => {
         (inv.name.toLowerCase().includes(s) ||
           inv.assetTag.toLowerCase().includes(s) ||
           inv.region.toLowerCase().includes(s) ||
-          (inv.primaryIp || '').toLowerCase().includes(s));
+          (inv.primaryIp || '').toLowerCase().includes(s) ||
+          (publicIp(inv.specs) || '').includes(s));
     }
     return match;
   });
@@ -457,6 +460,11 @@ export const InventoriesPage: React.FC = () => {
 
                       <td className={table.td}>
                         <p className="font-mono text-xs text-fg">{item.primaryIp || '—'}</p>
+                        {publicIp(item.specs) && (
+                          <p className="text-xs text-fg-subtle mt-0.5">
+                            External <span className="font-mono text-fg">{publicIp(item.specs)}</span>
+                          </p>
+                        )}
                         <p className="text-xs text-fg-subtle flex items-center gap-1 mt-0.5">
                           <Globe className="w-3 h-3 shrink-0" aria-hidden />
                           <span className="truncate max-w-[160px]">{item.region}</span>
@@ -526,6 +534,7 @@ export const InventoriesPage: React.FC = () => {
                         <span className="block text-sm font-medium text-fg break-words">{item.name}</span>
                         <span className="block text-xs font-mono text-fg-subtle break-all">
                           {item.assetTag} · {item.primaryIp || 'No IP'}
+                          {publicIp(item.specs) && ` · External ${publicIp(item.specs)}`}
                         </span>
                         <span className="block text-xs text-fg-muted mt-1">
                           {assetTypeLabel(item.assetType)} · {providerLabel(item.provider)} · {item.region}
@@ -592,8 +601,14 @@ export const InventoriesPage: React.FC = () => {
             void reload();
           }}
           onDeleteClick={(item) => handleDeleteClick(item)}
+          onSshClick={(item) => {
+            setEditingItem(null);
+            setSshTargetItem(item);
+          }}
         />
       )}
+
+      {sshTargetItem && <SshAccountsModal item={sshTargetItem} onClose={() => setSshTargetItem(null)} />}
 
       {selectedJson && (
         <JsonModal

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { api, errorMessage } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
 import { AccessGrant } from '@/types';
@@ -8,12 +8,14 @@ import { BulkActionToolbar } from '@/components/common/BulkActionToolbar';
 import { EditGrantModal } from '@/components/access/EditGrantModal';
 import { RequestAccessModal } from '@/components/access/RequestAccessModal';
 import {
+  accessLevelLabel,
   accessLevelTone,
   auditActionTone,
   formatDateTime,
   grantEmployeeName,
   grantValidity,
 } from '@/components/access/grantUtils';
+import { formatTerminalHash } from '@/utils/nav';
 import { useAccessData } from '@/hooks/useAccessData';
 import { useOnDemand } from '@/hooks/useOnDemand';
 import {
@@ -34,8 +36,10 @@ import {
 } from '@/components/ui';
 import type { TabItem } from '@/components/ui';
 import {
+  AppWindow,
   CheckCircle,
   Clock,
+  ExternalLink,
   History,
   KeyRound,
   Lock,
@@ -43,9 +47,15 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  SquareTerminal,
   Trash2,
   XCircle,
 } from 'lucide-react';
+
+const TerminalModal = lazy(() => import('@/components/access/TerminalModal').then((m) => ({ default: m.TerminalModal })));
+
+const openTerminalPage = (grantId: string, features = '') =>
+  window.open(`${window.location.pathname}${formatTerminalHash(grantId)}`, '_blank', `noopener,${features}`);
 
 export const AccessManagementPage: React.FC = () => {
   const { currentUser, permissions } = useAuth();
@@ -58,6 +68,8 @@ export const AccessManagementPage: React.FC = () => {
   const loadError = grantsError || (isAuditOpen ? auditLogs.error || inventories.error : null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGrant, setEditingGrant] = useState<AccessGrant | null>(null);
+
+  const [terminalGrant, setTerminalGrant] = useState<AccessGrant | null>(null);
 
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -277,6 +289,27 @@ export const AccessManagementPage: React.FC = () => {
     const canRevokeThis = permissions.canRevokeAnyGrant || (permissions.canRevokeOwnGrant && isOwnGrant(grant));
     return (
       <div className="flex items-center justify-end gap-1">
+        {grant.hasTerminal && isOwnGrant(grant) && (
+          <Button size="sm" variant="primary" icon={SquareTerminal} onClick={() => setTerminalGrant(grant)}>
+            Terminal
+          </Button>
+        )}
+        {grant.hasTerminal && isOwnGrant(grant) && (
+          <>
+            <IconButton
+              icon={ExternalLink}
+              label="Open terminal in a new tab"
+              size="sm"
+              onClick={() => openTerminalPage(grant.id)}
+            />
+            <IconButton
+              icon={AppWindow}
+              label="Open terminal in a new window"
+              size="sm"
+              onClick={() => openTerminalPage(grant.id, 'popup,width=1000,height=700')}
+            />
+          </>
+        )}
         {canRevokeThis && (
           <Button size="sm" variant="secondary" icon={ShieldOff} onClick={(e) => handleRevokeClick(grant, e)}>
             Revoke
@@ -395,7 +428,7 @@ export const AccessManagementPage: React.FC = () => {
                         <th className={table.th}>Asset</th>
                         <th className={table.th}>Requester</th>
                         <th className={table.th}>Access level</th>
-                        <th className={cn(table.th, 'hidden lg:table-cell')}>Status</th>
+                        <th className={cn(table.th, 'hidden 2xl:table-cell')}>Status</th>
                         <th className={table.th}>Validity</th>
                         <th className={cn(table.th, 'text-right')}>
                           <span className="sr-only">Actions</span>
@@ -432,14 +465,14 @@ export const AccessManagementPage: React.FC = () => {
                                 {assetCell(grant)}
                               </button>
                             </td>
-                            <td className={cn(table.td, 'max-w-[14rem]')}>
+                            <td className={cn(table.td, 'max-w-[11rem]')}>
                               <p className="text-fg truncate">{grantEmployeeName(grant, 'Service account')}</p>
                               <p className="text-xs text-fg-subtle truncate">{grant.employee?.email || '—'}</p>
                             </td>
                             <td className={table.td}>
-                              <Badge tone={accessLevelTone(grant.accessLevel)}>{humanize(grant.accessLevel)}</Badge>
+                              <Badge tone={accessLevelTone(grant.accessLevel)}>{accessLevelLabel(grant.accessLevel, grant.inventory?.assetType)}</Badge>
                             </td>
-                            <td className={cn(table.td, 'hidden lg:table-cell')}>
+                            <td className={cn(table.td, 'hidden 2xl:table-cell')}>
                               <StatusBadge status={grant.status} />
                             </td>
                             <td className={table.td}>{validityCell(grant)}</td>
@@ -478,7 +511,7 @@ export const AccessManagementPage: React.FC = () => {
                               </span>
                             )}
                             <div className="flex-1 min-w-0">{assetCell(grant)}</div>
-                            <Badge tone={accessLevelTone(grant.accessLevel)}>{humanize(grant.accessLevel)}</Badge>
+                            <Badge tone={accessLevelTone(grant.accessLevel)}>{accessLevelLabel(grant.accessLevel, grant.inventory?.assetType)}</Badge>
                           </div>
                           <div className="text-sm min-w-0">
                             <p className="text-fg truncate">{grantEmployeeName(grant, 'Service account')}</p>
@@ -574,7 +607,7 @@ export const AccessManagementPage: React.FC = () => {
                                 </p>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <Badge tone={accessLevelTone(grant.accessLevel)}>{humanize(grant.accessLevel)}</Badge>
+                                <Badge tone={accessLevelTone(grant.accessLevel)}>{accessLevelLabel(grant.accessLevel, grant.inventory?.assetType)}</Badge>
                                 <StatusBadge status={grant.status} />
                               </div>
                             </div>
@@ -778,7 +811,7 @@ export const AccessManagementPage: React.FC = () => {
         itemDetails={
           cancelTarget
             ? [
-                { label: 'Access level', value: humanize(cancelTarget.accessLevel) },
+                { label: 'Access level', value: accessLevelLabel(cancelTarget.accessLevel, cancelTarget.inventory?.assetType) },
                 { label: 'Grant type', value: humanize(cancelTarget.grantType) },
                 { label: 'Justification', value: cancelTarget.justification },
                 { label: 'Submitted', value: new Date(cancelTarget.requestedStartTime).toLocaleString() },
@@ -809,7 +842,7 @@ export const AccessManagementPage: React.FC = () => {
           revokeTarget
             ? [
                 { label: 'Staff member', value: grantEmployeeName(revokeTarget, 'N/A') },
-                { label: 'Access level', value: humanize(revokeTarget.accessLevel) },
+                { label: 'Access level', value: accessLevelLabel(revokeTarget.accessLevel, revokeTarget.inventory?.assetType) },
                 { label: 'Grant type', value: humanize(revokeTarget.grantType) },
                 { label: 'Valid until', value: revokeTarget.validUntil ? new Date(revokeTarget.validUntil).toLocaleString() : 'N/A' },
               ]
@@ -821,6 +854,18 @@ export const AccessManagementPage: React.FC = () => {
         errorMessage={revokeError}
         variant="danger"
       />
+
+      {terminalGrant && (
+        <Suspense fallback={null}>
+          <TerminalModal
+            grant={terminalGrant}
+            onClose={() => {
+              setTerminalGrant(null);
+              void reload();
+            }}
+          />
+        </Suspense>
+      )}
 
       <ConfirmationModal
         isOpen={!!deleteTarget}
@@ -840,7 +885,7 @@ export const AccessManagementPage: React.FC = () => {
             ? [
                 { label: 'Staff member', value: grantEmployeeName(deleteTarget, 'N/A') },
                 { label: 'Status', value: humanize(deleteTarget.status) },
-                { label: 'Access level', value: humanize(deleteTarget.accessLevel) },
+                { label: 'Access level', value: accessLevelLabel(deleteTarget.accessLevel, deleteTarget.inventory?.assetType) },
               ]
             : []
         }

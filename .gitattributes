@@ -1,2 +1,3 @@
 backend/migrations/*.sql text eol=lf
 additional/*.sh text eol=lf
+backend/src/services/*.sh text eol=lf

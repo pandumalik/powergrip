@@ -181,7 +181,7 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 - **Password sign-in:** the backend checks the email and password against the Keycloak realm, then issues its own signed session token (HS256, 8 h by default). The user's Keycloak realm role (`Admin`, `Manager`, `Employee`) is copied to their employee record at each sign-in. Someone with none of these becomes an `Employee`, unless they are in `BOOTSTRAP_ADMIN_EMAILS`.
 - **Single sign-on (optional):** with `KEYCLOAK_PUBLIC_URL` set, the login page also offers Keycloak's own sign-in page. Use it when Keycloak asks for a second factor, which the password form cannot do. Add the PowerGrip address to the client's valid redirect URIs. Outside localhost it needs https. That page uses the theme in [keycloak-theme/](additional/keycloak-theme/); its name, texts and blue are fixed there and do not follow PowerGrip's Settings.
 - **Google sign-in (optional):** the backend verifies the Google token with Google. Existing employees can sign in. Unknown users are registered as `Employee` only if their email domain is in `GOOGLE_ALLOWED_DOMAINS`, or as `Admin` if listed in `BOOTSTRAP_ADMIN_EMAILS`.
-- Every `/api/v1` route except `/health`, `/tenant-config` (read only), `/auth/config`, `/auth/login`, `/auth/keycloak` and `/auth/google` requires `Authorization: Bearer <token>`. The caller is reloaded from the database on every request, so offboarded employees lose access immediately.
+- Every `/api/v1` route except `/health`, `/tenant-config` (read only), `/auth/config`, `/auth/login`, `/auth/keycloak` and `/auth/google` requires `Authorization: Bearer <token>`. The caller is reloaded from the database on every request, so offboarded employees lose access immediately. `/accesses/:id/terminal` is a WebSocket, which cannot carry that header, so it takes the token in its first message.
 - Roles are enforced on the server. The frontend's [permissions.ts](frontend/src/utils/permissions.ts) only decides what to show.
 
 | Action | Admin | Manager | Employee |
@@ -193,6 +193,7 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 | Delete projects | ✓ | | |
 | Create / edit inventory, cloud discovery and scans | ✓ | ✓ | |
 | Delete inventory or cloud credentials | ✓ | | |
+| Manage a server's SSH accounts | ✓ | | |
 | Request access | for anyone | for anyone | for self |
 | See all requests and the audit log | ✓ | ✓ | own only |
 | Approve READ_ONLY / OPERATOR / READ_WRITE | ✓ | ✓ | |
@@ -209,7 +210,7 @@ React 19 + Vite + Tailwind  ──REST/JSON + Bearer token──▶  Rust backen
 | Add / edit monitored servers and services, settings, check now | ✓ | ✓ | |
 | Delete monitored servers and services | ✓ | | |
 
-Nobody can approve their own request.
+Nobody can approve their own request, or change the level or duration of access they already hold.
 
 ## Access lifecycle
 
@@ -220,6 +221,29 @@ Nobody can approve their own request.
 5. **Deleting** an employee does the same, then moves their record, access grants and project roles to the `deleted_employees` table. The app never shows that table; it is there for audits. Direct reports are left without a manager. Someone who is still enabled in Keycloak must be disabled there first, or the next sync would add them back.
 
 Every transition is written to `access_audit_logs` with the acting user.
+
+### Terminal in the browser
+
+An Admin opens an asset and adds an SSH account (host, port, username, password or private key) for each access level that may sign in. That account must be root or have passwordless sudo. Someone with an active grant at exactly that level then gets a **Terminal** button on **Access**.
+
+- The password or key is stored encrypted and never leaves the backend.
+- People never work as the stored account. PowerGrip creates an account named after their email (`ana.lee@example.com` becomes `ana.lee`) the first time, and signs them in as that. An account with the same name that PowerGrip did not create for that person is refused.
+- Virtual machines have two levels: **Normal user** (`OPERATOR`) and **Root** (`ROOT_SUPERADMIN`, which an Admin must approve). Each needs its SSH account saved; the same one can be used for both.
+- **Root** opens a root shell, and the server's system log records who opened it. The person's own account gets no lasting root rights.
+- At other levels people are normal users in one group: `powergrip-read-only`, `powergrip-operator`, `powergrip-read-write` or `powergrip-admin`. Give the groups extra rights in sudoers on the server if needed.
+- The terminal opens on the page, in a new tab or in a new window. Each one is its own session.
+- Only the person holding the grant can open it. It closes when the time is up, and within about 5 seconds after the grant is revoked or changed, or the person is offboarded.
+- The server's host key is remembered at the first connection. If it changes, the terminal is refused until an Admin saves the account again.
+- The start and end of each session are in the audit log. What is typed is not recorded.
+- The backend must be able to reach the server, and a reverse proxy in front of it must allow WebSockets.
+
+**Google Cloud VMs** found by cloud discovery need no password or key. Choose **Google account** in the SSH account form. Opening the terminal then shows **Authorize with Google**, and PowerGrip connects through Google's IAP tunnel as the Google account the person picks. The VM needs no external IP. For each session PowerGrip adds a new key, valid for 5 minutes, for the user `powergrip` to the VM's metadata.
+
+- **Set up once:** create an OAuth client of type *Web application* in a Google Cloud project that has the Compute Engine API on, add PowerGrip's address under *Authorized JavaScript origins*, and set its ID as `GOOGLE_CLIENT_ID`. This also turns on Google sign-in on the login page.
+- **Each person** needs a Google account that may connect to the VM: *IAP-secured Tunnel User*, `compute.instances.get` and `compute.instances.setMetadata`, and *Service Account User* on the service account the VM runs as. Such a person can also connect from Google's console, outside PowerGrip and its time limit.
+- The Google sign-in gives the backend access to everything that account may do in Google Cloud, for about an hour. PowerGrip uses it only to open the terminal and never stores it.
+- A firewall rule must allow `35.235.240.0/20` on port 22.
+- VMs that use OS Login or have no Google guest agent are not supported.
 
 ## Cloud discovery
 
@@ -307,7 +331,7 @@ To try this on your own computer, `./dev.sh` does steps 2 to 4 for you: every `b
 | `KEYCLOAK_URL` / `KEYCLOAK_REALM` / `KEYCLOAK_CLIENT_ID` | | `http://localhost:8080` / `powergrip-realm` / `powergrip-frontend` | Password sign-in |
 | `KEYCLOAK_PUBLIC_URL` | | | Keycloak address for browsers; enables single sign-on |
 | `KEYCLOAK_SYNC_CLIENT_ID` / `KEYCLOAK_SYNC_CLIENT_SECRET` | | | Enables the [employee import](#employees-from-keycloak-ldapad) |
-| `GOOGLE_CLIENT_ID` | | | Enables Google sign-in |
+| `GOOGLE_CLIENT_ID` | | | Enables Google sign-in and the [terminal on Google Cloud VMs](#terminal-in-the-browser) |
 | `GOOGLE_ALLOWED_DOMAINS` | | | Domains auto-registered as Employee |
 | `BOOTSTRAP_ADMIN_EMAILS` | | | Emails registered as Admin on first Google sign-in; they also stay Admin when Keycloak gives them no role |
 | `VITE_API_URL` | | `http://localhost:4000/api/v1` | API address the browser uses; read when the frontend is built |

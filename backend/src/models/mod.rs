@@ -5,6 +5,7 @@ pub mod inventory;
 pub mod misc;
 pub mod monitoring;
 pub mod project;
+pub mod ssh;
 pub mod timesheet;
 
 pub use access::*;
@@ -14,4 +15,5 @@ pub use inventory::*;
 pub use misc::*;
 pub use monitoring::*;
 pub use project::*;
+pub use ssh::*;
 pub use timesheet::*;

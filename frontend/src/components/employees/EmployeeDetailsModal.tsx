@@ -4,8 +4,8 @@ import { useOnDemand } from '@/hooks/useOnDemand';
 import { api } from '@/services/api';
 import type { Department, Employee } from '@/types';
 import { Edit3, UserX, FolderKanban, Server, Calendar, KeyRound, Trash2 } from 'lucide-react';
-import { Alert, Badge, Button, LoadingState, Modal, humanize } from '@/components/ui';
-import { accessLevelTone, grantValidity } from '@/components/access/grantUtils';
+import { Alert, Badge, Button, LoadingState, Modal } from '@/components/ui';
+import { accessLevelLabel, accessLevelTone, grantValidity } from '@/components/access/grantUtils';
 import { EmailLink } from './EmailLink';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { RoleBadge } from './RoleBadge';
@@ -172,7 +172,7 @@ export const EmployeeDetailsModal: React.FC<EmployeeDetailsModalProps> = ({
                         <span className="font-mono text-xs text-fg-subtle">{inv?.assetTag || '—'}</span>
                       </p>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
-                        <Badge tone={accessLevelTone(grant.accessLevel)}>{humanize(grant.accessLevel)}</Badge>
+                        <Badge tone={accessLevelTone(grant.accessLevel)}>{accessLevelLabel(grant.accessLevel, grant.inventory?.assetType)}</Badge>
                         <span>{validity.label}</span>
                       </div>
                     </div>

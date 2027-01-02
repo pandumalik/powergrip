@@ -37,6 +37,7 @@ pub fn router() -> Router<AppState> {
 }
 
 const ELEVATED_LEVELS: &[AccessLevel] = &[AccessLevel::Admin, AccessLevel::RootSuperadmin];
+const VM_LEVELS: &[AccessLevel] = &[AccessLevel::Operator, AccessLevel::RootSuperadmin];
 const OPEN_STATES: &[AccessStatus] = &[AccessStatus::Pending, AccessStatus::Endorsed];
 const DEFAULT_DURATION_HOURS: i64 = 4;
 const MAX_DURATION_HOURS: i64 = 24 * 30;
@@ -57,10 +58,14 @@ const GRANT_COLUMNS: &str = r#"
         ) AS employee,
         (
             SELECT to_json(i) FROM (
-                SELECT id, asset_tag as "assetTag", name, provider::text as provider, region, host(primary_ip) as "primaryIp"
+                SELECT id, asset_tag as "assetTag", name, asset_type::text as "assetType", provider::text as provider, region, host(primary_ip) as "primaryIp"
                 FROM inventories WHERE id = ag.inventory_id
             ) i
-        ) AS inventory
+        ) AS inventory,
+        EXISTS (
+            SELECT 1 FROM ssh_accounts s
+            WHERE s.inventory_id = ag.inventory_id AND s.access_level = ag.access_level
+        ) AS has_terminal
 "#;
 
 const GRANT_PROJECT: &str = r#"
@@ -292,10 +297,20 @@ async fn get_access_grant(
     Ok(Json(grant))
 }
 
-async fn resolve_inventory_id(pool: &PgPool, passed: &str) -> Result<Uuid, AppError> {
+fn validate_level(asset_type: &str, level: AccessLevel) -> Result<(), AppError> {
+    if asset_type == "VIRTUAL_MACHINE" && !VM_LEVELS.contains(&level) {
+        return Err(AppError::BadRequest(
+            "A virtual machine has only two access levels: OPERATOR (normal user) and ROOT_SUPERADMIN (root)."
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
+async fn resolve_inventory(pool: &PgPool, passed: &str) -> Result<(Uuid, String), AppError> {
     let passed = required(passed, "inventoryId")?;
-    let (id, status): (Uuid, String) = sqlx::query_as(
-        "SELECT id, status::text AS status FROM inventories WHERE id::text = $1 OR asset_tag = $1 LIMIT 1",
+    let (id, status, asset_type): (Uuid, String, String) = sqlx::query_as(
+        "SELECT id, status::text, asset_type::text FROM inventories WHERE id::text = $1 OR asset_tag = $1 LIMIT 1",
     )
     .bind(&passed)
     .fetch_optional(pool)
@@ -307,7 +322,7 @@ async fn resolve_inventory_id(pool: &PgPool, passed: &str) -> Result<Uuid, AppEr
             "Cannot request access to a decommissioned asset.".to_string(),
         ));
     }
-    Ok(id)
+    Ok((id, asset_type))
 }
 
 fn parse_id(raw: &str, field: &str) -> Result<Uuid, AppError> {
@@ -328,13 +343,17 @@ async fn request_access(
             "Employees can only request access for themselves.".to_string(),
         ));
     }
-    let inv_id = resolve_inventory_id(&pool, &dto.inventory_id).await?;
+    let (inv_id, asset_type) = resolve_inventory(&pool, &dto.inventory_id).await?;
     let proj_id = non_blank(dto.project_id)
         .map(|raw| parse_id(&raw, "projectId"))
         .transpose()?;
     let justification = required(&dto.justification, "justification")?;
 
-    let access_level = dto.access_level.unwrap_or(AccessLevel::ReadOnly);
+    let access_level = dto.access_level.unwrap_or(match asset_type.as_str() {
+        "VIRTUAL_MACHINE" => AccessLevel::Operator,
+        _ => AccessLevel::ReadOnly,
+    });
+    validate_level(&asset_type, access_level)?;
     let grant_type = dto.grant_type.unwrap_or(GrantType::TemporaryTimed);
     let duration_hours = dto.duration_hours.unwrap_or(DEFAULT_DURATION_HOURS);
     if grant_type == GrantType::TemporaryTimed
@@ -417,6 +436,26 @@ async fn update_access_grant(
 
     let mut tx = pool.begin().await?;
     let grant = lock_grant(&mut tx, id).await?;
+
+    let changes_rights = dto.access_level.is_some()
+        || dto.grant_type.is_some()
+        || dto.valid_from.is_some()
+        || dto.valid_until.is_some();
+    if changes_rights && grant.employee_id == user.id && !OPEN_STATES.contains(&grant.status) {
+        return Err(AppError::Forbidden(
+            "You cannot change the level or duration of your own access; ask another Admin, or request it again."
+                .to_string(),
+        ));
+    }
+
+    if let Some(level) = dto.access_level {
+        let asset_type: String =
+            sqlx::query_scalar("SELECT asset_type::text FROM inventories WHERE id = $1")
+                .bind(grant.inventory_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        validate_level(&asset_type, level)?;
+    }
 
     let effective_from = dto.valid_from.or(grant.valid_from);
     let effective_until = edited_valid_until(Utc::now(), &grant, &dto)?;

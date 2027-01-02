@@ -5,7 +5,7 @@ import { useOnDemand } from '@/hooks/useOnDemand';
 import { api, errorMessage } from '@/services/api';
 import type { AccessLevel, AuthUser } from '@/types';
 import type { RolePermissions } from '@/utils/permissions';
-import { isAccessLevel } from './grantUtils';
+import { accessLevelLabel, accessLevelsFor, isAccessLevel } from './grantUtils';
 
 interface RequestAccessModalProps {
   currentUser: AuthUser | null;
@@ -26,7 +26,10 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
   const inventories = useOnDemand('inventories', api.getInventories);
   const [pickedInventoryId, setInventoryId] = useState<string | null>(null);
   const inventoryId = pickedInventoryId ?? inventories.data[0]?.id ?? '';
-  const [accessLevel, setAccessLevel] = useState<AccessLevel>('READ_WRITE');
+  const assetType = inventories.data.find((i) => i.id === inventoryId)?.assetType;
+  const levels = accessLevelsFor(assetType);
+  const [pickedLevel, setAccessLevel] = useState<AccessLevel>('READ_WRITE');
+  const accessLevel = levels.includes(pickedLevel) ? pickedLevel : levels[0];
   const [durationHours, setDurationHours] = useState(4);
   const [justification, setJustification] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -140,21 +143,26 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
         </Field>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="Access level">
-            {({ id }) => (
+          <Field
+            label="Access level"
+            hint={accessLevel === 'ROOT_SUPERADMIN' ? 'Must be approved by an Admin.' : undefined}
+          >
+            {({ id, describedBy }) => (
               <Select
+                keepOrder
                 id={id}
+                aria-describedby={describedBy}
                 value={accessLevel}
                 onChange={(e) => {
                   const v = e.target.value;
                   if (isAccessLevel(v)) setAccessLevel(v);
                 }}
               >
-                <option value="READ_WRITE">Read write</option>
-                <option value="ADMIN">Admin</option>
-                <option value="ROOT_SUPERADMIN">Root superadmin</option>
-                <option value="OPERATOR">Operator</option>
-                <option value="READ_ONLY">Read only</option>
+                {levels.map((level) => (
+                  <option key={level} value={level}>
+                    {accessLevelLabel(level, assetType)}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>

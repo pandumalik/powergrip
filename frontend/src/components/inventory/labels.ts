@@ -18,3 +18,8 @@ const TYPE_LABELS: Record<string, string> = {
 
 export const assetTypeLabel = (type: string | null | undefined): string =>
   (type && TYPE_LABELS[type]) || humanize(type);
+
+export function publicIp(specs: Record<string, unknown> | undefined): string | undefined {
+  const ip = specs?.public_ip ?? specs?.nat_ip;
+  return typeof ip === 'string' && ip ? ip : undefined;
+}

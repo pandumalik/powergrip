@@ -1,4 +1,4 @@
-import type { AccessGrant, AccessLevel } from '@/types';
+import type { AccessGrant, AccessLevel, AssetType } from '@/types';
 import type { Tone } from '@/components/ui';
 
 export function grantEmployeeName(grant: AccessGrant, fallback: string): string {
@@ -8,6 +8,17 @@ export function grantEmployeeName(grant: AccessGrant, fallback: string): string 
 }
 
 export const ACCESS_LEVELS: AccessLevel[] = ['READ_ONLY', 'OPERATOR', 'READ_WRITE', 'ADMIN', 'ROOT_SUPERADMIN'];
+
+const VM_LEVEL_LABELS: Partial<Record<AccessLevel, string>> = { OPERATOR: 'Normal user', ROOT_SUPERADMIN: 'Root' };
+
+export const accessLevelsFor = (assetType?: AssetType): AccessLevel[] =>
+  assetType === 'VIRTUAL_MACHINE' ? ['OPERATOR', 'ROOT_SUPERADMIN'] : ACCESS_LEVELS;
+
+export function accessLevelLabel(level: AccessLevel, assetType?: AssetType): string {
+  const vmLabel = assetType === 'VIRTUAL_MACHINE' ? VM_LEVEL_LABELS[level] : undefined;
+  const words = level.replace(/_/g, ' ').toLowerCase();
+  return vmLabel ?? words[0].toUpperCase() + words.slice(1);
+}
 
 export const isAccessLevel = (v: string): v is AccessLevel => (ACCESS_LEVELS as string[]).includes(v);
 

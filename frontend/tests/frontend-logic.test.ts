@@ -2,10 +2,20 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { getRolePermissions, normalizeRole } from '../src/utils/permissions.ts';
-import { DEFAULT_NAV_ORDER, formatTabHash, moveItem, normalizeNavOrder, parseTabFromHash } from '../src/utils/nav.ts';
+import {
+  DEFAULT_NAV_ORDER,
+  formatTabHash,
+  formatTerminalHash,
+  moveItem,
+  normalizeNavOrder,
+  parseTabFromHash,
+  parseTerminalHash,
+} from '../src/utils/nav.ts';
 import { splitCommaTags, withPendingTag } from '../src/components/projects/tags.ts';
 import {
+  accessLevelLabel,
   accessLevelTone,
+  accessLevelsFor,
   auditActionTone,
   grantEmployeeName,
   grantValidity,
@@ -64,6 +74,12 @@ describe('nav hash parsing', () => {
     assert.equal(parseTabFromHash('#/unknown-route'), null);
   });
 
+  it('recognises only a terminal link with a grant', () => {
+    assert.equal(parseTerminalHash(formatTerminalHash('4788748f-2abb')), '4788748f-2abb');
+    assert.equal(parseTerminalHash('#/terminal/'), null);
+    assert.equal(parseTerminalHash('#/access'), null);
+  });
+
   it('formats tab hashes consistently', () => {
     assert.equal(formatTabHash('inventories'), '#/inventories');
     assert.equal(formatTabHash('timesheets'), '#/timesheets');
@@ -106,6 +122,12 @@ describe('grant utilities', () => {
     assert.equal(accessLevelTone('ROOT_SUPERADMIN'), 'danger');
     assert.equal(accessLevelTone('OPERATOR'), 'warning');
     assert.equal(accessLevelTone('READ_ONLY'), 'neutral');
+    assert.deepEqual(
+      accessLevelsFor('VIRTUAL_MACHINE').map((level) => accessLevelLabel(level, 'VIRTUAL_MACHINE')),
+      ['Normal user', 'Root'],
+    );
+    assert.equal(accessLevelsFor('DATABASE').length, 5);
+    assert.equal(accessLevelLabel('ROOT_SUPERADMIN', 'DATABASE'), 'Root superadmin');
   });
 
   it('maps audit actions to semantic tones', () => {

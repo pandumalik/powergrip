@@ -5,8 +5,8 @@ import type { AccessGrantUpdate } from '@/services/api';
 import type { AccessGrant } from '@/types';
 import type { RolePermissions } from '@/utils/permissions';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { Alert, Badge, Button, Field, Input, Modal, Select, Textarea, cn, humanize } from '@/components/ui';
-import { accessLevelTone, grantEmployeeName, isAccessLevel } from './grantUtils';
+import { Alert, Badge, Button, Field, Input, Modal, Select, Textarea, cn } from '@/components/ui';
+import { accessLevelLabel, accessLevelTone, grantEmployeeName, accessLevelsFor, isAccessLevel } from './grantUtils';
 
 interface EditGrantModalProps {
   grant: AccessGrant;
@@ -68,6 +68,7 @@ export const EditGrantModal: React.FC<EditGrantModalProps> = ({
     permissions.canCancelOwnRequest &&
     isOwnGrant &&
     (editingGrant.status === 'PENDING' || editingGrant.status === 'ENDORSED');
+  const levelLocked = isOwnGrant && grant.status !== 'PENDING' && grant.status !== 'ENDORSED';
   const assetLabel = (
     <>
       <span className="text-fg">{editingGrant.inventory?.name || 'Unknown'}</span>{' '}
@@ -124,7 +125,7 @@ export const EditGrantModal: React.FC<EditGrantModalProps> = ({
             <StatusBadge status={editingGrant.status} />
           </Detail>
           <Detail label="Access level">
-            <Badge tone={accessLevelTone(editingGrant.accessLevel)}>{humanize(editingGrant.accessLevel)}</Badge>
+            <Badge tone={accessLevelTone(editingGrant.accessLevel)}>{accessLevelLabel(editingGrant.accessLevel, editingGrant.inventory?.assetType)}</Badge>
           </Detail>
           <Detail label="Justification" className="sm:col-span-2">
             <p className="rounded-lg bg-surface-2 border border-line px-3 py-2 text-fg-muted break-words">
@@ -149,21 +150,26 @@ export const EditGrantModal: React.FC<EditGrantModalProps> = ({
             </Detail>
           </dl>
 
-          <Field label="Access level">
-            {({ id }) => (
+          <Field
+            label="Access level"
+            hint={levelLocked ? 'You cannot change your own granted level. Request the level you need.' : undefined}
+          >
+            {({ id, describedBy }) => (
               <Select
                 id={id}
+                aria-describedby={describedBy}
+                disabled={levelLocked}
                 value={editingGrant.accessLevel}
                 onChange={(e) => {
                   const v = e.target.value;
                   if (isAccessLevel(v)) setEditingGrant({ ...editingGrant, accessLevel: v });
                 }}
               >
-                <option value="READ_ONLY">Read only</option>
-                <option value="OPERATOR">Operator</option>
-                <option value="READ_WRITE">Read write</option>
-                <option value="ADMIN">Admin</option>
-                <option value="ROOT_SUPERADMIN">Root superadmin</option>
+                {[...new Set([grant.accessLevel, ...accessLevelsFor(grant.inventory?.assetType)])].map((level) => (
+                  <option key={level} value={level}>
+                    {accessLevelLabel(level, grant.inventory?.assetType)}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>

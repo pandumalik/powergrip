@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { api, errorMessage } from '@/services/api';
 import type { RolePermissions } from '@/utils/permissions';
 import type { AssetScope, AssetStatus, AssetType, CloudProvider, InventoryItem, UpdatePayload } from '@/types';
-import { Edit3, Trash2 } from 'lucide-react';
+import { Edit3, SquareTerminal, Trash2 } from 'lucide-react';
 import { Alert, Button, Field, Input, Modal, Select } from '@/components/ui';
 
 interface EditInventoryModalProps {
@@ -11,6 +11,7 @@ interface EditInventoryModalProps {
   onClose: () => void;
   onSaved: () => void;
   onDeleteClick: (item: InventoryItem) => void;
+  onSshClick: (item: InventoryItem) => void;
 }
 
 function buildInventoryPatch(original: InventoryItem, edited: InventoryItem): UpdatePayload<InventoryItem> {
@@ -36,6 +37,7 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
   onClose,
   onSaved,
   onDeleteClick,
+  onSshClick,
 }) => {
   const [editingItem, setEditingItem] = useState<InventoryItem>(() => ({ ...item }));
   const [isSaving, setIsSaving] = useState(false);
@@ -76,6 +78,11 @@ export const EditInventoryModal: React.FC<EditInventoryModalProps> = ({
           {permissions.canDeleteInventory && (
             <Button variant="danger-ghost" icon={Trash2} onClick={() => onDeleteClick(item)} className="sm:mr-auto">
               Delete asset
+            </Button>
+          )}
+          {permissions.role === 'Admin' && (
+            <Button variant="secondary" icon={SquareTerminal} onClick={() => onSshClick(item)}>
+              SSH accounts
             </Button>
           )}
           {readOnly && !permissions.canDeleteInventory && (
